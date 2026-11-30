@@ -18,11 +18,11 @@
           {
             "name": "oma-hook-PostToolUse",
             "type": "command",
-            "command": "'.commandcode/hooks/oma-hook.sh' --vendor 'commandcode' --event 'PostToolUse' --matcher 'write|edit'",
-            "timeout": 21
+            "command": "'.commandcode/hooks/oma-hook.sh' --vendor 'commandcode' --event 'PostToolUse' --matcher 'write|edit|activate_skill|read|shell'",
+            "timeout": 24
           }
         ],
-        "matcher": "write|edit"
+        "matcher": "write|edit|activate_skill|read|shell"
       }
     ],
     "Stop": [

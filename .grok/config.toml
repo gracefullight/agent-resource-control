@@ -5,3 +5,7 @@ args = [ "bridge", "--context", "oma" ]
 [mcp_servers.serena.env]
 SERENA_LOG_LEVEL = "info"
 
+[mcp_servers.chrome-devtools]
+command = "npx"
+args = [ "-y", "chrome-devtools-mcp@latest", "--no-usage-statistics", "--isolated" ]
+

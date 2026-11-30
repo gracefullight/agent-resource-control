@@ -1,0 +1,60 @@
+language: en
+translation_voice: balanced
+date_format: ISO
+auto_update_cli: true
+telemetry: false
+agents:
+  eval:
+    model: anthropic/claude-sonnet-5-5
+docs:
+  auto_verify: false
+  check_urls: true
+  exclude:
+    - benchmarks/**
+    - web/i18n/**
+model_preset: auto
+providers:
+  code_intelligence: serena
+scm:
+  conventional_commits: true
+  branching_strategy: github-flow
+  require_pr_for_default_branch: true
+  co_author:
+    enabled: true
+    name: First Fluke
+    email: our.first.fluke@gmail.com
+    enforce_hook: true
+  forbidden_patterns:
+    - "*.env"
+    - "*.env.*"
+    - credentials.json
+    - secrets.yaml
+    - "*.pem"
+    - "*.key"
+    - .env.local
+    - "*.p12"
+    - "*.pfx"
+    - id_rsa*
+    - id_ed25519*
+    - .npmrc
+    - service-account*.json
+    - "*.keystore"
+    - "*.jks"
+    - "*.tfvars"
+    - "*.tfstate"
+    - "*.tfstate.*"
+    - .netrc
+    - .pypirc
+  allowed_exceptions:
+    - "*.example"
+    - "*.sample"
+    - "*.template"
+
+# Added by oma migration 022 — moved from .agents/skills/*/config/*.yaml, which `oma update` overwrites. Edit freely.
+video:
+  default_compositor: hyperframes
+  providers:
+    compositor:
+      order:
+        - hyperframes
+        - mpt

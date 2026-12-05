@@ -8,6 +8,10 @@ actor:
 chief:
   review_vendor: off  # opencode/qwen reviews hang or answer prose
   memory: true
+  # 2026-12-05 owner decision (ARC #11): operator-side reduced debuginfo; keep in step with
+  # .agent-valley/operator/cargo-debuginfo-mode.txt (rollback = mode full AND remove this key).
+  tool_env_keys:
+    - CARGO_PROFILE_DEV_DEBUG
   routing:
     min_samples: 3
     min_success_rate: 0.5

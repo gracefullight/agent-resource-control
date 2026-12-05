@@ -49,6 +49,8 @@ impl FairnessReason {
 #[serde(untagged)]
 pub enum NegotiatedReason {
     Fairness(FairnessReason),
+    /// Phase 4 self-tuning reasons (`learning::LearningReason`).
+    Learning(crate::learning::LearningReason),
     Recorded(DecisionReason),
 }
 
@@ -57,6 +59,7 @@ impl NegotiatedReason {
     pub const fn projected(self) -> DecisionReason {
         match self {
             Self::Fairness(reason) => reason.projection().1,
+            Self::Learning(reason) => reason.projection().1,
             Self::Recorded(reason) => reason,
         }
     }

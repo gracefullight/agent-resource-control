@@ -1,4 +1,6 @@
 //! Explicit injected source; all startup, routing and supervision is production code.
+//! `ARC_PRESSURE_CONTROL` injects the memory pressure; the optional
+//! `ARC_SWAP_CONTROL` (Phase 4) injects `swap_used_bytes` as decimal bytes.
 #![allow(dead_code)]
 #[path = "../../src/accept_recovery.rs"]
 mod accept_recovery;
@@ -58,6 +60,8 @@ fn fixture_now() -> u64 {
 struct Controlled {
     system: SystemSource,
     control: PathBuf,
+    /// Phase 4 (contract, wave 1): the optional `ARC_SWAP_CONTROL` file.
+    swap: Option<PathBuf>,
 }
 impl NativeSource for Controlled {
     fn sample(&mut self) -> arc_platform::NativeSample {
@@ -84,6 +88,24 @@ impl NativeSource for Controlled {
                 diagnostic: Diagnostic::bounded("injected_source_unavailable"),
             },
         };
+        // With ARC_SWAP_CONTROL set, swap_used_bytes is explicitly injected
+        // too: the file holds decimal bytes; anything else reads as Failed.
+        // Unset, swap still comes from SystemSource as before.
+        if let Some(path) = &self.swap {
+            let mut bytes = Vec::with_capacity(24);
+            let value = std::fs::File::open(path)
+                .and_then(|file| file.take(24).read_to_end(&mut bytes))
+                .ok()
+                .and_then(|_| std::str::from_utf8(&bytes).ok())
+                .filter(|text| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|text| text.parse::<u64>().ok());
+            sample.swap_used_bytes = match value {
+                Some(value) => Reading::Available { value },
+                None => Reading::Failed {
+                    diagnostic: Diagnostic::bounded("injected_source_unavailable"),
+                },
+            };
+        }
         sample
     }
 }
@@ -105,6 +127,7 @@ async fn main() -> std::process::ExitCode {
         Controlled {
             system: SystemSource::new(epoch),
             control,
+            swap: std::env::var_os("ARC_SWAP_CONTROL").map(PathBuf::from),
         },
         ProcessIdentity::capture(std::process::id()).unwrap(),
         epoch,

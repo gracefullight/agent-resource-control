@@ -25,9 +25,9 @@ fn main() {
             }
         })
         .unwrap_or_default();
-    // The shared native-tool suite included by tests/traffic_native_tools.rs
-    // runs its own cases in arc-daemon; here only the registered-Router
-    // entrypoints are tests (see crates/arc-daemon/Cargo.toml).
+    // Desktop traffic wrappers reuse the daemon suites as helpers. Shared
+    // support tests register in arc-daemon, and the desktop wrappers register
+    // their own Router entrypoints.
     println!("cargo:rustc-check-cfg=cfg(arc_desktop_suite_host)");
     println!("cargo:rustc-cfg=arc_desktop_suite_host");
     println!("cargo:rustc-env=ARC_BUILD_COMMIT={commit}");

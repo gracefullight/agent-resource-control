@@ -102,7 +102,7 @@ impl Drop for Overlay {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(arc_desktop_suite_host)))]
 mod tests {
     use super::*;
     use std::panic::{catch_unwind, AssertUnwindSafe};

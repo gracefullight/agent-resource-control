@@ -392,7 +392,6 @@ fn stage_seam_links_hook_exec_records_and_leaves_unseparable_compound_alone() {
 // exactly once on both routes, and stdout and the exit status are native.
 #[test]
 fn mixed_stages_run_once_without_a_daemon() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = harness::sandbox(&f);
     assert!(!f.socket.exists());

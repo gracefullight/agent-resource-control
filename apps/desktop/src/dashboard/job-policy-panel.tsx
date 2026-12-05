@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PolicyObservation } from "@/bridge/policy.types";
 import { governorMessages } from "@/dashboard/governor-messages";
 import type { GovernorSection } from "@/dashboard/governor-switch-state";
@@ -95,10 +96,13 @@ export function JobPolicyPanel({
   section,
   terminal = false,
   governor,
+  explanation,
 }: {
   section: PolicySection;
   terminal?: boolean;
   governor?: GovernorSection;
+  // MTR-013: the recorded decision sentence and its evidence, shown first.
+  explanation?: ReactNode;
 }) {
   const effective = section.value?.data,
     result = section.job?.data,
@@ -123,6 +127,7 @@ export function JobPolicyPanel({
   return (
     <section aria-label={m.heading} className="mt-4 space-y-2 text-sm">
       <h3 className="font-semibold">{m.heading}</h3>
+      {explanation}
       <p>{policyAnnouncement(section, terminal, governor)}</p>
       {confirmedHold && <p>{m.recovery}</p>}
       {decision?.reason === "memory_pressure" && !confirmedHold && (

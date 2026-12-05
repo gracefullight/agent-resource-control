@@ -37,6 +37,9 @@ pub(crate) enum Input {
     Savings(savings::Query),
     #[allow(dead_code)]
     DecisionHistory(decision_history::Query),
+    /// Phase 4 typed reads (`learning_dispatch.rs`), answered with [`Value::Read`].
+    #[allow(dead_code)]
+    Learning(learning::Query),
     /// `plugins.install.v1.record` (Lane C), answered with [`Value::Read`].
     #[allow(dead_code)]
     InstallRecord(arc_ipc::plugins::install_record::InstallRecord),
@@ -78,6 +81,7 @@ pub(crate) async fn dispatch(
         || usage_summary::dispatch(stream, request, limits, handler, metrics).await
         || savings::dispatch(stream, request, limits, handler, metrics).await
         || decision_history::dispatch(stream, request, limits, handler, metrics).await
+        || learning::dispatch(stream, request, limits, handler, metrics).await
     {
         return true;
     }
@@ -293,6 +297,8 @@ mod diagnostics;
 mod fairness;
 #[path = "job_tree_dispatch.rs"]
 pub(crate) mod job_tree;
+#[path = "learning_dispatch.rs"]
+pub(crate) mod learning;
 #[path = "savings_dispatch.rs"]
 pub(crate) mod savings;
 #[path = "usage_summary_dispatch.rs"]

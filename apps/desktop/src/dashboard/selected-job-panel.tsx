@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { RecordedTime, type TimeFormat } from "@/components/recorded-time";
 import type { DashboardSnapshot } from "@/dashboard/desktop-refresh-controller";
 import {
@@ -24,9 +25,14 @@ import {
 
 interface SelectedJobPanelProps extends TimeFormat {
   snapshot: DashboardSnapshot;
+  // MTR-013 slots rendered by the owner of the decision-history read.
+  policyExplanation?: ReactNode;
+  trafficExplanation?: ReactNode;
 }
 export function SelectedJobPanel({
   snapshot,
+  policyExplanation,
+  trafficExplanation,
   ...format
 }: SelectedJobPanelProps) {
   const { selectedId, detail, recent } = snapshot;
@@ -90,12 +96,14 @@ export function SelectedJobPanel({
         section={snapshot.policy}
         governor={snapshot.governor}
         terminal={executionKnown}
+        explanation={selectedId ? policyExplanation : null}
       />
       {selectedId && (
         <JobTrafficPanel
           section={snapshot.traffic}
           detail={detail}
           governor={snapshot.governor}
+          explanation={trafficExplanation}
           {...format}
         />
       )}

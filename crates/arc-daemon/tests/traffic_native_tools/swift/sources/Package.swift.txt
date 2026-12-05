@@ -7,7 +7,6 @@ let package = Package(
     dependencies: [],
     targets: [
         .target(name: "Fixture", plugins: ["FixtureBuildPlugin"]),
-        .testTarget(name: "FixtureTests", dependencies: ["Fixture"]),
         .executableTarget(name: "FixtureBuildTool", path: "Tools/FixtureBuildTool"),
         .plugin(name: "FixtureBuildPlugin", capability: .buildTool(),
                 dependencies: ["FixtureBuildTool"])

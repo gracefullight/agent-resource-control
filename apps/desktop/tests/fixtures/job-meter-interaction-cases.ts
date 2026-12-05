@@ -28,37 +28,42 @@ import {
 const error = { code: "uncertain", retryable: true };
 
 export function registerJobMeterInteractionCases() {
-  test("late A summary successes and failures never appear under B or a new A generation", async () => {
-    for (const returningToA of [false, true])
-      for (const failure of [false, true]) {
-        const v = await fullJobMeter(),
-          pending = deferred<unknown>();
-        const b = jobMeterFixture(B);
-        jobReport(b).cpu_core_seconds = { user: 6, system: 1, total: 7 };
-        v.native.jobMeters.set(B, jobMeterReply(b));
-        v.native.enqueue("meter_summary", () => pending.promise);
-        await refreshJobMeter(v);
-        await v.user.click(jobRow(v, 1));
-        expect(jobField(v, "CPU used").queryByText("2 core·s")).toBeNull();
-        if (returningToA) await v.user.click(jobRow(v, 0));
-        const bad = jobMeterFixture();
-        jobReport(bad).cpu_core_seconds = { user: 99, system: 0, total: 99 };
-        await act(async () => {
-          if (failure) pending.reject(error);
-          else pending.resolve(jobMeterReply(bad));
-        });
-        await settle();
-        expect(
-          jobField(v, "CPU used").getByText(
-            returningToA ? "2 core·s" : "7 core·s",
-          ),
-        ).toBeDefined();
-        expect(jobRegion(v).queryByText("99 core·s")).toBeNull();
-        expect(jobRegion(v).queryByText(/deadline/)).toBeNull();
-        expect(v.native.maxInFlight).toBe(1);
-        v.unmount();
-      }
-  });
+  test.each([
+    ["success", false, false],
+    ["failure", false, true],
+    ["success after returning to A", true, false],
+    ["failure after returning to A", true, true],
+  ] as const)(
+    "late A summary successes and failures never appear under B or a new A generation (%s)",
+    async (_name, returningToA, failure) => {
+      const v = await fullJobMeter(),
+        pending = deferred<unknown>();
+      const b = jobMeterFixture(B);
+      jobReport(b).cpu_core_seconds = { user: 6, system: 1, total: 7 };
+      v.native.jobMeters.set(B, jobMeterReply(b));
+      v.native.enqueue("meter_summary", () => pending.promise);
+      await refreshJobMeter(v);
+      await v.user.click(jobRow(v, 1));
+      expect(jobField(v, "CPU used").queryByText("2 core·s")).toBeNull();
+      if (returningToA) await v.user.click(jobRow(v, 0));
+      const bad = jobMeterFixture();
+      jobReport(bad).cpu_core_seconds = { user: 99, system: 0, total: 99 };
+      await act(async () => {
+        if (failure) pending.reject(error);
+        else pending.resolve(jobMeterReply(bad));
+      });
+      await settle();
+      expect(
+        jobField(v, "CPU used").getByText(
+          returningToA ? "2 core·s" : "7 core·s",
+        ),
+      ).toBeDefined();
+      expect(jobRegion(v).queryByText("99 core·s")).toBeNull();
+      expect(jobRegion(v).queryByText(/deadline/)).toBeNull();
+      expect(v.native.maxInFlight).toBe(1);
+      v.unmount();
+    },
+  );
 
   test("summary-only transport failure retains values and coverage while healthy detail stays fresh", async () => {
     const s = jobMeterFixture();

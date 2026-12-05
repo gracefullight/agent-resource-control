@@ -11,13 +11,8 @@ mod semantics;
 mod streams;
 mod tools;
 
-/// Prepare independent SwiftPM trees before acquiring the daemon fixture lock.
-pub fn prewarm() {
-    static READY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-    READY.get_or_init(|| {
-        let tools = tools::Tools::installed();
-        pool::prewarm(&tools);
-    });
+fn prewarm(form: Form) {
+    pool::prewarm(&tools::Tools::installed(), form);
 }
 
 pub use semantics::Baseline;
@@ -25,7 +20,6 @@ pub use semantics::Baseline;
 /// Daemon-independent semantics preparation: the seeded pool and the four
 /// completed direct baselines. It never touches the daemon fixture lock.
 pub fn prepared_baselines() -> &'static [Baseline] {
-    prewarm();
     semantics::baselines()
 }
 
@@ -38,10 +32,34 @@ pub fn semantics(read: Read) {
     compare(read, prepared_baselines());
 }
 pub fn pairs(read: Read) {
-    for descriptor in ORDERED_PAIRS.into_iter().filter(|pair| {
-        matches!(pair.first, Form::SwiftBuild | Form::SwiftTest)
-            || matches!(pair.second, Form::SwiftBuild | Form::SwiftTest)
-    }) {
+    for form in [Form::SwiftBuild, Form::SwiftTest] {
+        pairs_for_form(read, form);
+    }
+}
+
+/// Each group needs only its own SwiftPM form. Prepare both independently,
+/// then acquire the daemon fixture lock once the next group's trees are ready.
+pub fn ordered_pairs(name: &str, read: Read) {
+    std::thread::scope(|scope| {
+        let test = scope.spawn(|| prewarm(Form::SwiftTest));
+        super::timing::family(
+            name,
+            || prewarm(Form::SwiftBuild),
+            |()| pairs_for_form(read, Form::SwiftBuild),
+        );
+        super::timing::family(
+            &format!("{name}-swift-test"),
+            || test.join().expect("Swift test trees were not prepared"),
+            |()| pairs_for_form(read, Form::SwiftTest),
+        );
+    });
+}
+
+fn pairs_for_form(read: Read, form: Form) {
+    for descriptor in ORDERED_PAIRS
+        .into_iter()
+        .filter(|pair| pair.first == form || pair.second == form)
+    {
         let tools = tools::Tools::installed();
         let receipt = tools.receipt();
         let observers = tools.observers.clone();

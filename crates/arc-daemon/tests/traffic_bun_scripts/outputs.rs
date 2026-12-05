@@ -116,7 +116,7 @@ pub fn run(read: Read) {
     case.done();
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(arc_desktop_suite_host)))]
 mod tests {
     use super::*;
 

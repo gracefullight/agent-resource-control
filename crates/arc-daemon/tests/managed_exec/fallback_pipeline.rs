@@ -1,9 +1,10 @@
 //! Reuse the unchanged native OS pipeline controller with an absent daemon.
-use super::{cli::binary, runtime::Fixture, support};
+use super::{cli::binary, runtime::Fixture};
 #[test]
 #[cfg(target_os = "macos")]
 fn fallback_foreground_pipeline_input_signals_stop_continue_and_exit17() {
-    let _serial = support::serial();
+    // Each controller owns a private PTY and socket directory. No case
+    // starts a daemon or connects to the per-user endpoint.
     let f = Fixture::new();
     for mode in ["--normal", "--continuation"] {
         let mut c = std::process::Command::new("python3");

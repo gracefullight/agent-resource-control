@@ -187,6 +187,9 @@ pub fn report(
             WHERE job_id=?1 AND report_id IS NULL AND expired_at_ms IS NULL",
             params![report.job_id, report.report_id, json],
         )?;
+        crate::learning::observe::isolated(&tx, || {
+            crate::learning_stats::on_meter_report(&tx, &job, report, now)
+        })?;
         ReportDisposition::Accepted
     };
     tx.commit()?;

@@ -73,6 +73,7 @@ fn record(child: ProcessIdentity) -> Record {
         timestamp_ns: 10,
         rows,
         totals: tree.totals(),
+        host: Default::default(),
     }
 }
 fn stored(connection: &rusqlite::Connection) -> Option<ProcessTreeReport> {
@@ -194,6 +195,74 @@ fn a_left_job_is_finalized_then_completed_with_its_waited_usage() {
 }
 
 #[test]
+fn the_authenticated_waited_report_finalizes_a_sampled_tree_before_the_next_pass() {
+    use crate::db_worker::job_meter as writer;
+    use arc_ipc::meter::{JobMeterReport, ReportDisposition};
+
+    let mut db = Database::new();
+    assert!(write_record(&mut db.1, record(child())));
+    let now = jobs::now();
+    db.1.execute(
+        "UPDATE jobs SET state='SUCCEEDED',locality='HOST_LOCAL',enforcement='SCHEDULED',
+           created_at=100,started_at=120,finished_at=?2,exit_code=0 WHERE id=?1",
+        params![JOB, i64::try_from(now).unwrap()],
+    )
+    .unwrap();
+    db.1.execute(
+        "UPDATE job_lifecycle
+            SET outcome_kind='EXITED',classification_reason='CARGO_BUILD',
+                observation_reason='OBSERVED_EXIT',reason='OBSERVED_EXIT',registered_at_ms=100,
+                observer_verified_at_ms=100,launch_claimed_at_ms=120,child_verified_at_ms=150,
+                observation_at_ms=150,revision=3,updated_at_ms=?2
+          WHERE job_id=?1",
+        params![JOB, i64::try_from(now).unwrap()],
+    )
+    .unwrap();
+    db.1.execute(
+        "UPDATE job_meter_summaries SET terminal_at_ms=?2,child_bound=1,
+           relation='canonical_root',root_job_id=?1 WHERE job_id=?1",
+        params![JOB, i64::try_from(now).unwrap()],
+    )
+    .unwrap();
+    let mut report: JobMeterReport = serde_json::from_str(REPORT).unwrap();
+    report.terminated_at_ms = Some(now);
+    assert!(!stored(&db.1).unwrap().terminal);
+    let id = arc_ipc::jobs::JobId::try_from(JOB.to_owned()).unwrap();
+    assert!(arc_storage::jobs::get(&db.1, &id)
+        .unwrap()
+        .unwrap()
+        .outcome
+        .is_some());
+
+    let first = writer::execute(
+        &mut db.1,
+        writer::Operation::Report(Box::new(report.clone())),
+    );
+    let writer::Value::Report(receipt) = first else {
+        panic!("unexpected Meter operation response");
+    };
+    let receipt = receipt.expect("authenticated report was not accepted");
+    assert_eq!(receipt.disposition, ReportDisposition::Accepted);
+    let completed = stored(&db.1).unwrap();
+    assert!(completed.terminal);
+    assert_eq!(
+        completed.waited_cpu_core_seconds.basis,
+        TreeBasis::WaitedRusage
+    );
+    assert_eq!(completed.waited_cpu_core_seconds.value, Some(2.0));
+    assert_eq!(completed.unwaited_cpu_core_seconds.value, Some(1.5));
+    assert_eq!(completed.cpu_core_seconds.value, Some(3.5));
+
+    let replay = writer::execute(&mut db.1, writer::Operation::Report(Box::new(report)));
+    let writer::Value::Report(Ok(receipt)) = replay else {
+        panic!("duplicate report was not acknowledged");
+    };
+    assert_eq!(receipt.disposition, ReportDisposition::Unchanged);
+    assert!(!pass(&mut db.1, now).awaiting_waited);
+    assert_eq!(stored(&db.1), Some(completed));
+}
+
+#[test]
 fn unobserved_values_are_null_with_their_basis_never_zero() {
     let report = build(
         JOB,
@@ -303,6 +372,7 @@ fn written_samples_roll_up_to_their_growth_then_are_deleted() {
                 timestamp_ns,
                 rows,
                 totals: tree.totals(),
+                host: Default::default(),
             }
         ));
     }

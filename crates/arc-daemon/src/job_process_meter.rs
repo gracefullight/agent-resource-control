@@ -40,10 +40,15 @@ struct State {
 pub(super) fn sampler(client: &DbClient) -> arc_meter::SampleHook {
     let client = client.clone();
     let mut state = State::default();
-    Box::new(move |_snapshot| {
+    Box::new(move |snapshot| {
         if !resource_samples::jobs_active(&client) && state.jobs.is_empty() && state.awaiting == 0 {
             return;
         }
+        // Phase 4: the host reading this pass's samples are taken after.
+        let host = arc_storage::learning::observe::HostSample {
+            swap_used_bytes: snapshot.host.swap_used_bytes.reading.value().copied(),
+            memory_pressure: snapshot.host.memory_pressure.reading.value().copied(),
+        };
         // A runtime per pass is created and dropped on this thread, never
         // inside the daemon's async context.
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
@@ -52,7 +57,7 @@ pub(super) fn sampler(client: &DbClient) -> arc_meter::SampleHook {
         else {
             return;
         };
-        runtime.block_on(pass(&client, &mut state));
+        runtime.block_on(pass(&client, &mut state, host));
     })
 }
 
@@ -64,7 +69,11 @@ fn wall_ns() -> Option<u64> {
     u64::try_from(ns).ok()
 }
 
-async fn pass(client: &DbClient, state: &mut State) {
+async fn pass(
+    client: &DbClient,
+    state: &mut State,
+    host: arc_storage::learning::observe::HostSample,
+) {
     let end = Instant::now() + PASS_BUDGET;
     let Some(pass) = resource_samples::pass(client, crate::db_worker::jobs::now(), end).await
     else {
@@ -98,6 +107,7 @@ async fn pass(client: &DbClient, state: &mut State) {
             timestamp_ns,
             rows,
             totals: next.totals(),
+            host,
         };
         if resource_samples::record(client, record, end).await {
             *sampler = next;

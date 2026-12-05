@@ -1,7 +1,9 @@
 //! Authenticated terminal reports/readbacks on the existing finite DB queue.
 use super::{jobs, DbClient};
 use arc_core::process_identity::{probe, probe_live, IdentityStatus, ProcessIdentity};
-use arc_ipc::meter::{JobMeterReport, JobMeterRequest, JobMeterSummary, ReportReceipt};
+use arc_ipc::meter::{
+    JobMeterReport, JobMeterRequest, JobMeterSummary, ReportDisposition, ReportReceipt,
+};
 use arc_storage::job_meter::{self, LineageEvidence, MeterError};
 use std::time::Instant;
 
@@ -16,7 +18,22 @@ pub(crate) enum Value {
 pub(crate) fn execute(connection: &mut rusqlite::Connection, operation: Operation) -> Value {
     match operation {
         Operation::Report(report) => {
-            Value::Report(job_meter::report(connection, &report, jobs::now()))
+            let now = jobs::now();
+            let receipt = job_meter::report(connection, &report, now);
+            let accepted = receipt
+                .as_ref()
+                .is_ok_and(|receipt| receipt.disposition == ReportDisposition::Accepted);
+            if let Some(waited) = report.cpu_core_seconds.total.filter(|_| accepted) {
+                // The native receipt is already durable. If refreshing its
+                // sampled tree fails, the periodic Meter pass can retry it.
+                let _ = super::resource_samples::finalize_waited(
+                    connection,
+                    &report.job_id,
+                    waited,
+                    now,
+                );
+            }
+            Value::Report(receipt)
         }
         Operation::Summary(id) => Value::Summary(job_meter::summary(connection, &id, jobs::now())),
     }

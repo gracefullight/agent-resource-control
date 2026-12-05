@@ -164,28 +164,51 @@ int main(int argc, char **argv) {
 }
 
 #[cfg(target_os = "macos")]
+pub(super) fn socket_inventory_library(home: &Path) -> PathBuf {
+    use std::sync::OnceLock;
+
+    // The inventory reads its socket and listener from the child environment.
+    // Reuse its compiled bytes while every fixture loads its own private file.
+    static COMPILED: OnceLock<(Vec<u8>, fs::Permissions)> = OnceLock::new();
+    let library = home.join("socket-inventory.dylib");
+    let (bytes, permissions) = COMPILED.get_or_init(|| {
+        let source = home.join("socket-inventory.c");
+        write(&source, include_str!("docker_controls/socket_inventory.c"));
+        let mut compiler = Command::new("/usr/bin/cc");
+        compiler
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", "/usr/bin:/bin")
+            .args([
+                "-dynamiclib",
+                "-install_name",
+                "@rpath/socket-inventory.dylib",
+                "-o",
+            ])
+            .arg(&library)
+            .arg(&source);
+        instrumentation::forward(&mut compiler);
+        let result =
+            child_watchdog::output(&mut compiler, "socket inventory fixture compiler").unwrap();
+        assert!(result.status.success(), "{result:?}");
+        (
+            fs::read(&library).unwrap(),
+            fs::metadata(&library).unwrap().permissions(),
+        )
+    });
+    fs::write(&library, bytes).unwrap();
+    fs::set_permissions(&library, permissions.clone()).unwrap();
+    library
+}
+
+#[cfg(target_os = "macos")]
 pub(super) fn docker_local_listener_controls_use_both_production_routes_and_admission() {
     use std::os::unix::net::UnixListener;
 
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
     symlink(cli::binary("arc-exec-fixture"), s.bin.join("act")).unwrap();
-    let source = s.home.join("socket-inventory.c");
-    let library = s.home.join("socket-inventory.dylib");
-    write(&source, include_str!("docker_controls/socket_inventory.c"));
-    let mut compiler = Command::new("/usr/bin/cc");
-    compiler
-        .env_clear()
-        .env("HOME", &s.home)
-        .env("PATH", "/usr/bin:/bin")
-        .args(["-dynamiclib", "-o"])
-        .arg(&library)
-        .arg(&source);
-    instrumentation::forward(&mut compiler);
-    let result =
-        child_watchdog::output(&mut compiler, "socket inventory fixture compiler").unwrap();
-    assert!(result.status.success(), "{result:?}");
+    let library = socket_inventory_library(&s.home);
 
     let socket = f.root.join("local-docker.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -201,6 +224,7 @@ pub(super) fn docker_local_listener_controls_use_both_production_routes_and_admi
     write(&s.home.join(".docker/buildx/instances/local-builder"),
         json!({"Name":"local-builder","Driver":"docker","Dynamic":false,"Nodes":[{"Endpoint":"prod"}]}).to_string());
 
+    let _serial = support::serial();
     let mut daemon = f.spawn_isolated("test");
     let cases: [(&str, &[&str], Option<&str>); 5] = [
         ("DOCKER_HOST engine", &["docker", "build", "."], Some(&host)),

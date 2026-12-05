@@ -1,6 +1,7 @@
 //! Every recorded decision of one job in recorded order, plus its current
 //! queue position or expected schedule (lane C, TRF-015). One read
-//! transaction; raw reasons, including `start_rate` and fairness reasons.
+//! transaction; raw reasons, including `start_rate`, fairness and Phase 4
+//! learning reasons, each with its recorded learned evidence (MTR-013).
 //!
 //! The expected schedule is derived only for a QUEUED job whose last recorded
 //! decision is a start-rate hold: the time its class's next token is due,
@@ -51,8 +52,8 @@ pub fn read(
     let mut decisions = Vec::new();
     {
         let mut statement = tx.prepare(
-            "SELECT decision,reason_code,coalesce(recorded_at_ms,created_at),transition_key
-             FROM policy_decisions WHERE job_id=?1 ORDER BY rowid LIMIT ?2",
+            "SELECT decision,reason_code,coalesce(recorded_at_ms,created_at),transition_key,
+             learned_evidence_json FROM policy_decisions WHERE job_id=?1 ORDER BY rowid LIMIT ?2",
         )?;
         let rows = statement.query_map(
             (job_id.as_str(), arc_policy::MAX_JOB_DECISIONS as i64),
@@ -62,11 +63,12 @@ pub fn read(
                     row.get::<_, String>(1)?,
                     row.get::<_, i64>(2)?,
                     row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             },
         )?;
         for (index, row) in rows.enumerate() {
-            let (kind, reason, at, key) = row?;
+            let (kind, reason, at, key, evidence) = row?;
             let held = key.is_some_and(|key| key.starts_with(start_rate::MARKER));
             decisions.push(HistoryEntry {
                 index: index as u64 + 1,
@@ -77,6 +79,7 @@ pub fn read(
                 } else {
                     reason
                 },
+                evidence: crate::policy::learned::parse_evidence(evidence)?,
             });
         }
     }

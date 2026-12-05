@@ -1,9 +1,8 @@
 //! Native invalid socket configuration must not launch a child.
-use super::{cli::child_command, runtime::Fixture, support};
+use super::{cli::child_command, runtime::Fixture};
 use std::{os::unix::net::UnixStream, path::Path, process::Stdio};
 
 fn observe(path: &str, expected_errno: i32) {
-    let _serial = support::serial();
     let error = UnixStream::connect(Path::new(path)).unwrap_err();
     assert_eq!(error.raw_os_error(), Some(expected_errno));
 

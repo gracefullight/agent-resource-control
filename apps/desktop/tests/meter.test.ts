@@ -6,6 +6,7 @@ import {
   B,
   cleanup,
   deferred,
+  fireEvent,
   mountDesktop,
   NativeFixture,
   page,
@@ -30,6 +31,10 @@ import {
 } from "./fixtures/meter-test-harness";
 import { registerPolicyReadCases } from "./fixtures/policy-read-cases";
 import { registerSavingsCases } from "./fixtures/savings-cases";
+import {
+  LearningFixture,
+  mountPhase4,
+} from "./fixtures/settings-learning-fixture";
 import { registerVendorResourcesCases } from "./fixtures/vendor-resources-cases";
 
 const { formatMeterValue } = await import("@/dashboard/desktop-meter");
@@ -484,4 +489,118 @@ describe("Dashboard host Meter", () => {
 
   registerMeterInteractionCases();
   registerJobMeterPresentationCases();
+});
+
+// Phase 4 Lane C (MTR-011): the Meter trend chart on the registered
+// meter_trend command, for every frozen range.
+describe("Meter Hour/Day/Week/Month trend (MTR-011)", () => {
+  // 2026-11-30T12:34:56.789Z; the window ends at the next bucket boundary.
+  const NOW = Date.UTC(2026, 10, 30, 12, 34, 56, 789);
+  test("each range reads its window and draws its buckets; gaps are no data, never zero", async () => {
+    const learning = new LearningFixture();
+    for (const [range, filled] of [
+      ["hour", [0, 59]],
+      ["day", [3]],
+      ["week", [0, 6]],
+      ["month", [29]],
+    ] as const)
+      learning.trendValues.set(
+        range,
+        new Map(
+          filled.map((i) => [i, { cpu: 2 + i, rss: 1024 ** 3, jobs: 1 }]),
+        ),
+      );
+    const view = mountPhase4({ learning, now: NOW });
+    await settle();
+    const trend = within(view.getByRole("region", { name: "Usage trend" }));
+    const ranges = within(trend.getByRole("group", { name: "Trend range" }));
+    for (const [label, range, count, filled, first] of [
+      ["Day", "day", 24, 1, "11/29/26, 1:00 PM"],
+      ["Hour", "hour", 60, 2, "11:35 AM"],
+      ["Week", "week", 7, 2, "Nov 24, 2026"],
+      ["Month", "month", 30, 1, "Nov 1, 2026"],
+    ] as const) {
+      const button = ranges.getByRole("button", { name: label });
+      if (button.getAttribute("aria-pressed") !== "true") {
+        await view.user.click(button);
+        await settle();
+      }
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      expect(
+        learning.calls.filter((c) => c.command === "meter_trend").at(-1)?.args,
+      ).toEqual({ query: { range, end_ms: NOW } });
+      const chart = trend.getByRole("img");
+      expect(chart.tagName.toLowerCase()).toBe("svg");
+      expect(chart.getAttribute("data-buckets")).toBe(String(count));
+      expect(chart.querySelectorAll("[data-bar]")).toHaveLength(filled);
+      expect(chart.querySelectorAll("[data-gap]")).toHaveLength(count - filled);
+      expect(chart.getAttribute("aria-label")).toBe(
+        `${label}: ${filled} of ${count} buckets have data; highest CPU ${
+          range === "hour"
+            ? "61.0"
+            : range === "day"
+              ? "5.0"
+              : range === "week"
+                ? "8.0"
+                : "31.0"
+        } core-seconds.`,
+      );
+      // The visually hidden table alternative: one row per bucket, oldest
+      // first in local time, "No data" for every gap.
+      const table = trend.getByRole("table", { hidden: true });
+      const rows = within(table).getAllByRole("row", { hidden: true }).slice(1);
+      expect(rows).toHaveLength(count);
+      expect(
+        within(table).getAllByText("No data", { exact: true }),
+      ).toHaveLength(count - filled);
+      expect(rows[0]?.querySelector("th")?.textContent).toBe(first);
+      for (const row of rows)
+        expect(row.textContent).not.toMatch(/(^|\D)0(\.0)? ?(core|B)/);
+    }
+  });
+
+  test("a failed trend read is announced and never drawn as zero", async () => {
+    const learning = new LearningFixture();
+    learning.trend = () => {
+      throw { code: "unavailable", retryable: true };
+    };
+    const view = mountPhase4({ learning, now: NOW });
+    await settle();
+    const trend = within(view.getByRole("region", { name: "Usage trend" }));
+    expect(trend.getByRole("status").textContent).toBe(
+      "The trend could not be read.",
+    );
+    expect(trend.queryByRole("img")).toBeNull();
+  });
+
+  test("a busy native read retries only the current trend range", async () => {
+    const learning = new LearningFixture();
+    const trendReply = learning.trend.bind(learning);
+    let busy = true;
+    learning.trend = (query) => {
+      if (busy) throw { code: "busy", retryable: true };
+      return trendReply(query);
+    };
+    const view = mountPhase4({ learning, now: NOW });
+    await settle();
+    const region = view.getByRole("region", { name: "Usage trend" });
+    const trend = within(region);
+    expect(region.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(trend.getByRole("button", { name: "Hour" }));
+    await settle();
+    expect(trend.queryByRole("status")).toBeNull();
+    busy = false;
+    await advance(view.clock, 100);
+    await settle();
+    const ranges = learning.calls
+      .filter((call) => call.command === "meter_trend")
+      .map((call) => call.args);
+    expect(ranges).toEqual([
+      { query: { range: "day", end_ms: NOW } },
+      { query: { range: "hour", end_ms: NOW } },
+      { query: { range: "hour", end_ms: NOW } },
+    ]);
+    expect(region.getAttribute("aria-busy")).toBe("false");
+    expect(trend.getByRole("img").getAttribute("data-buckets")).toBe("60");
+  });
 });

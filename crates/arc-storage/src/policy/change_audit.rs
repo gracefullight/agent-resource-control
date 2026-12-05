@@ -6,8 +6,9 @@
 //! Traffic configuration (class windows, per-class estimates, budgets,
 //! start-rate settings). The configuration is audited only when it differs
 //! from the last recorded one; with none recorded the baseline is the built-in
-//! default, so an unconfigured daemon writes no row. No learned policy value
-//! exists at this snapshot, so none is audited.
+//! default, so an unconfigured daemon writes no row. Phase 4 learned values
+//! and window changes are audited through [`learned`]
+//! (`crate::learning::audit`).
 //!
 //! Payloads hold policy values only: never a path, a command or an identity.
 use crate::{
@@ -91,6 +92,17 @@ pub fn switch(
         now_ms,
     )?;
     crate::telemetry_queue::on_switch_changed(connection, after, now_ms)
+}
+
+/// A Phase 4 learned value or window change (`crate::learning::audit`).
+pub(crate) fn learned(
+    connection: &Connection,
+    event: &str,
+    entity: &str,
+    payload: &Value,
+    now_ms: u64,
+) -> JobResult<()> {
+    insert(connection, event, entity, payload, now_ms)
 }
 
 /// The audited projection of a Traffic configuration.

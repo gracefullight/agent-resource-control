@@ -29,6 +29,11 @@ pub struct HistoryEntry {
     pub decided_at_ms: u64,
     pub kind: String,
     pub reason: String,
+    /// Phase 4: the measured evidence of a learned decision (learned
+    /// estimate, window before/after, fallback_reason, pressure; MTR-013).
+    /// Absent for every decision recorded without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<arc_policy::learning::LearnedEvidence>,
 }
 
 /// `queue_position` is `(position, of)` while queued; `expected_schedule_ms`

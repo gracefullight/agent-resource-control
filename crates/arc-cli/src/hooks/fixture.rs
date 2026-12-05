@@ -1,14 +1,16 @@
-//! Expose the registered adapters to their isolated fixture binaries without
-//! compiling the same vendor module twice in one test target.
+//! Process fixtures for isolated hook workers and adapter access for CLI tests.
+#[cfg(not(arc_desktop_suite_host))]
 use super::{HookContext, InstallAction, Scope, VerifiedSurface};
+#[cfg(not(arc_desktop_suite_host))]
 use serde_json::Value;
+#[cfg(not(arc_desktop_suite_host))]
+use std::path::Path;
 use std::{
     io::{self, Write},
     os::{
         fd::AsRawFd,
         unix::{net::UnixStream, process::CommandExt},
     },
-    path::Path,
     process::Command,
 };
 
@@ -78,6 +80,7 @@ pub(in super::super) fn worker_enabled() -> bool {
 mod owned;
 pub(in super::super) use owned::OwnedChild;
 
+#[cfg(not(arc_desktop_suite_host))]
 pub(in super::super) mod claude {
     use super::*;
 
@@ -123,6 +126,7 @@ pub(in super::super) mod claude {
     }
 }
 
+#[cfg(not(arc_desktop_suite_host))]
 pub(in super::super) mod cursor {
     use super::*;
 

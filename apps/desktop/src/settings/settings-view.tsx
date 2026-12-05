@@ -1,0 +1,185 @@
+// Phase 4 Lane C (AT-GUI-02, ADR-004, DEC-020, G-09): the switch-only
+// Settings destination, grouped Build/Test/Traffic, Learning and GC (then
+// Privacy and System). Every SRS 15.5 key the daemon implements is a
+// switch on its registered bridge commands with the SRS 15.7
+// acknowledgement and rollback: the Agent Resource Control switch is the
+// Dashboard's own (passed in, same state), the policy keys use
+// policy_switch_get/set, and the GC rows are the Sweeper view's rows (same
+// store, same one-time first-run acknowledgement). Unimplemented keys and
+// the locked safety policies are text without a switch role. No numeric,
+// range or text input exists here.
+import { type ReactNode, useId } from "react";
+import type { LearningClient } from "@/bridge/learning-client";
+import type { SweepClient } from "@/bridge/sweep-client";
+import { ConfirmedSwitchRow } from "@/settings/confirmed-switch-row";
+import {
+  LEARNING_SWITCH_KEYS,
+  settingsMessages as m,
+  POLICY_SWITCH_LABELS,
+  TELEMETRY_SWITCH_KEYS,
+  TRAFFIC_SWITCH_KEYS,
+  UNAVAILABLE_SETTINGS,
+} from "@/settings/settings-messages";
+import { useConfirmedSwitches } from "@/settings/use-confirmed-switches";
+import type { FirstRunStorage } from "@/sweeper/first-run-acknowledgement";
+import { SweeperFirstRunNotice } from "@/sweeper/sweeper-first-run-notice";
+import {
+  SWEEPER_SWITCHES,
+  SWEEPER_SWITCH_MESSAGES as sweeperMessages,
+} from "@/sweeper/sweeper-switch-messages";
+import { useSweeperSwitches } from "@/sweeper/use-sweeper-switches";
+
+export interface SettingsViewProps {
+  learning: LearningClient;
+  sweep: SweepClient;
+  open: boolean;
+  firstRunStorage: FirstRunStorage | null;
+  // The Dashboard's Agent Resource Control switch, rendered by its owner.
+  governorSwitch?: ReactNode;
+}
+
+function SettingsGroup({
+  title,
+  unavailable = [],
+  children,
+}: {
+  title: string;
+  unavailable?: readonly { key: string; label: string }[];
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section
+      aria-labelledby={id}
+      className="grid gap-3 rounded-xl border border-border bg-background p-5"
+    >
+      <h3 id={id} className="font-semibold">
+        {title}
+      </h3>
+      {children}
+      {unavailable.length > 0 && (
+        <ul
+          aria-label={`${title}: ${m.notAvailableTitle}`}
+          className="grid gap-1 text-sm text-muted-foreground"
+        >
+          {unavailable.map(({ key, label }) => (
+            <li key={key}>
+              {label} — {m.notAvailable}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function SettingsView({
+  learning,
+  sweep,
+  open,
+  firstRunStorage,
+  governorSwitch,
+}: SettingsViewProps) {
+  const traffic = useConfirmedSwitches(TRAFFIC_SWITCH_KEYS, learning, open);
+  const learn = useConfirmedSwitches(LEARNING_SWITCH_KEYS, learning, open);
+  const telemetry = useConfirmedSwitches(TELEMETRY_SWITCH_KEYS, sweep, open);
+  const gc = useSweeperSwitches(sweep, open, firstRunStorage);
+  const learningOff = learn.rows["learning.enabled"].state?.enabled === false;
+  return (
+    <section aria-labelledby="settings-title" className="grid gap-6">
+      <div className="grid gap-1">
+        <h2 id="settings-title" className="text-lg font-semibold">
+          {m.title}
+        </h2>
+        <p className="text-sm text-muted-foreground">{m.intro}</p>
+      </div>
+      <SettingsGroup
+        title={m.trafficGroup}
+        unavailable={UNAVAILABLE_SETTINGS.traffic}
+      >
+        {governorSwitch}
+        <ul aria-label={m.trafficGroup} className="grid gap-3">
+          {TRAFFIC_SWITCH_KEYS.map((key) => (
+            <ConfirmedSwitchRow
+              key={key}
+              label={POLICY_SWITCH_LABELS[key]}
+              row={traffic.rows[key]}
+              help={
+                key === "traffic.adaptive" && learningOff
+                  ? m.adaptivePaused
+                  : null
+              }
+              onChange={(enabled) => void traffic.write(key, enabled)}
+            />
+          ))}
+        </ul>
+      </SettingsGroup>
+      <SettingsGroup title={m.learningGroup}>
+        <ul aria-label={m.learningGroup} className="grid gap-3">
+          {LEARNING_SWITCH_KEYS.map((key) => (
+            <ConfirmedSwitchRow
+              key={key}
+              label={POLICY_SWITCH_LABELS[key]}
+              row={learn.rows[key]}
+              onChange={(enabled) => void learn.write(key, enabled)}
+            />
+          ))}
+        </ul>
+        <p className="text-sm text-muted-foreground">{m.learningLocal}</p>
+      </SettingsGroup>
+      <SettingsGroup title={m.gcGroup} unavailable={UNAVAILABLE_SETTINGS.gc}>
+        {gc.notice && (
+          <SweeperFirstRunNotice
+            onConfirm={gc.confirmNotice}
+            onCancel={gc.cancelNotice}
+          />
+        )}
+        <ul aria-label={m.gcGroup} className="grid gap-3">
+          {SWEEPER_SWITCHES.map(({ key, label }) => (
+            <ConfirmedSwitchRow
+              key={key}
+              label={label}
+              row={gc.rows[key]}
+              onChange={(enabled) => gc.request(key, enabled)}
+            />
+          ))}
+        </ul>
+        <p className="text-sm">
+          {sweeperMessages.projectRootsLabel}
+          {": "}
+          {gc.projectRoots &&
+            `${gc.projectRoots.enabled ? sweeperMessages.projectRootsOn : sweeperMessages.projectRootsOff} · `}
+          {sweeperMessages.projectRoots}
+        </p>
+      </SettingsGroup>
+      <SettingsGroup
+        title={m.systemGroup}
+        unavailable={UNAVAILABLE_SETTINGS.system}
+      >
+        <ul aria-label={m.systemGroup} className="grid gap-3">
+          <ConfirmedSwitchRow
+            label={m.telemetryLabel}
+            row={telemetry.rows["telemetry.enabled"]}
+            onChange={(enabled) =>
+              void telemetry.write("telemetry.enabled", enabled)
+            }
+          />
+        </ul>
+      </SettingsGroup>
+      <section
+        aria-labelledby="settings-locked-title"
+        className="grid gap-1 rounded-xl border border-border bg-background p-5"
+      >
+        <h3 id="settings-locked-title" className="font-semibold">
+          {m.lockedTitle}
+        </h3>
+        <p className="text-sm text-muted-foreground">{m.lockedHelp}</p>
+        <ul aria-label={m.lockedTitle} className="list-disc pl-5 text-sm">
+          {sweeperMessages.locked.map((rule) => (
+            <li key={rule}>{rule} — Always on (locked)</li>
+          ))}
+        </ul>
+      </section>
+    </section>
+  );
+}

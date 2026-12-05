@@ -13,6 +13,7 @@ pub mod job_tree;
 pub mod job_tree_quality;
 pub mod quality;
 pub mod savings;
+pub mod trend;
 pub mod usage;
 
 pub const OPERATION_METER_SNAPSHOT: &str = "meter.snapshot";

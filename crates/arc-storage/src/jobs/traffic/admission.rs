@@ -406,30 +406,29 @@ fn try_grant(
         return Ok(reply);
     }
     let active = store::active(connection)?;
-    let head = super::fair_head::select(connection, active, admission.policy)?;
+    // Phase 4: the learned policy of this attempt (static with wave 1).
+    let (effective, now) = (admission.effective, admission.now);
+    let learned =
+        crate::learning::admission::apply(connection, job, admission.policy, effective, now)?;
+    let policy = learned.policy();
+    let policy_of = &mut |id: &str| learned.policy_of(connection, id, admission.policy);
+    let head = super::fair_head::select(connection, active, policy_of)?;
     match decide(
         job.classification,
         active,
-        admission.policy,
+        policy,
         head.sequence == e.sequence,
     )
     .map_err(|_| E::InvalidRequest)?
     {
         Decision::Wait(reason) => {
-            crate::policy::record(
-                connection,
-                &job.job_id,
-                admission.effective,
-                K::Wait,
-                head.recorded(e.sequence, reason),
-                None,
-                admission.now,
-            )?;
+            let recorded = head.recorded(e.sequence, reason);
+            learned.record_wait(connection, recorded)?;
             store::result(connection, &job.job_id, job, e, reason)
         }
         Decision::Bypass(_) | Decision::Lease { .. } => Err(E::StorageFailure),
         Decision::Admit { class, reservation } => {
-            let (_, config) = store::policy_class(class, admission.policy);
+            let (_, config) = store::policy_class(class, policy);
             if config.reservation != reservation {
                 return Err(E::StorageFailure);
             }
@@ -471,20 +470,19 @@ fn try_grant(
                     &job.job_id,
                     admission.effective,
                     reason,
+                    learned.admit_evidence(),
                     generation,
                     admission.now,
                 )?;
             } else {
-                crate::policy::record(
-                    connection,
-                    &job.job_id,
-                    admission.effective,
-                    K::Admit,
-                    D::Admitted,
-                    Some(generation),
-                    admission.now,
-                )?;
+                learned.record_admit(connection, generation)?;
             }
+            crate::learning_stats::record_cpu_prediction(
+                connection,
+                &job.job_id,
+                generation,
+                learned.admit_evidence(),
+            )?;
             store::result(
                 connection,
                 &job.job_id,

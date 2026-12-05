@@ -66,7 +66,7 @@ export const { render, cleanup, within, fireEvent } = await import(
   "@testing-library/react"
 );
 const { default: userEvent } = await import("@testing-library/user-event");
-const { DesktopApplication } = await import("@/desktop-application");
+export const { DesktopApplication } = await import("@/desktop-application");
 
 export const T = fixtures.clock_ms;
 export const A = fixtures.exit_zero.data.job.job_id;

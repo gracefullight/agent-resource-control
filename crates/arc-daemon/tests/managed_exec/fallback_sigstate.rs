@@ -2,7 +2,6 @@ use super::{
     cli::{accept, child_command, wait},
     fail_open::{arc_stderr, receipt},
     runtime::Fixture,
-    support,
 };
 use std::{
     io::Write,
@@ -11,7 +10,6 @@ use std::{
 };
 #[test]
 fn fallback_preserves_inherited_ignored_and_blocked_sigchld() {
-    let _serial = support::serial();
     let f = Fixture::new();
     for ignored in [false, true] {
         for blocked in [false, true] {

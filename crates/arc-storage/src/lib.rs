@@ -4,6 +4,8 @@
 //! here. Store resource metadata, never credentials or original chat text.
 
 pub mod adapter_installation;
+/// Phase 4 Lane B (task-2b).
+pub mod adaptive_windows;
 pub mod artifact_records;
 pub mod attribution;
 pub mod audit;
@@ -17,6 +19,9 @@ mod history;
 pub mod hook_event;
 pub mod job_meter;
 pub mod jobs;
+pub mod learning;
+/// Phase 4 Lane A (task-2a).
+pub mod learning_stats;
 pub mod leases;
 mod migration;
 pub mod plugin_switch;
@@ -25,6 +30,8 @@ pub mod project_roots;
 pub mod reaper;
 pub mod request;
 pub mod rollup;
+/// Phase 4 Lane C (task-2c).
+pub mod rollup_trend;
 pub mod savings;
 pub mod sweep_switch;
 pub mod telemetry_queue;
@@ -47,6 +54,8 @@ pub fn open_default() -> StorageResult<Connection> {
 
 /// Configure a local connection and atomically apply its pending migrations.
 pub fn open_and_migrate(path: impl AsRef<Path>) -> StorageResult<Connection> {
+    #[cfg(test)]
+    let _one_at_a_time = test_open::serial();
     migration::validate_registry(MIGRATIONS)?;
     let mut connection = open_connection(path.as_ref())?;
     migration::migrate(&mut connection, MIGRATIONS)?;
@@ -72,4 +81,22 @@ fn open_connection(path: &Path) -> StorageResult<Connection> {
         return Err(io::Error::other("database did not enable WAL").into());
     }
     Ok(connection)
+}
+
+/// Unit tests only: create and migrate one fresh database at a time. Hundreds
+/// of libtest threads creating SQLite files at once spend their time in the
+/// kernel instead (on macOS, 8 threads took 25 s wall and 120 s system time
+/// for this crate's unit tests against 12 s and 13 s when serialised here).
+/// Every test still opens its own file through this production path; only
+/// the overlap of the open-and-migrate step is removed. Production and every
+/// other crate never compile this.
+#[cfg(test)]
+mod test_open {
+    use std::sync::{Mutex, MutexGuard};
+
+    static OPEN: Mutex<()> = Mutex::new(());
+
+    pub(crate) fn serial() -> MutexGuard<'static, ()> {
+        OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }

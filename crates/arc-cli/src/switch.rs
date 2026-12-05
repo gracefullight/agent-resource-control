@@ -1,5 +1,6 @@
 //! `arcctl switch get|set <key> [on|off]`: the Phase 3 sweep and
-//! usage-statistics switches on the existing `policy.set_switch` /
+//! usage-statistics switches and the Phase 4 `learning.enabled` and
+//! `traffic.adaptive` switches on the existing `policy.set_switch` /
 //! `policy.get_switch` route (SRS 15.5). A set is a compare-and-set on the
 //! revision just read; a lost reply is reported, never retried blindly.
 use arc_ipc::governor::{
@@ -37,17 +38,18 @@ pub(crate) enum OnOff {
     Off,
 }
 
-fn parse_key(value: &str) -> Result<GovernorSwitchKey, String> {
+/// The sweep, usage-statistics and Phase 4 learning keys (SRS 15.5).
+fn keys() -> impl Iterator<Item = GovernorSwitchKey> {
     GovernorSwitchKey::SWEEP
         .into_iter()
-        .find(|key| key.as_str() == value)
-        .ok_or_else(|| {
-            let keys: Vec<_> = GovernorSwitchKey::SWEEP
-                .iter()
-                .map(|key| key.as_str())
-                .collect();
-            format!("expected one of: {}", keys.join(", "))
-        })
+        .chain(GovernorSwitchKey::LEARNING)
+}
+
+fn parse_key(value: &str) -> Result<GovernorSwitchKey, String> {
+    keys().find(|key| key.as_str() == value).ok_or_else(|| {
+        let keys: Vec<_> = keys().map(|key| key.as_str()).collect();
+        format!("expected one of: {}", keys.join(", "))
+    })
 }
 
 pub(crate) fn read(

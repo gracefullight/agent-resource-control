@@ -1,0 +1,148 @@
+//! The job-completion and running-sample hooks (Phase 4 contract, wave 1).
+//!
+//! Both run on the daemon's single writer inside the transaction that
+//! stores the existing job Meter reading (`db_worker::resource_samples`),
+//! within a savepoint: a hook error rolls back the hook's own writes only
+//! and never loses the Meter reading. Neither hook signals or stops a job.
+//!
+//! - [`completion`]: each time a terminal process-tree report is stored
+//!   (first without, later possibly with the waited CPU; implementations are
+//!   idempotent per job). While `learning.enabled` is OFF, record a private
+//!   exclusion receipt (AT-POL-03). Lane A folds eligible readings into its
+//!   cost and prediction-error statistics. Lane B records window outcomes
+//!   while `traffic.adaptive` is also ON.
+//! - [`running`]: after each committed process-tree sample of a RUNNING job,
+//!   with the host swap and memory pressure of that Meter publication. Lane
+//!   A's TRF-016 reservation raise runs whatever the gate (a measurement,
+//!   not a learned value); Lane B records overlap and swap only while
+//!   adaptive is active.
+use crate::jobs::JobResult;
+use arc_core::meter::MemoryPressure;
+use arc_ipc::{
+    jobs::{JobId, JobSnapshot},
+    meter::job_tree::ProcessTreeReport,
+};
+use arc_policy::learning::{LearningGate, PolicyTuning, WorkloadSignature};
+use rusqlite::Connection;
+
+/// The host reading of the Meter publication a sample was taken after.
+/// The memory pressure and swap may come from the injected test source.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HostSample {
+    pub swap_used_bytes: Option<u64>,
+    pub memory_pressure: Option<MemoryPressure>,
+}
+
+pub struct Completion<'a> {
+    pub job: &'a JobSnapshot,
+    pub signature: &'a WorkloadSignature,
+    pub report: &'a ProcessTreeReport,
+    pub gate: LearningGate,
+    pub tuning: &'a PolicyTuning,
+    pub now_ms: u64,
+}
+
+pub struct RunningSample<'a> {
+    pub job: &'a JobSnapshot,
+    pub signature: &'a WorkloadSignature,
+    /// RSS of the job's process tree in this sample, bytes.
+    pub tree_rss_bytes: Option<u64>,
+    /// Largest tree RSS sampled so far, bytes.
+    pub peak_rss_bytes: Option<u64>,
+    pub host: HostSample,
+    pub gate: LearningGate,
+    pub tuning: &'a PolicyTuning,
+    pub now_ms: u64,
+}
+
+pub(crate) fn isolated(
+    connection: &Connection,
+    apply: impl FnOnce() -> JobResult<()>,
+) -> JobResult<()> {
+    connection.execute_batch("SAVEPOINT arc_learning_hook")?;
+    match apply() {
+        Ok(()) => connection.execute_batch("RELEASE arc_learning_hook")?,
+        Err(_) => {
+            connection.execute_batch("ROLLBACK TO arc_learning_hook; RELEASE arc_learning_hook")?
+        }
+    }
+    Ok(())
+}
+
+fn job_and_signature(
+    connection: &Connection,
+    job_id: &str,
+) -> JobResult<Option<(JobSnapshot, WorkloadSignature)>> {
+    let Ok(id) = JobId::try_from(job_id.to_owned()) else {
+        return Ok(None);
+    };
+    let Some(job) = crate::jobs::get(connection, &id)? else {
+        return Ok(None);
+    };
+    Ok(super::signature(connection, &job)?.map(|signature| (job, signature)))
+}
+
+/// A terminal process-tree report was stored for `job_id`.
+pub fn completion(
+    connection: &Connection,
+    job_id: &str,
+    report: &ProcessTreeReport,
+    now_ms: u64,
+) -> JobResult<()> {
+    isolated(connection, || {
+        let gate = super::gate(connection)?;
+        if !gate.learning_active() {
+            return crate::learning_stats::record_terminal_disabled(connection, job_id, now_ms);
+        }
+        let Some((job, signature)) = job_and_signature(connection, job_id)? else {
+            return Ok(());
+        };
+        let tuning = super::tuning();
+        let completion = Completion {
+            job: &job,
+            signature: &signature,
+            report,
+            gate,
+            tuning: &tuning,
+            now_ms,
+        };
+        crate::learning_stats::on_completion(connection, &completion)?;
+        if gate.adaptive_active() {
+            crate::adaptive_windows::on_completion(connection, &completion)?;
+        }
+        Ok(())
+    })
+}
+
+/// One committed process-tree sample of the RUNNING job `job_id`.
+pub fn running(
+    connection: &Connection,
+    job_id: &str,
+    tree_rss_bytes: Option<u64>,
+    peak_rss_bytes: Option<u64>,
+    host: HostSample,
+    now_ms: u64,
+) -> JobResult<()> {
+    isolated(connection, || {
+        let Some((job, signature)) = job_and_signature(connection, job_id)? else {
+            return Ok(());
+        };
+        let gate = super::gate(connection)?;
+        let tuning = super::tuning();
+        let sample = RunningSample {
+            job: &job,
+            signature: &signature,
+            tree_rss_bytes,
+            peak_rss_bytes,
+            host,
+            gate,
+            tuning: &tuning,
+            now_ms,
+        };
+        crate::learning_stats::on_running_sample(connection, &sample)?;
+        if gate.adaptive_active() {
+            crate::adaptive_windows::on_running_sample(connection, &sample)?;
+        }
+        Ok(())
+    })
+}

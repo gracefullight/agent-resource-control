@@ -8,3 +8,8 @@ arc-core.workspace = true
 arc-policy.workspace = true
 arc-platform.workspace = true
 tokio.workspace = true
+
+# The library has no doctests; skipping the empty rustdoc pass keeps the
+# workspace test run inside its budget. Add `doctest = true` with the first one.
+[lib]
+doctest = false

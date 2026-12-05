@@ -9,6 +9,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 pub mod change_audit;
 pub mod fairness;
+pub mod learned;
 mod retention;
 pub use arc_policy::{RecordedDecision, DECISION_RETENTION_MS, MAX_EXPIRY_BATCH, POLICY_STATE_KEY};
 pub use retention::expire;
@@ -68,6 +69,7 @@ fn key(
     ))?;
     (key.len() <= 512).then_some(key).ok_or(E::InvalidRequest)
 }
+#[allow(clippy::too_many_arguments)]
 fn insert(
     connection: &Connection,
     job_id: Option<&JobId>,
@@ -76,6 +78,7 @@ fn insert(
     reason: &str,
     generation: Option<u64>,
     now: u64,
+    evidence: Option<&str>,
 ) -> JobResult<()> {
     let key = key(policy, kind, reason, generation)?;
     let last: Option<String> = connection
@@ -109,8 +112,8 @@ fn insert(
     connection.execute(
         "INSERT INTO policy_decisions(id,job_id,policy_version,decision,reason_code,created_at,
          observation_availability,observation_age_ms,observation_json,transition_key,
-         permit_generation,recorded_at_ms,expires_at_ms)
-         VALUES(lower(hex(randomblob(16))),?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?5,?11)",
+         permit_generation,recorded_at_ms,expires_at_ms,learned_evidence_json)
+         VALUES(lower(hex(randomblob(16))),?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?5,?11,?12)",
         params![
             job_id.map(JobId::as_str),
             policy.policy_version,
@@ -122,7 +125,8 @@ fn insert(
             json(&policy.observation)?,
             key,
             generation.map(|n| n as i64),
-            expires.map(|n| n as i64)
+            expires.map(|n| n as i64),
+            evidence
         ],
     )?;
     let cap = if job_id.is_some() {
@@ -168,6 +172,7 @@ pub fn record_effective(
         &tag(&policy.reason)?,
         None,
         now,
+        None,
     )?;
     connection.execute(
         "INSERT INTO policy_states(key,enabled,policy_revision,updated_at,policy_version,state_json)
@@ -209,6 +214,7 @@ pub fn record(
         &tag(&reason)?,
         generation,
         now,
+        None,
     )
 }
 

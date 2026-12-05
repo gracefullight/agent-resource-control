@@ -37,6 +37,7 @@ pub fn checkpoint(listener: &UnixListener) -> (UnixStream, Value) {
     (stream, serde_json::from_str(&line).unwrap())
 }
 
+#[cfg(not(arc_desktop_suite_host))]
 #[test]
 fn checkpoint_streams_have_bounded_bidirectional_io() {
     use std::os::fd::AsRawFd;

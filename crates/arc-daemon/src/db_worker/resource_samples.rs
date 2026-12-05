@@ -11,10 +11,9 @@
 //!
 //! A row is written only while the job is still RUNNING under exactly that
 //! child identity, in the same transaction that refreshes the job's running
-//! `process_tree_json`. Once the job has left RUNNING, the next pass turns
-//! that snapshot into the terminal report, with the root's waited usage from
-//! the v1 report when recorded. Finalization reads only stored facts, so it
-//! survives a daemon restart.
+//! `process_tree_json`. Once the job has left RUNNING, an authenticated
+//! waited report or the next pass turns that snapshot into the terminal tree
+//! report. Both paths use only stored facts and are safe to replay.
 //!
 //! A report is `complete` only when no descendant may have been missed. A
 //! waited rusage above the root's last sampled CPU (cycle 35 F4) means the
@@ -51,6 +50,8 @@ pub(crate) struct Record {
     pub timestamp_ns: u64,
     pub rows: Vec<SampleRow>,
     pub totals: TreeTotals,
+    /// Phase 4: the Meter publication's host swap and memory pressure.
+    pub host: arc_storage::learning::observe::HostSample,
 }
 
 pub(crate) struct Pass {
@@ -176,10 +177,51 @@ fn finalize(tx: &rusqlite::Transaction<'_>, now_ms: u64) -> Result<bool, JobErro
         };
         let waited = report.and_then(|json| waited_seconds(&json));
         awaiting |= waited.is_none();
-        let parts = Parts::from_report(&stored);
-        store(tx, &job_id, &build(&job_id, &parts, true, waited))?;
+        complete_tree(tx, &job_id, &stored, waited, now_ms)?;
     }
     Ok(awaiting)
+}
+
+/// Refresh only the authenticated job's existing sampled tree. A missing or
+/// expired tree is deliberately left alone, as it is on the Meter pass.
+pub(crate) fn finalize_waited(
+    connection: &mut rusqlite::Connection,
+    job_id: &str,
+    waited: f64,
+    now_ms: u64,
+) -> Result<(), JobError> {
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let stored: Option<String> = tx
+        .query_row(
+            "SELECT s.process_tree_json
+               FROM job_meter_summaries s JOIN jobs j ON j.id=s.job_id
+              WHERE s.job_id=?1 AND s.expired_at_ms IS NULL AND s.terminal_at_ms>=?2
+                AND j.state NOT IN ('REGISTERED','LAUNCHING','RUNNING')
+                AND (json_extract(s.process_tree_json,'$.terminal')=0 OR
+                  json_extract(s.process_tree_json,'$.waited_cpu_core_seconds.basis')='unobserved')",
+            params![job_id, now_ms.saturating_sub(FINALIZE_WINDOW_MS) as i64],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(stored) = stored.and_then(|json| serde_json::from_str(&json).ok()) {
+        complete_tree(&tx, job_id, &stored, Some(waited), now_ms)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn complete_tree(
+    tx: &rusqlite::Transaction<'_>,
+    job_id: &str,
+    stored: &ProcessTreeReport,
+    waited: Option<f64>,
+    now_ms: u64,
+) -> Result<(), JobError> {
+    let parts = Parts::from_report(stored);
+    let report = build(job_id, &parts, true, waited);
+    store(tx, job_id, &report)?;
+    // Phase 4 completion hook (isolated; never loses this report).
+    arc_storage::learning::observe::completion(tx, job_id, &report, now_ms)
 }
 
 fn waited_seconds(json: &str) -> Option<f64> {
@@ -240,6 +282,20 @@ fn write(connection: &mut rusqlite::Connection, record: &Record) -> Result<bool,
         &tx,
         &record.job_id,
         &build(&record.job_id, &parts, false, None),
+    )?;
+    // Phase 4 running-sample hook (isolated; never loses this sample).
+    let tree_rss = record
+        .rows
+        .iter()
+        .try_fold(0u64, |sum, row| sum.checked_add(row.reading.rss_bytes));
+    let now_ms = record.timestamp_ns / 1_000_000;
+    arc_storage::learning::observe::running(
+        &tx,
+        &record.job_id,
+        tree_rss.filter(|_| !record.rows.is_empty()),
+        parts.peak,
+        record.host,
+        now_ms,
     )?;
     tx.commit()?;
     Ok(true)

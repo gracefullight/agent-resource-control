@@ -3,10 +3,12 @@
 // destructive sweep classes, and offers keep and OFF with equal
 // prominence. The switch is changed only through the registered
 // `sweep_switch_set` command; the WebView itself never sends anything.
-import { useEffect, useId, useState } from "react";
-import type { SweepSwitchState } from "@/bridge/sweep.types";
+import { useId } from "react";
 import type { SweepClient } from "@/bridge/sweep-client";
 import { Button } from "@/components/ui/button";
+import { TELEMETRY_SWITCH_KEYS } from "@/settings/settings-messages";
+import { useConfirmedSwitches } from "@/settings/use-confirmed-switches";
+import { SWEEPER_SWITCH_MESSAGES } from "@/sweeper/sweeper-switch-messages";
 
 export const TELEMETRY_FIRST_RUN_MESSAGES = {
   title: "Share Anonymous Usage Statistics",
@@ -56,85 +58,46 @@ export const TELEMETRY_FIRST_RUN_MESSAGES = {
 } as const;
 const m = TELEMETRY_FIRST_RUN_MESSAGES;
 
-const nonce = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) =>
-    v.toString(16).padStart(2, "0"),
-  ).join("");
-
-type Phase = "loading" | "ready" | "applying" | "unavailable" | "failed";
-
 export interface TelemetryFirstRunPanelProps {
   sweep: SweepClient;
   open: boolean;
-  // A switch state the caller already read; the panel then skips its own read.
-  initialState?: SweepSwitchState;
+  // Wait for a confirmed state before presenting the startup prompt.
+  startup?: boolean;
   // Called once a choice (keep or OFF) is committed by the daemon.
   onAcknowledged?: () => void;
 }
 export function TelemetryFirstRunPanel({
   sweep,
   open,
-  initialState,
+  startup = false,
   onAcknowledged,
 }: TelemetryFirstRunPanelProps) {
   const titleId = useId();
-  const [state, setState] = useState<SweepSwitchState | null>(
-    initialState ?? null,
+  const { rows, write } = useConfirmedSwitches(
+    TELEMETRY_SWITCH_KEYS,
+    sweep,
+    open,
   );
-  const [phase, setPhase] = useState<Phase>(initialState ? "ready" : "loading");
-
-  useEffect(() => {
-    if (!open || initialState) return;
-    let live = true;
-    setPhase("loading");
-    sweep.getSwitch("telemetry.enabled").then(
-      (reply) => {
-        if (!live) return;
-        setState(reply.data.switch);
-        setPhase("ready");
-      },
-      () => {
-        if (live) setPhase("unavailable");
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [sweep, open, initialState]);
+  const { state, phase, cause, locked } = rows["telemetry.enabled"];
 
   async function choose(enabled: boolean) {
-    if (!state) return;
-    setPhase("applying");
-    try {
-      const reply = await sweep.setSwitch({
-        key: "telemetry.enabled",
-        enabled,
-        expected_revision: state.revision,
-        mutation_id: `${state.revision}-${nonce()}`,
-      });
-      setState(reply.data.switch);
-      if (reply.data.status === "COMMITTED") {
-        setPhase("ready");
-        onAcknowledged?.();
-      } else setPhase("failed");
-    } catch {
-      setPhase("failed");
-    }
+    if (await write("telemetry.enabled", enabled)) onAcknowledged?.();
   }
 
+  if (startup && !state) return null;
+  const failure = cause === SWEEPER_SWITCH_MESSAGES.busy ? m.failed : cause;
   const status =
-    phase === "loading"
-      ? m.checking
-      : phase === "unavailable"
-        ? m.unavailable
-        : phase === "applying"
-          ? m.applying
-          : phase === "failed"
-            ? m.failed
+    phase === "applying"
+      ? m.applying
+      : (failure ??
+        (phase === "loading"
+          ? m.checking
+          : phase === "unavailable"
+            ? m.unavailable
             : state?.enabled
               ? m.on
-              : m.offStatus;
-  const disabled = !state || phase === "applying" || phase === "loading";
+              : m.offStatus));
+  const disabled = !state || phase !== "ready" || locked;
   const list = (title: string, items: readonly string[]) => (
     <div className="grid gap-1">
       <h4 className="text-sm font-medium">{title}</h4>
@@ -146,7 +109,14 @@ export function TelemetryFirstRunPanel({
     </div>
   );
   return (
-    <section aria-labelledby={titleId} className="grid gap-3">
+    <section
+      aria-labelledby={titleId}
+      className={
+        startup
+          ? "grid gap-3 rounded-md border border-border p-4"
+          : "grid gap-3"
+      }
+    >
       <h3 id={titleId} className="font-medium">
         {m.title}
       </h3>

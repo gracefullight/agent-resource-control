@@ -1,8 +1,12 @@
 import { processIdentity } from "@/bridge/meter-contract";
 import {
   type EffectivePolicy,
+  type FallbackReason,
   type JobPolicyResult,
   L0_PROFILE,
+  LEARNING_POLICY_VERSION,
+  type LearnedEvidence,
+  type LearningReason,
   POLICY_VERSION,
   type PolicyObservation,
   type RecordedDecision,
@@ -221,5 +225,73 @@ export function isJobPolicyResult(
       ? isRecordedDecision(v.last_decision)
       : v.last_decision === null) &&
     bounded(v)
+  );
+}
+
+// Phase 4 self-tuning (contract, wave 1).
+export const LEARNING_REASONS: readonly LearningReason[] = [
+  "learned_estimate",
+  "window_shrunk",
+  "window_grown",
+  "reservation_raised",
+  "fallback_l0",
+  "learning_disabled",
+];
+export const FALLBACK_REASONS: readonly FallbackReason[] = [
+  "under_prediction_critical",
+  "failure_rate_regression",
+  "swap_growth_regression",
+  "invalid_learned_policy",
+];
+export function isLearningReason(v: unknown): v is LearningReason {
+  return typeof v === "string" && (LEARNING_REASONS as string[]).includes(v);
+}
+export function isFallbackReason(v: unknown): v is FallbackReason {
+  return typeof v === "string" && (FALLBACK_REASONS as string[]).includes(v);
+}
+export function isLearnedEvidence(v: unknown): v is LearnedEvidence {
+  if (
+    !object(v, [
+      "policy_version",
+      "signature",
+      "sample_count",
+      "confidence_permille",
+      "estimate_memory_bytes",
+      "p95_memory_bytes",
+      "estimate_cpu_millis",
+      "reservation_memory_before_bytes",
+      "reservation_memory_after_bytes",
+      "reservation_cpu_before_millis",
+      "reservation_cpu_after_millis",
+      "window_before",
+      "window_after",
+      "fallback_reason",
+      "pressure",
+    ])
+  )
+    return false;
+  return (
+    v.policy_version === LEARNING_POLICY_VERSION &&
+    typeof v.signature === "string" &&
+    v.signature.length > 0 &&
+    v.signature.length <= 256 &&
+    integer(v.sample_count) &&
+    integer(v.confidence_permille) &&
+    v.confidence_permille <= 1000 &&
+    [
+      v.estimate_memory_bytes,
+      v.p95_memory_bytes,
+      v.estimate_cpu_millis,
+      v.reservation_memory_before_bytes,
+      v.reservation_memory_after_bytes,
+      v.reservation_cpu_before_millis,
+      v.reservation_cpu_after_millis,
+    ].every(nullable) &&
+    (v.window_before === null || integer(v.window_before, 1)) &&
+    (v.window_after === null || integer(v.window_after, 1)) &&
+    (v.fallback_reason === null || isFallbackReason(v.fallback_reason)) &&
+    (v.pressure === null ||
+      (typeof v.pressure === "string" &&
+        ["normal", "warning", "critical"].includes(v.pressure)))
   );
 }

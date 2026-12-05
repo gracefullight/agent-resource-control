@@ -11,6 +11,7 @@ mod safety;
 #[derive(Debug)]
 struct Queued {
     sequence: u64,
+    job_id: String,
     project: Option<String>,
     vendor: Option<String>,
     class: String,
@@ -20,7 +21,7 @@ struct Queued {
 
 fn queued(connection: &Connection) -> JobResult<Vec<Queued>> {
     let mut stmt = connection.prepare(
-        "SELECT t.sequence,t.project_key,COALESCE(j.vendor,j.vendor_codex,j.vendor_ext),j.job_class,a.payload_redacted_json,a.rowid \
+        "SELECT t.sequence,t.project_key,COALESCE(j.vendor,j.vendor_codex,j.vendor_ext),j.job_class,a.payload_redacted_json,a.rowid,t.job_id \
          FROM traffic_entries t JOIN jobs j ON j.id=t.job_id \
          LEFT JOIN audit_events a ON a.id='traffic-scheduling-'||t.job_id AND a.event_type='traffic.scheduling.v1' AND a.entity_id=t.job_id \
          WHERE t.state='QUEUED' AND j.job_class NOT IN ('DEV_SERVER','WATCH') ORDER BY t.sequence",
@@ -33,12 +34,14 @@ fn queued(connection: &Connection) -> JobResult<Vec<Queued>> {
             row.get(3)?,
             row.get::<_, Option<String>>(4)?,
             row.get::<_, Option<i64>>(5)?,
+            row.get::<_, String>(6)?,
         ))
     })?;
     rows.map(|row| {
-        let (sequence, project, vendor, class, signal, signal_order) = row?;
+        let (sequence, project, vendor, class, signal, signal_order, job_id) = row?;
         Ok(Queued {
             sequence: u64::try_from(sequence).map_err(|_| JobError::StorageFailure)?,
+            job_id,
             project,
             vendor,
             class,
@@ -237,7 +240,9 @@ fn turn(
 /// or a fitting request while the waiter cannot fit. Only a permitted vendor's
 /// FIFO representative is eligible. One queued after the waiter is counted by
 /// `passes`; an earlier one is admitted only while the waiter cannot fit and
-/// does not pass it. Every candidate is checked against both bounds.
+/// does not pass it. Every candidate is checked against both bounds, and
+/// whether it fits is judged under its own effective policy (`policies`,
+/// indexed like `queue`).
 fn preference(
     queue: &[Queued],
     vendors: &[VendorTurn<'_>],
@@ -245,17 +250,17 @@ fn preference(
     waiter: usize,
     passed: u64,
     active: Active,
-    policy: &Policy,
+    policies: &[Policy],
 ) -> Option<(usize, FairnessReason)> {
     let turn = &queue[waiter];
-    let fitting = fits(turn, active, policy);
+    let fitting = fits(turn, active, &policies[waiter]);
     // An earlier entry granted before the waiter does not pass it, so while
     // the waiter cannot fit any earlier fitting representative may also run.
     let eligible = |index: usize, foreground: bool| {
         let item = &queue[index];
         (item.sequence > turn.sequence || (!fitting && index != waiter))
             && representative(queue, index, foreground)
-            && fits(item, active, policy)
+            && fits(item, active, &policies[index])
             && vendor_permitted(item, vendors)
             && safe[index].allowed()
     };
@@ -291,7 +296,7 @@ fn preference(
 pub(super) fn select(
     connection: &Connection,
     active: Active,
-    policy: &Policy,
+    policy_of: &mut dyn FnMut(&str) -> JobResult<Policy>,
     base: Head,
 ) -> JobResult<Head> {
     let all = queued(connection)?;
@@ -344,8 +349,12 @@ pub(super) fn select(
     } else {
         passes(connection, queue[waiter].sequence)?
     };
+    let policies = queue
+        .iter()
+        .map(|item| policy_of(&item.job_id))
+        .collect::<JobResult<Vec<_>>>()?;
     Ok(
-        match preference(queue, &vendors, &safe, waiter, passed, active, policy) {
+        match preference(queue, &vendors, &safe, waiter, passed, active, &policies) {
             Some((index, why)) => head(index, Some(why)),
             None => head(waiter, reason),
         },

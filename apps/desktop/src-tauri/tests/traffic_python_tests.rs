@@ -7,7 +7,7 @@ fn required_native_platform() {
 }
 #[cfg(target_os = "macos")]
 #[allow(dead_code)]
-#[path = "../../../../crates/arc-daemon/tests/traffic_cli/process_cleanup.rs"]
+#[path = "../../../../crates/arc-daemon/tests/traffic_cli/process_cleanup_support.rs"]
 mod cleanup;
 #[cfg(target_os = "macos")]
 #[allow(dead_code)]

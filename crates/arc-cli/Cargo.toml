@@ -26,6 +26,11 @@ gix-config = { version = "0.62.2", features = ["sha1", "sha256"] }
 name = "arc-exec-fixture"
 path = "tests/fixtures/child.rs"
 
+# Phase 4 Lane A offline load child (allocates memory, burns CPU).
+[[bin]]
+name = "arc-load-fixture"
+path = "tests/fixtures/load_child.rs"
+
 # Lane C (SRS 17.5) loopback HTTPS receiver in tests/sweep_telemetry.rs:
 # the same TLS crates the daemon sends with, already in the lockfile.
 [dev-dependencies]
@@ -33,3 +38,7 @@ rustls.workspace = true
 rustls-pki-types.workspace = true
 tokio-rustls.workspace = true
 tokio.workspace = true
+
+# Desktop traffic tests import the worker fixture without the CLI test cases.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(arc_desktop_suite_host)"] }

@@ -10,6 +10,7 @@ use arc_ipc::governor::{
 };
 use tauri::State;
 
+pub mod learning;
 pub mod plugins;
 pub mod savings;
 pub mod sweep;

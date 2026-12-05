@@ -44,7 +44,7 @@ pub(super) fn compare(case: &Case, vendor: &str, kind: Kind, literal: &str) {
         if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
             shell.env("LLVM_PROFILE_FILE", profile);
         }
-        let mut child = hooks::fixture::OwnedChild::spawn(&mut shell, "hook semantics");
+        let mut child = hook_fixture::OwnedChild::spawn(&mut shell, "hook semantics");
         let pid = child.child_mut().id();
         let status = child.wait();
         let output = std::process::Output {

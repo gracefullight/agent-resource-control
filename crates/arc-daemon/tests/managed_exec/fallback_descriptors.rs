@@ -11,6 +11,7 @@ use std::{
     fs,
     os::{fd::AsRawFd, unix::process::CommandExt},
     process::{Command, Stdio},
+    sync::Mutex,
     thread,
     time::Duration,
 };
@@ -38,19 +39,27 @@ sys.exit(17)
         let mut daemon = f.spawn("test");
         let inherited = f.root.join("input");
         fs::write(&inherited, b"inherited\0descriptor").unwrap();
-        // Each mask has private files and a private proxy. Its direct and
-        // wrapped invocations remain ordered, while unrelated masks overlap.
-        // Separate proxies preserve every mode's request-counter semantics.
+        // Each mask has private files and a private proxy with its own counters.
+        // Committed-register and shared-budget both send REGISTER to the
+        // backend late in preparation. Limit them to two live wrappers so
+        // callbacks do not queue past the wrapper's request proof scope.
+        let late_relays = [Mutex::new(()), Mutex::new(())];
         thread::scope(|scope| {
             let mut workers = Vec::new();
-            for mask in [0u8, 1, 2, 4, 7] {
+            for (index, mask) in [0u8, 1, 2, 4, 7].into_iter().enumerate() {
                 let f = &f;
                 let inherited = &inherited;
                 let python = &python;
+                let late_relay = &late_relays[index % late_relays.len()];
                 workers.push(scope.spawn(move || {
+                    let mut relay_client = None;
                     let fault = Fault::at(f, mode, &format!("fds-{mask}.sock"));
                     let mut observations = Vec::new();
                     for wrapped in [false, true] {
+                        if wrapped && matches!(mode, "committed-register" | "shared-budget") {
+                            relay_client =
+                                Some(late_relay.lock().unwrap_or_else(|error| error.into_inner()));
+                        }
                         let file = fs::File::open(inherited).unwrap();
                         let fd = file.as_raw_fd();
                         let report = f.root.join(format!("fds-{mask}-{wrapped}.json"));
@@ -115,6 +124,7 @@ sys.exit(17)
                     }
                     assert_eq!(observations[0], observations[1]);
                     let report = fault.finish();
+                    drop(relay_client);
                     let expected_event = match mode {
                         "absent" | "refused" => None,
                         "disconnect-before-read" => Some("accepted-before-read"),

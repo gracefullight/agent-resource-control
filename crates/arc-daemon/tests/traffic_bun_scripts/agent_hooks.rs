@@ -8,12 +8,21 @@ use std::{
 #[path = "agent_hooks_semantics.rs"]
 mod semantics;
 
+#[cfg(not(arc_desktop_suite_host))]
 #[allow(dead_code)]
 #[path = "../../../arc-cli/src/hooks.rs"]
 mod hooks;
+#[cfg(not(arc_desktop_suite_host))]
+use hooks::fixture as hook_fixture;
+// Desktop needs the worker handshake and child supervisor. The daemon suite
+// retains the CLI hook tests under their existing libtest paths.
+#[cfg(arc_desktop_suite_host)]
+#[path = "../../../arc-cli/src/hooks/fixture.rs"]
+mod hook_fixture;
 /// The hook source compiled here serves only its process fixtures; every
 /// hook this suite runs is the built `arcctl`. This crate links no digest
 /// crate, so this copy names no event (see `arc-cli/src/event_digest.rs`).
+#[cfg(not(arc_desktop_suite_host))]
 mod event_digest {
     pub(super) fn sha256(_parts: &[&[u8]]) -> Option<[u8; 32]> {
         None
@@ -90,7 +99,7 @@ pub fn run_isolated(worker_name: &str) {
     if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
         worker.env("LLVM_PROFILE_FILE", profile);
     }
-    let _handshake = hooks::fixture::worker_handshake(&mut worker);
+    let _handshake = hook_fixture::worker_handshake(&mut worker);
     let output = projects::fixture_output(&mut worker).unwrap();
     assert!(
         output.status.success(),
@@ -106,6 +115,7 @@ pub fn run_isolated(worker_name: &str) {
     print!("{}", String::from_utf8_lossy(&output.stdout));
 }
 
+#[cfg(not(arc_desktop_suite_host))]
 #[test]
 fn isolated_worker_parent_observes_execution() {
     let thread = std::thread::current();
@@ -116,9 +126,10 @@ fn isolated_worker_parent_observes_execution() {
     run_isolated(&format!("{prefix}isolated_worker_probe"));
 }
 
+#[cfg(not(arc_desktop_suite_host))]
 #[test]
 fn isolated_worker_probe() {
-    if hooks::fixture::worker_enabled() {
+    if hook_fixture::worker_enabled() {
         println!("ARC_AGENT_HOOK_ORDER_COMPLETE");
     }
 }
@@ -217,6 +228,7 @@ fn transform(project: &Path, vendor: &str, literal: &str, _path: &OsStr) -> Stri
     command
 }
 
+#[cfg(not(arc_desktop_suite_host))]
 #[test]
 fn production_hook_transforms_both_literals_for_both_vendors() {
     struct Directory(PathBuf);
@@ -359,7 +371,7 @@ fn install_permit_witness(case: &Case) {
 
 /// Registered as a normal test, but only its handshaken parent runs the body.
 pub fn run_worker(read: Read, claude_first: bool) {
-    if !hooks::fixture::worker_enabled() {
+    if !hook_fixture::worker_enabled() {
         return;
     }
     builds(read, claude_first);

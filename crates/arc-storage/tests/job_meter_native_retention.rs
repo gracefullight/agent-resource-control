@@ -138,7 +138,9 @@ fn real_native_measurement_obeys_ninety_day_boundary_without_resurrection() {
     let legacy = rusqlite::Connection::open(&legacy_path).unwrap();
     legacy
         .execute_batch(
-            "DROP TABLE artifact_records; DROP TABLE conversation_records; DROP TABLE resource_births_gc;
+            "DROP TABLE policy_learning_stats; DROP TABLE policy_prediction_errors; DROP TABLE policy_job_observations; DROP TABLE policy_adaptive_windows;
+        ALTER TABLE policy_decisions DROP COLUMN learned_evidence_json;
+        DROP TABLE artifact_records; DROP TABLE conversation_records; DROP TABLE resource_births_gc;
         DROP INDEX idx_gc_ledger_all_kind_state; DROP INDEX idx_gc_ledger_gc_resource;
         ALTER TABLE gc_operations DROP COLUMN ledger_kind_gc;
         DROP INDEX idx_gc_ledger_any_kind_state; DROP INDEX idx_gc_ledger_ext_resource;
@@ -193,7 +195,7 @@ fn real_native_measurement_obeys_ninety_day_boundary_without_resurrection() {
         DROP TABLE job_meter_summaries;
         DROP INDEX idx_lifecycle_observer_identity; DROP INDEX idx_lifecycle_child_identity;
         DROP TABLE adapter_installations;
-        DELETE FROM schema_migrations WHERE id IN ('0004_job_meter','0005_memory_pressure','0006_governor','0007_traffic_project','0008_hook_event','0009_meter_policy','0010_attribution','0011_codex_attribution','0012_rollup_sweeps','0013_adapter_installations','0014_eleven_vendors','0015_sweep_foundation','0016_owned_resources','0017_conversation_cache');
+        DELETE FROM schema_migrations WHERE id IN ('0004_job_meter','0005_memory_pressure','0006_governor','0007_traffic_project','0008_hook_event','0009_meter_policy','0010_attribution','0011_codex_attribution','0012_rollup_sweeps','0013_adapter_installations','0014_eleven_vendors','0015_sweep_foundation','0016_owned_resources','0017_conversation_cache','0018_policy_learning');
         PRAGMA user_version=3;",
         )
         .unwrap();
@@ -209,7 +211,7 @@ fn real_native_measurement_obeys_ninety_day_boundary_without_resurrection() {
     assert_eq!(legacy_summary.queue_wait, QueueWait::unknown());
     let schema = arc_storage::assess_schema(&upgraded).unwrap();
     assert!(schema.history_verified);
-    assert_eq!(schema.applied_version, Some(17));
+    assert_eq!(schema.applied_version, Some(18));
     upgraded.close().unwrap();
     let observed = json!({"test":"real_native_measurement_obeys_ninety_day_boundary_without_resurrection",
         "controlledClock":{"terminalAtMs":200,"retentionMs":JOB_METADATA_RETENTION_MS,"beforeMs":boundary-1,"boundaryMs":boundary},

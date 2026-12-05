@@ -10,6 +10,10 @@ pub(crate) async fn run(meter: Option<arc_meter::MeterWorker>) -> ExitCode {
     if let Err(error) = crate::reaper::Policy::current() {
         return fail_daemon(&error);
     }
+    // Phase 4: the explicit tuning file, read once (defaults when unset).
+    if let Err(error) = crate::db_worker::learning_tuning::install() {
+        return fail_daemon(&error);
+    }
     let database_path = match arc_core::database_path() {
         Ok(path) => path,
         Err(error) => return fail_database(&error),

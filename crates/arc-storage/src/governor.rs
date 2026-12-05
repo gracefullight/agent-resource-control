@@ -85,6 +85,9 @@ pub fn read_switch(
     if let Some(result) = crate::sweep_switch::read_switch(connection, query) {
         return result;
     }
+    if let Some(result) = crate::learning::read_switch(connection, query) {
+        return result;
+    }
     let value = GovernorSwitchReadResult {
         switch: get_switch(connection)?,
         mutation_result: query
@@ -115,6 +118,9 @@ pub fn set_switch(
         return result;
     }
     if let Some(result) = crate::sweep_switch::set_switch(tx, request, now_ms) {
+        return result;
+    }
+    if let Some(result) = crate::learning::set_switch(tx, request, now_ms) {
         return result;
     }
     let switch = get_switch(tx)?;

@@ -66,7 +66,7 @@ fn collect_probe(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(arc_desktop_suite_host)))]
 #[path = "probe_tests.rs"]
 mod probe_tests;
 fn quote(s: &str) -> String {

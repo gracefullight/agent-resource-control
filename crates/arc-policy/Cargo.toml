@@ -5,8 +5,14 @@ edition.workspace = true
 
 [dependencies]
 arc-core.workspace = true
+# Phase 4 WorkloadSignature: the detector's job class and matched reason.
+arc-detector.workspace = true
 arc-traffic.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
+# Phase 4 PolicyTuning: the explicit daemon tuning file (no new dependency).
 serde_json.workspace = true
+
+# The library has no doctests; skipping the empty rustdoc pass keeps the
+# workspace test run inside its budget. Add `doctest = true` with the first one.
+[lib]
+doctest = false

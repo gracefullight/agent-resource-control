@@ -349,11 +349,11 @@ mod marker {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(arc_desktop_suite_host)))]
 #[path = "fixture_owned_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(arc_desktop_suite_host)))]
 #[path = "fixture_owned_installer_tests.rs"]
 mod installer_watchdog_tests;
 

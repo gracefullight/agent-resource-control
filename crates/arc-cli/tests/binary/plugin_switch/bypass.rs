@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -182,7 +183,32 @@ pub fn vendor_switched_off_bypasses_arc_and_the_others_are_managed(off: &str) ->
             "{id}"
         );
     }
-    assert_eq!(audited(&daemon, "policy.changed"), 1);
+    let switch_audit_count = |daemon: &Daemon| {
+        let query = format!(
+            "SELECT count(*) FROM audit_events WHERE event_type='policy.changed' AND entity_id='plugins.{}.enabled'",
+            catalogue_id(off)
+        );
+        let mut command = Command::new("/usr/bin/sqlite3");
+        command
+            .env_clear()
+            .env("HOME", &daemon.home)
+            .args([
+                "-readonly",
+                daemon.fixture.database.to_str().unwrap(),
+                &query,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let output = daemon.output(&mut command, "sqlite3 vendor switch audit count");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .trim()
+            .parse::<usize>()
+            .unwrap()
+    };
+    assert_eq!(switch_audit_count(&daemon), 1);
 
     // The original command with ARC not involved: the comparison baseline.
     let baseline = run_command(&daemon, &stub, &project, "cargo build");
@@ -251,7 +277,7 @@ pub fn vendor_switched_off_bypasses_arc_and_the_others_are_managed(off: &str) ->
         )),
         "{printed}"
     );
-    assert_eq!(audited(&daemon, "policy.changed"), 2);
+    assert_eq!(switch_audit_count(&daemon), 2);
     let (_, event, _) = events(off, &project)
         .into_iter()
         .find(|(key, ..)| key.eq_ignore_ascii_case("PreToolUse"))

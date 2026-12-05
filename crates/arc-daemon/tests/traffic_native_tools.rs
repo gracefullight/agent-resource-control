@@ -53,9 +53,7 @@ fn swift_execution_semantics() {
 #[cfg(target_os = "macos")]
 #[test]
 fn swift_ordered_pairs() {
-    suite::timing::family("swift_ordered_pairs", suite::swift::prewarm, |()| {
-        suite::swift::pairs(suite::direct_read)
-    });
+    suite::swift::ordered_pairs("swift_ordered_pairs", suite::direct_read);
 }
 #[cfg(target_os = "macos")]
 #[test]

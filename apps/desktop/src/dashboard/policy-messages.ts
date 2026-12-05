@@ -1,4 +1,9 @@
-import type { DecisionReason, PolicyReason } from "@/bridge/policy.types";
+import type {
+  DecisionReason,
+  FallbackReason,
+  LearningReason,
+  PolicyReason,
+} from "@/bridge/policy.types";
 
 export const policyMessages = {
   heading: "Memory admission",
@@ -41,4 +46,23 @@ export const decisionReasonMessages: Record<DecisionReason, string> = {
   unknown: "Unknown workload bypass",
   unsupported: "Unsupported workload bypass",
   cancelled: "Cancelled",
+};
+// Phase 4 self-tuning (contract, wave 1): the raw decision-history reasons
+// of learned decisions and why the static safe policy was used.
+export const learningReasonMessages: Record<LearningReason, string> = {
+  learned_estimate: "Started with a memory estimate learned from earlier runs",
+  window_shrunk:
+    "Waiting for a slot because fewer of these jobs can run at once",
+  window_grown: "Started in an extra slot earned by recent clean runs",
+  reservation_raised:
+    "Running job used more memory than expected; its reservation was raised",
+  fallback_l0: "Using safe defaults",
+  learning_disabled: "Learning is off; using the safe default policy",
+};
+export const fallbackReasonMessages: Record<FallbackReason, string> = {
+  under_prediction_critical:
+    "A job used more memory than predicted while memory was critical",
+  failure_rate_regression: "More recent jobs failed than before",
+  swap_growth_regression: "Swap use grew on recent runs",
+  invalid_learned_policy: "A learned value was outside the safe limits",
 };

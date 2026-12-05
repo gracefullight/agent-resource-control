@@ -1,0 +1,99 @@
+// Phase 4 self-tuning wire records (contract, wave 1). Mirrors the POLICY
+// keys of arc-ipc::governor, arc-ipc::meter::trend and
+// arc-ipc::traffic::decision_history; the daemon is authoritative and every
+// reply is validated in learning-contract.ts.
+import type { LearnedEvidence } from "@/bridge/policy.types";
+
+// Served by policy_switch_get/policy_switch_set, in SRS 15.5 order.
+export type PolicySwitchKey =
+  | "traffic.adaptive"
+  | "traffic.start_rate_control"
+  | "learning.enabled";
+export interface PolicySwitchState {
+  key: PolicySwitchKey;
+  enabled: boolean;
+  revision: number;
+  // Absent only for the never-written default (ON) at revision 0.
+  updated_at_ms?: number;
+}
+export interface PolicySwitchReadResult {
+  switch: PolicySwitchState;
+}
+export interface SetPolicySwitchRequest {
+  key: PolicySwitchKey;
+  enabled: boolean;
+  expected_revision: number;
+  mutation_id: string;
+}
+export type PolicySwitchMutation =
+  | {
+      status: "COMMITTED";
+      mutation_id: string;
+      switch: PolicySwitchState;
+      changed: boolean;
+      replayed: boolean;
+    }
+  | {
+      status: "CONFLICT";
+      mutation_id: string;
+      switch: PolicySwitchState;
+      reason: "REVISION_CONFLICT" | "MUTATION_ID_CONFLICT";
+    }
+  | {
+      status: "REJECTED";
+      mutation_id: string;
+      switch: PolicySwitchState;
+      reason: "REVISION_EXHAUSTED" | "RECEIPT_CAPACITY";
+    };
+
+// MTR-011. Hour = 60 minute, Day = 24 hour, Week = 7 day and Month = 30 day
+// buckets, UTC-aligned; a bucket without data has null values, never 0.
+export type TrendRange = "hour" | "day" | "week" | "month";
+export type TrendGranularity = "minute" | "hour" | "day";
+export interface TrendQuery {
+  range: TrendRange;
+  end_ms: number;
+}
+export interface TrendBucket {
+  start_ms: number;
+  cpu_core_seconds: number | null;
+  peak_rss_bytes: number | null;
+  disk_write_bytes: number | null;
+  job_count: number | null;
+}
+export interface TrendResult {
+  schema_version: 1;
+  query: TrendQuery;
+  granularity: TrendGranularity;
+  bucket_ms: number;
+  start_ms: number;
+  end_ms: number;
+  buckets: TrendBucket[];
+}
+
+// MTR-013: every recorded decision of one job with raw reasons (existing,
+// fairness, start_rate or learning) and, for learned decisions, evidence.
+export interface HistoryEntry {
+  index: number;
+  decided_at_ms: number;
+  // Raw recorded tags.
+  kind: string;
+  reason: string;
+  evidence?: LearnedEvidence;
+}
+export interface ClassSettings {
+  class: string;
+  window: number;
+  cpu_millis_estimate: number;
+  memory_bytes_estimate: number;
+  start_tokens_per_minute: number | null;
+  start_burst: number | null;
+}
+export interface DecisionHistory {
+  schema_version: 1;
+  job_id: string;
+  decisions: HistoryEntry[];
+  queue_position: [number, number] | null;
+  expected_schedule_ms: number | null;
+  policy?: { start_rate_control: boolean; classes: ClassSettings[] };
+}

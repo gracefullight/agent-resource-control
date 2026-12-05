@@ -71,7 +71,13 @@ const FAIR: &str = "SELECT h.sequence FROM (
               h.sequence
      LIMIT 1";
 
-pub(super) fn select(connection: &Connection, active: Active, policy: &Policy) -> JobResult<Head> {
+/// `policy_of` answers the effective policy of a queued job by id; each
+/// candidate is evaluated under its own policy.
+pub(super) fn select(
+    connection: &Connection,
+    active: Active,
+    policy_of: &mut dyn FnMut(&str) -> JobResult<Policy>,
+) -> JobResult<Head> {
     let (earliest, keyed, class): (i64, bool, String) = connection.query_row(
         "SELECT t.sequence, t.project_key IS NOT NULL, j.job_class FROM traffic_entries t
          JOIN jobs j ON j.id=t.job_id WHERE t.state='QUEUED'
@@ -93,7 +99,7 @@ pub(super) fn select(connection: &Connection, active: Active, policy: &Policy) -
         earliest: unsigned(earliest)?,
         reason: (head != earliest).then_some(FairnessReason::ProjectFairTurn),
     };
-    super::scheduling::select(connection, active, policy, head)
+    super::scheduling::select(connection, active, policy_of, head)
 }
 
 /// Store only the bounded terminal observation, alongside the authenticated

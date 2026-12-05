@@ -89,6 +89,11 @@ pub const MIGRATIONS: &[Migration] = &[
         id: "0017_conversation_cache",
         sql: include_str!("../migrations/0017_conversation_cache.sql"),
     },
+    Migration {
+        version: 18,
+        id: "0018_policy_learning",
+        sql: include_str!("../migrations/0018_policy_learning.sql"),
+    },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

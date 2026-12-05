@@ -56,6 +56,7 @@ export function GovernorMasterSwitch({
             readOnly={!!section.pending || unavailable}
             aria-disabled={!!section.pending || unavailable}
             aria-busy={!!section.pending}
+            aria-labelledby={`${id}-label`}
             aria-describedby={`${id}-help ${id}-notice`}
             onCheckedChange={(enabled) => {
               if (!section.pending && !unavailable) onChange(enabled);

@@ -11,6 +11,7 @@ pub mod coalescing;
 pub mod compute_location;
 pub mod governor;
 pub mod jobs;
+pub mod learning;
 pub mod locality;
 pub mod meter;
 pub mod plugins;

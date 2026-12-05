@@ -249,7 +249,7 @@ impl Lab {
     }
 
     /// AT-SWP-02's agent: a copy of `arcctl` named `claude-cli`, launched
-    /// as `arcctl launch claude -- claude-cli exec -- /bin/sh -c ...`, whose
+    /// as `arcctl launch claude -- claude-cli exec -- <shell> -c ...`, whose
     /// managed child burns CPU while the launch session stays open. Returns
     /// once both PIDs are known; [`OlderAgent::upgrade`] then installs a
     /// newer version over the running agent's executable.
@@ -261,11 +261,18 @@ impl Lab {
 echo $$ > "$D/burner.tmp"; mv "$D/burner.tmp" "$D/burner.pid"
 trap 'echo TERM >> "$D/burner.log"' TERM
 while :; do :; done"#;
+        // On macOS the /bin/sh shim re-execs bash under the same PID.
+        // Reaper registration compares the executable identity at both ends.
+        let shell = if cfg!(target_os = "macos") {
+            "/bin/bash"
+        } else {
+            "/bin/sh"
+        };
         let launcher = self.launch(
             &dir,
             "graceful",
             &program,
-            &["exec", "--", "/bin/sh", "-c", inner],
+            &["exec", "--", shell, "-c", inner],
         );
         let err = || read(&dir.join("launch.err"));
         let burner = Held::new(until_or(

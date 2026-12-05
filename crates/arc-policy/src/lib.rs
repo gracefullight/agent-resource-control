@@ -4,6 +4,7 @@
 mod decision;
 pub mod evaluator;
 mod fairness;
+pub mod learning;
 mod observation;
 mod scripts;
 

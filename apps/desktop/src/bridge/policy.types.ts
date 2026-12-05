@@ -93,3 +93,46 @@ export interface JobPolicyResult {
   decision_availability: "available" | "not_recorded" | "expired" | "not_found";
   last_decision: RecordedDecision | null;
 }
+
+// Phase 4 self-tuning (contract, wave 1). Learning reasons are additive and
+// negotiated like the fairness reasons: every v1 policy reply above keeps
+// DecisionReason (a learned grant projects to admit/admitted), so a learned
+// or fallback decision never renders as Unknown there. The raw learning
+// reason and its evidence arrive only in traffic.decision_history.
+export const LEARNING_POLICY_VERSION = "arc-l1-learning-v1";
+// The policy versions a recorded decision may carry: RecordedDecision keeps
+// POLICY_VERSION; learned evidence carries LEARNING_POLICY_VERSION.
+export const ACCEPTED_POLICY_VERSIONS = [
+  POLICY_VERSION,
+  LEARNING_POLICY_VERSION,
+] as const;
+export type LearningReason =
+  | "learned_estimate"
+  | "window_shrunk"
+  | "window_grown"
+  | "reservation_raised"
+  | "fallback_l0"
+  | "learning_disabled";
+export type FallbackReason =
+  | "under_prediction_critical"
+  | "failure_rate_regression"
+  | "swap_growth_regression"
+  | "invalid_learned_policy";
+// Absent values are null, never 0 (SRS 15.8).
+export interface LearnedEvidence {
+  policy_version: typeof LEARNING_POLICY_VERSION;
+  signature: string;
+  sample_count: number;
+  confidence_permille: number;
+  estimate_memory_bytes: number | null;
+  p95_memory_bytes: number | null;
+  estimate_cpu_millis: number | null;
+  reservation_memory_before_bytes: number | null;
+  reservation_memory_after_bytes: number | null;
+  reservation_cpu_before_millis: number | null;
+  reservation_cpu_after_millis: number | null;
+  window_before: number | null;
+  window_after: number | null;
+  fallback_reason: FallbackReason | null;
+  pressure: MeterLevel | null;
+}

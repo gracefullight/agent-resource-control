@@ -6,7 +6,7 @@ fn required_native_platform() {
 }
 #[cfg(target_os = "macos")]
 #[allow(dead_code)]
-#[path = "../../../../crates/arc-daemon/tests/traffic_cli/process_cleanup.rs"]
+#[path = "../../../../crates/arc-daemon/tests/traffic_cli/process_cleanup_support.rs"]
 mod cleanup;
 #[cfg(target_os = "macos")]
 #[allow(dead_code)]
@@ -73,11 +73,7 @@ fn registered_swift_execution_semantics() {
 #[cfg(target_os = "macos")]
 #[test]
 fn registered_swift_ordered_pairs() {
-    suite::timing::family(
-        "registered_swift_ordered_pairs",
-        suite::swift::prewarm,
-        |()| suite::swift::pairs(registered),
-    );
+    suite::swift::ordered_pairs("registered_swift_ordered_pairs", registered);
 }
 #[cfg(target_os = "macos")]
 #[test]

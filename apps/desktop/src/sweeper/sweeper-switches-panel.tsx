@@ -4,90 +4,27 @@
 // with equal weight and no preselected value: each switch shows the value
 // the daemon confirmed. A refusal restores the daemon's committed value
 // and shows its reason beside the switch. The first ON of a destructive
-// key reuses the first-run acknowledgement, shown once, inline.
-import { Switch } from "@base-ui/react/switch";
+// key reuses the first-run acknowledgement, shown once, inline. The rows
+// and the notice are shared with the Settings GC group (Phase 4 Lane C).
 import { useId, useState } from "react";
 import type { SweepClient } from "@/bridge/sweep-client";
-import { Button } from "@/components/ui/button";
+import { ConfirmedSwitchRow } from "@/settings/confirmed-switch-row";
 import {
   defaultFirstRunStorage,
   type FirstRunStorage,
 } from "@/sweeper/first-run-acknowledgement";
+import { SweeperFirstRunNotice } from "@/sweeper/sweeper-first-run-notice";
 import {
   SWEEPER_SWITCH_MESSAGES as m,
   SWEEPER_SWITCHES,
 } from "@/sweeper/sweeper-switch-messages";
-import { TELEMETRY_FIRST_RUN_MESSAGES as firstRun } from "@/sweeper/telemetry-first-run-panel";
-import {
-  type SweeperSwitchRow,
-  useSweeperSwitches,
-} from "@/sweeper/use-sweeper-switches";
+import { useSweeperSwitches } from "@/sweeper/use-sweeper-switches";
 
 export interface SweeperSwitchesPanelProps {
   sweep: SweepClient;
   open: boolean;
   // Where the first-run acknowledgement is remembered (default: localStorage).
   firstRunStorage?: FirstRunStorage | null | undefined;
-}
-
-function rowStatus(row: SweeperSwitchRow): string {
-  if (row.phase === "applying") return m.applying;
-  if (row.cause) return row.cause;
-  if (row.phase === "loading") return m.checking;
-  if (row.phase === "unavailable" || !row.state) return m.unavailable;
-  return row.state.enabled ? m.on : m.off;
-}
-
-function SweeperSwitchRowControl({
-  label,
-  row,
-  onChange,
-}: {
-  label: string;
-  row: SweeperSwitchRow;
-  onChange(enabled: boolean): void;
-}) {
-  const id = useId();
-  const blocked = row.phase !== "ready" || row.locked;
-  return (
-    <li className="grid gap-1 border-t border-border pt-3">
-      <div className="flex items-center justify-between gap-4">
-        <label id={`${id}-label`} htmlFor={id} className="text-sm font-medium">
-          {label}
-        </label>
-        {row.state ? (
-          <Switch.Root
-            id={id}
-            checked={row.state.enabled}
-            readOnly={blocked}
-            aria-disabled={blocked}
-            aria-busy={row.phase === "applying"}
-            aria-labelledby={`${id}-label`}
-            aria-describedby={`${id}-status`}
-            onCheckedChange={(enabled) => {
-              if (!blocked) onChange(enabled);
-            }}
-            className="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border border-border bg-muted px-1 outline-none data-checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-disabled:opacity-60"
-          >
-            <Switch.Thumb className="block size-5 rounded-full bg-background shadow-sm data-checked:translate-x-5" />
-          </Switch.Root>
-        ) : (
-          <span id={id} aria-hidden="true" className="text-muted-foreground">
-            …
-          </span>
-        )}
-      </div>
-      <p
-        id={`${id}-status`}
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        className="text-sm"
-      >
-        {rowStatus(row)}
-      </p>
-    </li>
-  );
 }
 
 export function SweeperSwitchesPanel({
@@ -106,28 +43,14 @@ export function SweeperSwitchesPanel({
       </h3>
       <p className="text-sm text-muted-foreground">{m.intro}</p>
       {notice && (
-        <fieldset className="grid gap-2 rounded-md border border-border p-3">
-          <legend className="px-1 text-sm font-medium">{m.noticeTitle}</legend>
-          <p className="text-sm">{m.noticeIntro}</p>
-          <ul className="list-disc pl-5 text-sm">
-            {firstRun.sweep.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-          <p className="text-sm font-medium">{firstRun.permanent}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={confirmNotice}>
-              {m.noticeConfirm}
-            </Button>
-            <Button variant="outline" onClick={cancelNotice}>
-              {m.noticeCancel}
-            </Button>
-          </div>
-        </fieldset>
+        <SweeperFirstRunNotice
+          onConfirm={confirmNotice}
+          onCancel={cancelNotice}
+        />
       )}
       <ul aria-label={m.title} className="grid gap-3">
         {SWEEPER_SWITCHES.map(({ key, label }) => (
-          <SweeperSwitchRowControl
+          <ConfirmedSwitchRow
             key={key}
             label={label}
             row={rows[key]}

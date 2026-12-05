@@ -13,6 +13,7 @@ mod job;
 mod launcher;
 mod meter;
 mod plugins;
+mod policy;
 mod sweep;
 mod switch;
 
@@ -77,6 +78,11 @@ enum Command {
     Switch {
         #[command(subcommand)]
         command: switch::SwitchCommand,
+    },
+    /// Read learned cost statistics and Adaptive Execution Windows (Phase 4)
+    Policy {
+        #[command(subcommand)]
+        command: policy::PolicyCommand,
     },
     /// Run a program and its arguments directly.
     #[command(override_usage = "arcctl exec -- <PROGRAM> [ARG...]")]
@@ -296,6 +302,7 @@ fn run(command: Command) -> Result<(), String> {
         Command::Daemon { command } => governor::run(&socket, command),
         Command::Sweep { command } => sweep::run(&socket, command),
         Command::Switch { command } => switch::run(&socket, command),
+        Command::Policy { command } => policy::run(&socket, command),
         Command::Status => status(&socket).map_err(str::to_owned),
         Command::Meter { command } => meter::dispatch(&socket, command),
         Command::Doctor => doctor::run(&socket),

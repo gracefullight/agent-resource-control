@@ -2,8 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { RootEntry, RootsRequest } from "@/bridge/sweep.types";
 import { createSweepClient, type SweepInvoke } from "@/bridge/sweep-client";
 import type { JobDetail } from "@/bridge/types";
+import { decisionSentence } from "@/dashboard/decision-explanation";
 import { STALE_AFTER_MS } from "@/dashboard/desktop-refresh-controller";
-import { DesktopApplication } from "@/desktop-application";
+import { UNAVAILABLE_SETTINGS } from "@/settings/settings-messages";
+import { SWEEPER_SWITCHES } from "@/sweeper/sweeper-switch-messages";
 import {
   A,
   act,
@@ -12,6 +14,7 @@ import {
   cleanup,
   clone,
   createElement,
+  DesktopApplication,
   deferred,
   FakeClock,
   FakeVisibility,
@@ -31,6 +34,14 @@ import { registerPluginsViewCases } from "./fixtures/plugins-cases";
 import { registerPluginsCatalogueInfoViewCases } from "./fixtures/plugins-catalogue-info-cases";
 import { registerPluginsSwitchViewCases } from "./fixtures/plugins-switch-cases";
 import { registerPolicyInteractionCases } from "./fixtures/policy-interaction-cases";
+import {
+  evidence,
+  history,
+  LearningFixture,
+  mountPhase4,
+  NativeSwitchPermit,
+  SweepSwitchFixture,
+} from "./fixtures/settings-learning-fixture";
 
 // After the harness install: one shared DOM exists before user-event loads.
 const { default: userEvent } = await import("@testing-library/user-event");
@@ -1121,5 +1132,823 @@ describe("Sweeper & Privacy project folder settings (SWP-026 item 7)", () => {
       );
       view.unmount();
     }
+  });
+});
+
+// Phase 4 Lane C (AT-GUI-02, ADR-004, DEC-020, G-09): the switch-only
+// Settings destination on the registered bridge commands.
+describe("Settings switch-only catalogue (AT-GUI-02)", () => {
+  const POLICY_LABELS = [
+    "Adaptive Execution Windows",
+    "Smooth Job Bursts",
+    "Learn Local Workloads",
+  ];
+  async function openSettings(options: Parameters<typeof mountPhase4>[0] = {}) {
+    const view = mountPhase4(options);
+    await settle();
+    fireEvent.click(
+      within(view.getByRole("navigation")).getByRole("button", {
+        name: "Settings",
+      }),
+    );
+    await settle();
+    const nav = within(view.getByRole("navigation")).getByRole("button", {
+      name: "Settings",
+    });
+    expect(nav.getAttribute("aria-current")).toBe("page");
+    const settings = within(view.getByRole("region", { name: "Settings" }));
+    return { view, settings };
+  }
+  const status = (control: HTMLElement) =>
+    document.getElementById(
+      (control.getAttribute("aria-describedby") ?? "").split(" ")[0] ?? "",
+    );
+
+  test("groups every implemented key as a switch in Build/Test/Traffic, Learning, GC order and nothing numeric exists in the UI", async () => {
+    const { view, settings } = await openSettings();
+    const groups = settings
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent);
+    expect(groups).toEqual([
+      "Build, Test and Traffic",
+      "Learning",
+      "GC (Sweeper)",
+      "Privacy and System",
+      "Always on (locked)",
+    ]);
+    const switches = settings.getAllByRole("switch");
+    // governor.enabled + 3 policy keys + the writable sweeper keys + telemetry.
+    expect(switches).toHaveLength(1 + 3 + SWEEPER_SWITCHES.length + 1);
+    const names = switches.map((s) => s.getAttribute("aria-labelledby"));
+    expect(new Set(names).size).toBe(switches.length);
+    for (const label of [
+      "Agent Resource Control",
+      ...POLICY_LABELS,
+      ...SWEEPER_SWITCHES.map((s) => s.label),
+      "Share Anonymous Usage Statistics",
+    ])
+      expect(settings.getByRole("switch", { name: label })).toBeDefined();
+    // Every policy key was read through policy_switch_get, never sweep.
+    expect(
+      view.learning.calls
+        .filter((c) => c.command === "policy_switch_get")
+        .map((c) => (c.args as { key: string }).key)
+        .sort(),
+    ).toEqual([
+      "learning.enabled",
+      "traffic.adaptive",
+      "traffic.start_rate_control",
+    ]);
+    // ADR-004 / DEC-020: no CPU%, TTL, window or GB input anywhere, hidden
+    // destinations included.
+    for (const role of ["spinbutton", "slider"] as const)
+      expect(view.queryAllByRole(role, { hidden: true })).toHaveLength(0);
+    expect(
+      document.querySelectorAll(
+        'input[type="number"], input[type="range"], [role="spinbutton"], [role="slider"]',
+      ),
+    ).toHaveLength(0);
+    expect(settings.queryAllByRole("textbox")).toHaveLength(0);
+    expect(settings.queryAllByRole("combobox")).toHaveLength(0);
+    // Unimplemented keys are text with no switch role.
+    const unavailable = [
+      ...UNAVAILABLE_SETTINGS.traffic,
+      ...UNAVAILABLE_SETTINGS.gc,
+      ...UNAVAILABLE_SETTINGS.system,
+    ];
+    for (const key of [
+      "traffic.foreground_priority",
+      "notifications.critical_pressure",
+      "diagnostics.local",
+    ])
+      expect(unavailable.some((u) => u.key === key)).toBe(true);
+    for (const { label } of unavailable) {
+      expect(
+        settings.getByText(`${label} — Not available in this version`),
+      ).toBeDefined();
+      expect(settings.queryByRole("switch", { name: label })).toBeNull();
+    }
+    // The locked safety policies are text, never controls.
+    const locked = within(
+      settings.getByRole("list", { name: "Always on (locked)" }),
+    );
+    const rules = locked.getAllByRole("listitem");
+    expect(rules).toHaveLength(5);
+    for (const rule of rules) {
+      expect(rule.textContent).toEndWith("Always on (locked)");
+      expect(within(rule).queryAllByRole("switch")).toHaveLength(0);
+    }
+  });
+
+  test("Learning OFF is shown only after the acknowledgement, is busy while pending and pauses adaptive windows", async () => {
+    const learning = new LearningFixture();
+    const answer = deferred<unknown>();
+    learning.setReplies.push((request) =>
+      answer.promise.then(() => {
+        learning.switches.set(request.key, { enabled: false, revision: 1 });
+        return {
+          data: {
+            status: "COMMITTED",
+            mutation_id: request.mutation_id,
+            switch: learning.state(request.key),
+            changed: true,
+            replayed: false,
+          },
+          received_at_ms: T,
+        };
+      }),
+    );
+    const { settings, view } = await openSettings({ learning });
+    const control = settings.getByRole("switch", {
+      name: "Learn Local Workloads",
+    });
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(
+      settings.queryByText("Adaptive windows paused while learning is off"),
+    ).toBeNull();
+    await view.user.click(control);
+    await settle();
+    expect(control.getAttribute("aria-busy")).toBe("true");
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(status(control)?.textContent).toBe("Applying…");
+    expect(learning.sets()).toEqual([
+      expect.objectContaining({
+        key: "learning.enabled",
+        enabled: false,
+        expected_revision: 0,
+      }),
+    ]);
+    await act(async () => answer.resolve(undefined));
+    await settle();
+    expect(control.getAttribute("aria-busy")).toBe("false");
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    expect(status(control)?.getAttribute("role")).toBe("status");
+    expect(status(control)?.textContent).toBe("Off");
+    const adaptive = settings.getByRole("switch", {
+      name: "Adaptive Execution Windows",
+    });
+    expect(adaptive.getAttribute("aria-describedby")).toContain(" ");
+    expect(
+      settings.getByText("Adaptive windows paused while learning is off"),
+    ).toBeDefined();
+  });
+
+  test("a refused acknowledgement restores the confirmed value and announces the cause", async () => {
+    const learning = new LearningFixture();
+    learning.setReplies.push((request) => ({
+      data: {
+        status: "REJECTED",
+        mutation_id: request.mutation_id,
+        switch: learning.state(request.key),
+        reason: "REVISION_EXHAUSTED",
+      },
+      received_at_ms: T,
+    }));
+    const { settings, view } = await openSettings({ learning });
+    const control = settings.getByRole("switch", {
+      name: "Adaptive Execution Windows",
+    });
+    await view.user.click(control);
+    await settle();
+    expect(learning.sets()).toHaveLength(1);
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(status(control)?.getAttribute("role")).toBe("status");
+    expect(status(control)?.textContent).toBe(
+      "Not changed: ARC can no longer record changes to this switch. Nothing was changed.",
+    );
+    // No retry that cannot succeed is offered or sent.
+    expect(control.getAttribute("aria-disabled")).toBe("true");
+    await view.user.click(control);
+    await settle();
+    expect(learning.sets()).toHaveLength(1);
+  });
+
+  test.each(["success", "failure"] as const)(
+    "a stale Settings refresh %s cannot replace a newer switch acknowledgement",
+    async (outcome) => {
+      const learning = new LearningFixture();
+      const { settings, view } = await openSettings({ learning });
+      const key = "learning.enabled";
+      const before = learning.state(key);
+      const refresh = deferred<unknown>();
+      const navigation = within(view.getByRole("navigation"));
+      fireEvent.click(
+        navigation.getByRole("button", { name: "About / Credits" }),
+      );
+      learning.getReplies.set(key, () => refresh.promise);
+      fireEvent.click(navigation.getByRole("button", { name: "Settings" }));
+      await settle();
+      expect(learning.getReplies.has(key)).toBe(false);
+
+      const control = settings.getByRole("switch", {
+        name: "Learn Local Workloads",
+      });
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(control);
+      await settle();
+      expect(control.getAttribute("aria-checked")).toBe("false");
+      expect(status(control)?.textContent).toBe("Off");
+
+      await act(async () => {
+        if (outcome === "success")
+          refresh.resolve({ data: { switch: before }, received_at_ms: T });
+        else refresh.reject({ code: "unavailable", retryable: true });
+      });
+      await settle();
+      expect(control.getAttribute("aria-checked")).toBe("false");
+      expect(control.getAttribute("aria-disabled")).toBe("false");
+      expect(status(control)?.textContent).toBe("Off");
+      fireEvent.click(control);
+      await settle();
+      expect(
+        learning.sets().map(({ expected_revision }) => expected_revision),
+      ).toEqual([0, 1]);
+    },
+  );
+
+  test.each(["success", "failure"] as const)(
+    "reopening Settings discards an in-flight refresh %s from the previous visit",
+    async (outcome) => {
+      const learning = new LearningFixture();
+      const view = mountPhase4({ learning });
+      await settle();
+      const key = "learning.enabled";
+      const name = "Learn Local Workloads";
+      const before = learning.state(key);
+      const oldRead = deferred<unknown>();
+      const freshRead = deferred<unknown>();
+      const navigation = within(view.getByRole("navigation"));
+      const open = () =>
+        fireEvent.click(navigation.getByRole("button", { name: "Settings" }));
+      learning.getReplies.set(key, () => oldRead.promise);
+      open();
+      await settle();
+      expect(learning.getReplies.has(key)).toBe(false);
+
+      fireEvent.click(
+        navigation.getByRole("button", { name: "About / Credits" }),
+      );
+      learning.switches.set(key, { enabled: false, revision: 1 });
+      learning.getReplies.set(key, () => freshRead.promise);
+      open();
+      await settle();
+      expect(learning.getReplies.has(key)).toBe(true);
+
+      await act(async () => {
+        if (outcome === "success")
+          oldRead.resolve({ data: { switch: before }, received_at_ms: T });
+        else oldRead.reject({ code: "unavailable", retryable: true });
+      });
+      await settle();
+      expect(learning.getReplies.has(key)).toBe(false);
+      expect(view.queryByRole("switch", { name })).toBeNull();
+      const settings = within(view.getByRole("region", { name: "Settings" }));
+      const row = settings.getByText(name).closest("li");
+      if (!row) throw new Error("Missing Learning switch row");
+      expect(within(row).getByRole("status").textContent).toBe("Checking…");
+
+      await act(async () => {
+        freshRead.resolve({
+          data: { switch: learning.state(key) },
+          received_at_ms: T,
+        });
+      });
+      const control = view.getByRole("switch", { name });
+      expect(control.getAttribute("aria-checked")).toBe("false");
+      expect(status(control)?.textContent).toBe("Off");
+      expect(learning.sets()).toHaveLength(0);
+    },
+  );
+
+  test.each(["success", "failure"] as const)(
+    "reopening Settings replaces an in-flight mutation readback %s with a fresh read",
+    async (outcome) => {
+      const learning = new LearningFixture();
+      const { settings, view } = await openSettings({ learning });
+      const key = "learning.enabled";
+      const control = settings.getByRole("switch", {
+        name: "Learn Local Workloads",
+      });
+      const oldReadback = deferred<unknown>();
+      learning.setReplies.push((request) => {
+        learning.switches.set(key, { enabled: request.enabled, revision: 1 });
+        throw { code: "uncertain", retryable: false };
+      });
+      learning.getReplies.set(key, () => oldReadback.promise);
+      fireEvent.click(control);
+      await settle();
+      expect(learning.getReplies.has(key)).toBe(false);
+      expect(control.getAttribute("aria-busy")).toBe("true");
+      const before = learning.state(key);
+
+      const navigation = within(view.getByRole("navigation"));
+      fireEvent.click(
+        navigation.getByRole("button", { name: "About / Credits" }),
+      );
+      learning.switches.set(key, { enabled: true, revision: 2 });
+      const freshRead = deferred<unknown>();
+      learning.getReplies.set(key, () => freshRead.promise);
+      fireEvent.click(navigation.getByRole("button", { name: "Settings" }));
+      await settle();
+      expect(learning.getReplies.has(key)).toBe(true);
+
+      await act(async () => {
+        if (outcome === "success")
+          oldReadback.resolve({ data: { switch: before }, received_at_ms: T });
+        else oldReadback.reject({ code: "unavailable", retryable: true });
+      });
+      await settle();
+      expect(learning.getReplies.has(key)).toBe(false);
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(control.getAttribute("aria-busy")).toBe("false");
+      expect(control.getAttribute("aria-disabled")).toBe("true");
+      expect(learning.sets()).toEqual([
+        expect.objectContaining({ key, enabled: false, expected_revision: 0 }),
+      ]);
+
+      await act(async () => {
+        freshRead.resolve({
+          data: { switch: learning.state(key) },
+          received_at_ms: T,
+        });
+      });
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(control.getAttribute("aria-disabled")).toBe("false");
+      expect(status(control)?.textContent).toContain(
+        "Showing the setting read again",
+      );
+      fireEvent.click(control);
+      await settle();
+      expect(
+        learning.sets().map((request) => request.expected_revision),
+      ).toEqual([0, 2]);
+    },
+  );
+
+  test.each(["before", "after"] as const)(
+    "a startup opt-out updates open Settings when its refresh completes %s the acknowledgement",
+    async (order) => {
+      const { settings, view } = await openSettings({ acknowledged: false });
+      const key = "telemetry.enabled";
+      const before = view.sweep.state(key);
+      const refresh = deferred<unknown>();
+      const navigation = within(view.getByRole("navigation"));
+      fireEvent.click(
+        navigation.getByRole("button", { name: "About / Credits" }),
+      );
+      view.sweep.getReplies.set(key, () => refresh.promise);
+      fireEvent.click(navigation.getByRole("button", { name: "Settings" }));
+      await settle();
+      expect(view.sweep.getReplies.has(key)).toBe(false);
+
+      const finishRefresh = () =>
+        act(async () => {
+          refresh.resolve({ data: { switch: before }, received_at_ms: T });
+        });
+      if (order === "before") await finishRefresh();
+      const name = "Share Anonymous Usage Statistics";
+      const control = settings.getByRole("switch", { name });
+      const startup = within(view.getByRole("region", { name }));
+      expect(control.getAttribute("aria-checked")).toBe("true");
+
+      fireEvent.click(
+        startup.getByRole("button", { name: "Turn off sharing" }),
+      );
+      await settle();
+      expect(view.sweep.sets().map(({ args }) => args)).toEqual([
+        {
+          request: expect.objectContaining({
+            key,
+            enabled: false,
+            expected_revision: 0,
+          }),
+        },
+      ]);
+      expect(view.queryByRole("region", { name })).toBeNull();
+      expect(control.getAttribute("aria-checked")).toBe("false");
+      if (order === "after") await finishRefresh();
+      expect(control.getAttribute("aria-checked")).toBe("false");
+      expect(status(control)?.textContent).toBe("Off");
+    },
+  );
+
+  test("Settings recovers from a held native read permit and keeps startup opt-out usable", async () => {
+    const permit = new NativeSwitchPermit();
+    const view = mountPhase4({
+      learning: new LearningFixture(permit),
+      sweep: new SweepSwitchFixture(permit),
+      acknowledged: false,
+    });
+    await settle();
+    const name = "Share Anonymous Usage Statistics";
+    const startup = within(view.getByRole("region", { name }));
+    const off = startup.getByRole("button", { name: "Turn off sharing" });
+    const release = permit.hold();
+    try {
+      fireEvent.click(view.getByRole("button", { name: "Settings" }));
+      await settle();
+      expect(permit.busyReads).toBe(1);
+      const settings = within(view.getByRole("region", { name: "Settings" }));
+      expect(
+        settings.queryByRole("switch", { name: "Learn Local Workloads" }),
+      ).toBeNull();
+      expect(
+        settings.getByRole("switch", { name }).getAttribute("aria-checked"),
+      ).toBe("true");
+      expect((off as HTMLButtonElement).disabled).toBe(false);
+      fireEvent.click(off);
+      await settle();
+      expect(permit.rejectedWrites).toBe(1);
+      expect(view.sweep.sets()).toHaveLength(0);
+      expect((off as HTMLButtonElement).disabled).toBe(false);
+      view.sweep.switches.set("telemetry.enabled", {
+        enabled: true,
+        revision: 1,
+      });
+    } finally {
+      release();
+    }
+    await advance(view.clock, 100);
+    await settle();
+    const settings = within(view.getByRole("region", { name: "Settings" }));
+    const switches = settings.getAllByRole("switch");
+    expect(switches).toHaveLength(1 + 3 + SWEEPER_SWITCHES.length + 1);
+    expect(
+      switches.every(
+        (control) => control.getAttribute("aria-disabled") !== "true",
+      ),
+    ).toBe(true);
+    expect(permit.busyReads).toBe(1);
+    expect(view.sweep.sets()).toHaveLength(0);
+
+    fireEvent.click(off);
+    await settle();
+    expect(view.sweep.sets().map(({ args }) => args)).toEqual([
+      {
+        request: expect.objectContaining({
+          key: "telemetry.enabled",
+          enabled: false,
+          expected_revision: 1,
+        }),
+      },
+    ]);
+    expect(
+      settings.getByRole("switch", { name }).getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(view.queryByRole("region", { name })).toBeNull();
+  });
+
+  test.each(["obsolete", "unavailable"] as const)(
+    "a Busy switch readback retires when %s and reopening reads the daemon without replaying the write",
+    async (outcome) => {
+      const learning = new LearningFixture();
+      const { settings, view } = await openSettings({ learning });
+      const key = "learning.enabled";
+      const control = settings.getByRole("switch", {
+        name: "Learn Local Workloads",
+      });
+      const navigation = within(view.getByRole("navigation"));
+      const unavailable = () => {
+        throw { code: "unavailable", retryable: true };
+      };
+      const reads = () =>
+        learning.calls.filter(
+          (call) =>
+            call.command === "policy_switch_get" &&
+            (call.args as { key: string }).key === key,
+        ).length;
+      const before = reads();
+      learning.setReplies.push((request) => {
+        learning.switches.set(key, { enabled: request.enabled, revision: 1 });
+        throw { code: "uncertain", retryable: false };
+      });
+      learning.getReplies.set(key, () => {
+        learning.getReplies.set(key, unavailable);
+        throw { code: "busy", retryable: true };
+      });
+
+      fireEvent.click(control);
+      await settle();
+      expect(reads()).toBe(before + 1);
+      expect(control.getAttribute("aria-busy")).toBe("true");
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      const close = () =>
+        fireEvent.click(
+          navigation.getByRole("button", { name: "About / Credits" }),
+        );
+      if (outcome === "obsolete") close();
+      await advance(view.clock, 100);
+      await settle();
+      if (outcome === "obsolete") {
+        expect(reads()).toBe(before + 1);
+        expect(learning.getReplies.get(key)).toBe(unavailable);
+        learning.getReplies.delete(key);
+      } else {
+        expect(reads()).toBe(before + 2);
+        expect(control.getAttribute("aria-busy")).toBe("false");
+        expect(control.getAttribute("aria-disabled")).toBe("true");
+        expect(status(control)?.textContent).toContain(
+          "the setting could not be read again",
+        );
+        close();
+      }
+      fireEvent.click(navigation.getByRole("button", { name: "Settings" }));
+      await settle();
+      expect(control.getAttribute("aria-busy")).toBe("false");
+      expect(control.getAttribute("aria-disabled")).toBe("false");
+      expect(control.getAttribute("aria-checked")).toBe("false");
+      expect(status(control)?.textContent).toContain(
+        "Showing the setting read again",
+      );
+      expect(learning.sets()).toEqual([
+        expect.objectContaining({ key, enabled: false, expected_revision: 0 }),
+      ]);
+    },
+  );
+
+  test("Auto Sweep ON before the first-run acknowledgement sends nothing; Settings and Sweeper share the confirmed row", async () => {
+    const sweep = new SweepSwitchFixture();
+    sweep.switches.set("sweeper.enabled", { enabled: false, revision: 3 });
+    const { settings, view } = await openSettings({
+      sweep,
+      acknowledged: false,
+    });
+    const control = settings.getByRole("switch", {
+      name: "Auto Sweep Development Junk",
+    });
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    await view.user.click(control);
+    await settle();
+    expect(sweep.sets()).toHaveLength(0);
+    await view.user.click(settings.getByRole("button", { name: "Keep off" }));
+    await settle();
+    expect(sweep.sets()).toHaveLength(0);
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    await view.user.click(control);
+    await settle();
+    await view.user.click(settings.getByRole("button", { name: "Turn on" }));
+    await settle();
+    expect(sweep.sets()).toHaveLength(1);
+    expect(sweep.sets()[0]?.args).toEqual({
+      request: expect.objectContaining({
+        key: "sweeper.enabled",
+        enabled: true,
+        expected_revision: 3,
+      }),
+    });
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    // The hidden Sweeper view renders the same confirmed row, unread.
+    const sweeper = view
+      .getAllByRole("switch", {
+        name: "Auto Sweep Development Junk",
+        hidden: true,
+      })
+      .filter((s) => s !== control);
+    expect(sweeper).toHaveLength(1);
+    expect(sweeper[0]?.getAttribute("aria-checked")).toBe("true");
+  });
+});
+
+// Phase 4 Lane C (MTR-013): the recorded decision reason and its measured
+// evidence through the registered traffic_decision_history command.
+describe("policy decision explanation (MTR-013)", () => {
+  async function selected(entries: Parameters<typeof history>[1]) {
+    const learning = new LearningFixture();
+    learning.histories.set(A, history(A, entries));
+    const view = mountPhase4({ learning });
+    await settle();
+    await settle();
+    const memory = within(
+      view.getByRole("region", { name: "Memory admission" }),
+    );
+    const traffic = within(
+      view.getByRole("region", { name: "Traffic admission" }),
+    );
+    expect(
+      learning.calls
+        .filter((c) => c.command === "traffic_decision_history")
+        .map((c) => c.args),
+    ).toContainEqual({ job_id: A });
+    return { view, memory, traffic };
+  }
+  const value = (
+    scope: ReturnType<typeof within>,
+    label: string,
+  ): string | null | undefined =>
+    scope.getByText(label).parentElement?.querySelector("dd")?.textContent;
+
+  test("a learned decision leads with its sentence and shows labelled evidence, unknown never 0", async () => {
+    const { view, memory, traffic } = await selected([
+      { decided_at_ms: T - 10, kind: "wait", reason: "class_window" },
+      {
+        decided_at_ms: T,
+        kind: "wait",
+        reason: "window_shrunk",
+        evidence: evidence({ pressure: "normal" }),
+      },
+    ]);
+    const sentence =
+      "Waiting for a slot after the execution window was reduced from 2 to 1 (learned, 6 samples)";
+    for (const panel of [memory, traffic]) {
+      const lead = panel.getByText(sentence);
+      // The sentence leads the panel, right after its heading.
+      expect(lead.parentElement?.previousElementSibling?.tagName).toBe("H3");
+      expect(
+        panel.queryByText(/Last recorded job decision: Unknown/),
+      ).toBeNull();
+      const summary = panel.getByText("Measured evidence");
+      await view.user.click(summary);
+      expect(summary.closest("details")?.open).toBe(true);
+      expect(value(panel, "Memory estimate (average)")).toBe(
+        "2.0 GiB · Learned",
+      );
+      expect(value(panel, "Memory estimate (P95)")).toBe("3.0 GiB · Learned");
+      expect(value(panel, "CPU estimate (millicores)")).toBe("Unknown");
+      expect(value(panel, "Memory reservation (before → after)")).toBe(
+        "1.0 GiB → 3.0 GiB · Learned",
+      );
+      expect(value(panel, "Execution window (before → after)")).toBe(
+        "2 → 1 · Learned",
+      );
+      expect(value(panel, "Window reason")).toBe("The window was reduced");
+      expect(value(panel, "Confidence")).toBe("90.0% · Learned");
+      expect(value(panel, "Samples")).toBe("6");
+      expect(value(panel, "Fallback reason")).toBe("None");
+      expect(value(panel, "Memory pressure")).toBe("Normal");
+    }
+  });
+
+  test("a fallback decision names the safe defaults, its reason and the pressure, never Unknown", async () => {
+    const { view, memory, traffic } = await selected([
+      {
+        decided_at_ms: T,
+        kind: "admit",
+        reason: "fallback_l0",
+        evidence: evidence({
+          fallback_reason: "under_prediction_critical",
+          pressure: "critical",
+          reservation_memory_after_bytes: 1024 ** 3,
+          estimate_memory_bytes: null,
+          p95_memory_bytes: null,
+          sample_count: 0,
+          confidence_permille: 0,
+        }),
+      },
+    ]);
+    const sentence =
+      "Using safe defaults: A job used more memory than predicted while memory was critical";
+    for (const panel of [memory, traffic]) {
+      expect(panel.getByText(sentence)).toBeDefined();
+      const summary = panel.getByText("Measured evidence");
+      await view.user.click(summary);
+      expect(summary.closest("details")?.open).toBe(true);
+      expect(value(panel, "Fallback reason")).toBe(
+        "A job used more memory than predicted while memory was critical",
+      );
+      expect(value(panel, "Memory pressure")).toBe("Critical");
+      expect(value(panel, "Memory estimate (average)")).toBe("Unknown");
+      expect(value(panel, "Memory estimate (P95)")).toBe("Unknown");
+      expect(value(panel, "Memory reservation (before → after)")).toBe(
+        "1.0 GiB → 1.0 GiB · Default",
+      );
+      expect(value(panel, "Execution window (before → after)")).toBe(
+        "2 → 1 · Default",
+      );
+      expect(value(panel, "Window reason")).toBe(
+        "Using the default window. A job used more memory than predicted while memory was critical.",
+      );
+      expect(value(panel, "Confidence")).toBe("Unknown");
+      expect(value(panel, "Samples")).toBe("0");
+    }
+  });
+
+  test("a recorded class wait in fallback shows the default window and its cause", async () => {
+    const { memory, traffic } = await selected([
+      {
+        decided_at_ms: T,
+        kind: "wait",
+        reason: "class_window",
+        evidence: evidence({
+          fallback_reason: "swap_growth_regression",
+          pressure: null,
+        }),
+      },
+    ]);
+    for (const panel of [memory, traffic]) {
+      expect(panel.getByText("Waiting for a class slot")).toBeDefined();
+      expect(value(panel, "Execution window (before → after)")).toBe(
+        "2 → 1 · Default",
+      );
+      expect(value(panel, "Window reason")).toBe(
+        "Using the default window. Swap use grew on recent runs.",
+      );
+      expect(value(panel, "Memory estimate (average)")).toBe(
+        "2.0 GiB · Learned",
+      );
+      expect(value(panel, "Memory estimate (P95)")).toBe("3.0 GiB · Learned");
+      expect(value(panel, "Memory pressure")).toBe("Unknown");
+    }
+  });
+
+  test("a learned estimate reports a recorded window change without inventing a cause", async () => {
+    const { traffic } = await selected([
+      {
+        decided_at_ms: T,
+        kind: "admit",
+        reason: "learned_estimate",
+        evidence: evidence({ window_before: 1, window_after: 2 }),
+      },
+    ]);
+    expect(value(traffic, "Execution window (before → after)")).toBe(
+      "1 → 2 · Learned",
+    );
+    expect(value(traffic, "Window reason")).toBe("The window was increased");
+  });
+
+  test("a fair-turn grant leads with its fairness sentence and shows its learned reservation, or says none was recorded", async () => {
+    const fair = (e?: ReturnType<typeof evidence>) =>
+      selected([
+        {
+          decided_at_ms: T,
+          kind: "admit",
+          reason: "project_fair_turn",
+          ...(e ? { evidence: e } : {}),
+        },
+      ]);
+    const learned = await fair(
+      evidence({ window_before: 1, window_after: 1, pressure: "normal" }),
+    );
+    const sentence =
+      "Started on a fair turn for its project (learned, 6 samples)";
+    for (const panel of [learned.memory, learned.traffic]) {
+      expect(panel.getByText(sentence)).toBeDefined();
+      expect(
+        panel.queryByText(/Last recorded job decision: Unknown/),
+      ).toBeNull();
+    }
+    expect(value(learned.memory, "Memory estimate (P95)")).toBe(
+      "3.0 GiB · Learned",
+    );
+    expect(value(learned.memory, "Memory reservation (before → after)")).toBe(
+      "1.0 GiB → 3.0 GiB · Learned",
+    );
+    expect(value(learned.memory, "Memory pressure")).toBe("Normal");
+    expect(value(learned.traffic, "Execution window (before → after)")).toBe(
+      "1 → 1 · Learned",
+    );
+    expect(value(learned.traffic, "Window reason")).toBe("Unchanged");
+    learned.view.unmount();
+    const plain = await fair();
+    for (const panel of [plain.memory, plain.traffic]) {
+      expect(
+        panel.getByText("Started on a fair turn for its project"),
+      ).toBeDefined();
+      expect(
+        panel.getByText("No learned evidence was recorded for this decision."),
+      ).toBeDefined();
+      for (const label of [
+        "Memory estimate (average)",
+        "Memory estimate (P95)",
+        "Execution window (before → after)",
+        "Window reason",
+        "Confidence",
+        "Samples",
+        "Fallback reason",
+        "Memory pressure",
+      ]) {
+        expect(value(panel, label)).toBe("Unknown");
+      }
+    }
+  });
+
+  test("every learning and fallback reason has its own sentence", () => {
+    const at = { index: 1, decided_at_ms: T, kind: "admit" };
+    expect(
+      decisionSentence({
+        ...at,
+        reason: "fallback_l0",
+        evidence: evidence({ pressure: "critical" }),
+      }),
+    ).toBe("Using safe defaults: memory reading Critical");
+    expect(decisionSentence({ ...at, reason: "learning_disabled" })).toBe(
+      "Learning is off; using the safe default policy",
+    );
+    for (const reason of [
+      "learned_estimate",
+      "window_shrunk",
+      "window_grown",
+      "reservation_raised",
+      "fallback_l0",
+      "learning_disabled",
+      "start_rate",
+      "project_fair_turn",
+    ]) {
+      const text = decisionSentence({ ...at, reason, evidence: evidence() });
+      expect(text).not.toMatch(/unknown/i);
+      expect(text).not.toStartWith("Recorded decision");
+    }
+    expect(
+      decisionSentence({ ...at, reason: "admitted", evidence: evidence() }),
+    ).toBe("Permit granted (learned, 6 samples)");
   });
 });

@@ -1,7 +1,6 @@
 use super::{
     cli::{accept, child_command},
     runtime::{Fixture, OwnedChild},
-    support,
 };
 use std::{
     fs::File,
@@ -102,7 +101,6 @@ impl Drop for Pty {
 
 #[test]
 fn native_pty_foreground_input_modes_and_terminal_signals_match_direct_child() {
-    let _serial = support::serial();
     let f = Fixture::new();
 
     for mode in [
@@ -278,7 +276,6 @@ fn native_pty_foreground_input_modes_and_terminal_signals_match_direct_child() {
 
 #[test]
 fn native_pty_spawn_failure_restores_foreground_without_child_output() {
-    let _serial = support::serial();
     let f = Fixture::new();
 
     let mut pty = Pty::open();
@@ -305,7 +302,6 @@ fn native_pty_spawn_failure_restores_foreground_without_child_output() {
 
 #[test]
 fn native_background_terminal_read_can_be_foregrounded_and_resumed() {
-    let _serial = support::serial();
     let f = Fixture::new();
 
     let mut outputs = Vec::new();
@@ -372,7 +368,6 @@ fn native_background_terminal_read_can_be_foregrounded_and_resumed() {
 
 #[test]
 fn native_session_leader_with_controlling_terminal_keeps_foreground_input() {
-    let _serial = support::serial();
     let f = Fixture::new();
 
     let mut outputs = Vec::new();

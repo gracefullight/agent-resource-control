@@ -271,9 +271,8 @@ mod plugin_switch;
 #[path = "registered_commands_support/plugins.rs"]
 mod plugins;
 
-// Phase 3 sweeps against a real daemon. The daemon fixtures are the shared
-// native ones; real-daemon cases hold `coordination::serial()` until their
-// daemon is gone.
+// Real-daemon cases use the shared native fixtures and hold
+// `coordination::serial()` until their daemon is gone.
 #[path = "../../../../crates/arc-daemon/tests/support/child_watchdog.rs"]
 mod child_watchdog;
 #[path = "../../../../crates/arc-daemon/tests/support/mod.rs"]
@@ -283,6 +282,11 @@ mod instrumentation;
 #[allow(dead_code)] // Other native suites use the remaining shared fixture ports.
 #[path = "../../../../crates/arc-daemon/tests/support/native_fixture.rs"]
 mod native;
+#[cfg(target_os = "macos")]
+#[path = "registered_commands_support/phase4_live_trend.rs"]
+mod phase4_live_trend;
+#[path = "registered_commands_support/phase4_settings.rs"]
+mod phase4_settings;
 #[path = "registered_commands_support/sweep.rs"]
 mod sweep;
 #[path = "registered_commands_support/sweep_daemon.rs"]

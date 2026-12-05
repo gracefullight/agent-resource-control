@@ -67,6 +67,16 @@ pub enum GovernorSwitchKey {
     #[serde(rename = "sweeper.disk_pressure")]
     #[cfg_attr(test, ts(skip))]
     SweeperDiskPressure,
+    /// Phase 4 self-tuning (SRS 15.5, L2132 and L2135), default ON: the
+    /// online cost model and the Adaptive Execution Windows. Compare-and-set
+    /// without receipts on this route, like start-rate; the desktop reaches
+    /// them through the `policy_switch_*` bridge commands.
+    #[serde(rename = "learning.enabled")]
+    #[cfg_attr(test, ts(skip))]
+    LearningEnabled,
+    #[serde(rename = "traffic.adaptive")]
+    #[cfg_attr(test, ts(skip))]
+    TrafficAdaptive,
 }
 
 impl GovernorSwitchKey {
@@ -88,6 +98,15 @@ impl GovernorSwitchKey {
         Self::SweeperSharedCache,
         Self::SweeperDiskPressure,
     ];
+    /// The Phase 4 learning keys, in SRS 15.5 order.
+    pub const LEARNING: [Self; 2] = [Self::TrafficAdaptive, Self::LearningEnabled];
+    /// The Traffic and learning keys the desktop's `policy_switch_*` bridge
+    /// commands serve, in SRS 15.5 order.
+    pub const POLICY: [Self; 3] = [
+        Self::TrafficAdaptive,
+        Self::StartRateControl,
+        Self::LearningEnabled,
+    ];
     /// The SRS 15.5 initial value; a missing row reads as this at revision 0.
     pub const fn default_enabled(self) -> bool {
         !matches!(
@@ -100,7 +119,17 @@ impl GovernorSwitchKey {
         )
     }
     pub const fn is_sweep(self) -> bool {
-        !matches!(self, Self::GovernorEnabled | Self::StartRateControl)
+        !matches!(
+            self,
+            Self::GovernorEnabled
+                | Self::StartRateControl
+                | Self::LearningEnabled
+                | Self::TrafficAdaptive
+        )
+    }
+    /// `learning.enabled` or `traffic.adaptive` (Phase 4).
+    pub const fn is_learning(self) -> bool {
+        matches!(self, Self::LearningEnabled | Self::TrafficAdaptive)
     }
     /// The stored `policy_states.key`, equal to the wire name.
     pub const fn as_str(self) -> &'static str {
@@ -122,6 +151,8 @@ impl GovernorSwitchKey {
             Self::SweeperCache => "sweeper.cache",
             Self::SweeperSharedCache => "sweeper.shared_cache",
             Self::SweeperDiskPressure => "sweeper.disk_pressure",
+            Self::LearningEnabled => "learning.enabled",
+            Self::TrafficAdaptive => "traffic.adaptive",
         }
     }
 }

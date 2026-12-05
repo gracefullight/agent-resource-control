@@ -1,9 +1,8 @@
 //! Compare inherited SIGPIPE behavior with a native shell invocation.
-use super::{cli::command, fail_open::arc_stderr, runtime::Fixture, support};
+use super::{cli::command, fail_open::arc_stderr, runtime::Fixture};
 use std::{fs, os::unix::process::CommandExt, process::Command};
 
 fn compare(ignored: bool) {
-    let _serial = support::serial();
     let f = Fixture::new();
     let mut outputs = Vec::new();
     for wrapped in [false, true] {

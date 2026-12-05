@@ -6354,3 +6354,564 @@ owns the workspace run): `sweep_container_artifacts` 3/3 in 10.90 s,
 arc-cli --all-targets -- -D warnings` clean. No live vendor session, real
 Docker Engine, real browser or second filesystem was used, and the cycle
 claims no customer or revenue effect.
+
+## Phase 4 self-tuning and polish
+
+Finite lists for the 20 selected Phase 4 rows and the §15.5 switch rows
+`learning.enabled` and `traffic.adaptive`, opened at workspace HEAD
+c95a0c88. Each list is derived only from the SRS lines it cites: the
+requirement, its section (§11.1-§11.9, §9.11, §10.9, §15.5, §15.7) and its
+acceptance tests (AT-POL-01 L2765, AT-POL-02 L2774, AT-POL-03 L2784,
+AT-GUI-02 L3018). `HOST` means a production-path test on this macOS host
+proves it: built `arcctl exec` or the installed hook, then the real daemon,
+the registered desktop bridge commands, or the deterministic Bun files.
+`EXTERNAL` is a real user-workload A/B experiment, an OS-raised pressure
+event, another platform or human VoiceOver. Only the native memory pressure
+and swap sample may be injected (`arc-pressure-daemon-fixture`,
+`ARC_PRESSURE_CONTROL` and `ARC_SWAP_CONTROL`). The SRS pressure term
+"High" is `MemoryPressure::Warning`. Thresholds, α, sample minimums and
+rate limits are internal; a test sets them only through
+`ARC_POLICY_TUNING_FILE`. The seam is frozen in
+`.arc-verify/phase-4-self-tuning/contract.md`; the planned named tests are
+`arc-cli --test policy_learning` (Lane A), `arc-cli --test policy_adaptive`
+(Lane B), and `arc-cli --test meter_trends`, `arc-desktop --test
+registered_commands` and the existing Bun files (Lane C).
+
+**§11.6 Safety Envelope (L1221-L1231), each part a HOST item with a named
+test that can fail:** (a) no learned value admits a memory-intensive job
+under Critical pressure — POL-006 item 4, Lane A; (b) a learned window never
+exceeds its L0 safe bound, never falls below 1 and changes by at most one
+step per rate-limit interval — POL-005 items 4-5 and R-013 item 1, Lane B;
+(c) low-confidence estimates never raise concurrency — POL-006 item 2 and
+R-013 item 3, Lanes A and B; (d) a failure-rate or swap anomaly returns to
+the static L0 policy with a recorded `fallback_reason` — POL-007 items 1-3,
+Lane B, and AT-POL-02 item 1, Lane A; (e) no learned decision terminates a
+running job — POL-006 item 5 and TRF-016 item 3, Lane A.
+
+Status at the contract (wave 1): every row below was **Pending**, its
+`Remaining:` naming every item. The integration task (wave 3) replaced each
+row's `Remaining:` line with its outcome and the named passing tests per
+item; a Blocked row names only its EXTERNAL items. Named binaries:
+`arc-cli --test policy_learning` (Lane A), `arc-cli --test policy_adaptive`
+(Lane B), `arc-policy --test learning_isolation` (task-2d), `arc-cli --test
+meter_trends`, `arc-desktop --test registered_commands` and the Bun files
+`dashboard.test.ts` and `meter.test.ts` (Lane C), and `arc-cli --test
+policy_fair_turn` (integration, MTR-013, MET-028 and AT-POL-02). The SRS citations
+L1155 (§11.1, running job), L1192 (§11.3, vendor signature) and L1205
+(§11.4, P95 and uncertainty) correct the contract's offsets L1153, L1190 and
+L1203; no item's meaning changed.
+
+#### POL-002 — cost statistics and quantile model (§11.9 L1254; §11.4 L1194-L1205; AT-POL-01)
+
+1. **HOST** — each completed job's measured CPU core-seconds, peak RSS and
+   duration, from its existing job Meter readings, fold into its
+   `WorkloadSignature` statistics as an EWMA (§11.4 L1198-L1201).
+2. **HOST** — a bounded peak-RSS histogram gives the P95 tail estimate
+   (L1205).
+3. **HOST** — below the internal sample minimum an uncertainty penalty
+   applies (L1205).
+4. **HOST** — statistics key on the workload signature (job class,
+   build-tool family, project key digest, OS/architecture), never on the
+   vendor name or a raw path (§11.3 L1192).
+5. **HOST** — the model is Rust plus SQLite aggregates; no LLM, GPU, Python
+   ML service or model runtime, and no data leaves the host (§11.2 L1168,
+   §11.1 L1157).
+
+**Integration: Complete.** 1: `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `cost_model`) folds three completed Builds into one signature (sample count 1 to 3, EWMA CPU and duration read through `arcctl policy learning --json`); EWMA arithmetic: `arc-policy` `learning::cost_model::tests::the_ewma_follows_alpha_and_the_memory_estimate_is_the_p95_not_the_mean`. 2: same test, `p95_peak_rss_bytes` covers each measured peak and the reservation equals the P95; bound: `learning::cost_model::tests::the_histogram_stays_bounded_and_restarts_when_the_tuning_changes`. 3: same test, one sample gives confidence 0.5 and keeps the static reservation; the penalty value: `learning::cost_model::tests::a_low_confidence_estimate_is_penalized_and_never_replaces_the_static_reservation`. 4: same test asserts the key `BUILD|CARGO|<digest>|<os-arch>` with no path; `learning::signature::tests::commands_that_differ_only_in_vendor_or_raw_path_share_one_signature`. 5: `learning_isolation::learning_dependency_closure_has_no_network_tls_or_ml_runtime` and `learning_isolation::learning_modules_use_no_network_process_or_model_calls` (`arc-policy --test learning_isolation`).
+
+#### POL-006 — predicted CPU/RAM cost model (§11.9 L1258; §11.4, §11.6)
+
+1. **HOST** — at admission a confident learned estimate replaces the static
+   per-class estimate; the memory reservation uses the P95, never the mean
+   (L1205).
+2. **HOST** — a low-confidence estimate never raises concurrency and keeps
+   the static estimate (§11.6 L1230).
+3. **HOST** — each learned value writes a policy decision audit row with
+   before and after values, sample count, estimate, confidence and policy
+   version (POL-004 L1256).
+4. **HOST** — no learned value admits a memory-intensive job under Critical
+   pressure (§11.6 L1226).
+5. **HOST** — no learned decision terminates a running job (§11.1 L1155).
+
+**Integration: Complete.** 1: `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `cost_model`), learning ON again: the confident estimate replaces the static Build reservation, memory equals the P95 and differs from the mean, and a Test runs beside it. 2: same test, one sample keeps the static reservation and a Test still waits on the CPU budget. `policy_fair_turn::a_fair_turn_under_a_confident_learned_estimate_records_its_learned_evidence` (`a_trained_test_backfills_past_an_untrained_waiter`) evaluates each queued candidate under its own policy. An untrained Test of another project waits at its static window of 1 and later receives its static 1000 millicores and 1 GiB. A trained Test queued after it is backfilled under its own learned window of 2. 3: same test, three fold audit rows carry before and after reservations, sample count, confidence and `arc-l1-learning-v1`. 4: `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `safety`), under Critical no confident learned Build is admitted. 5: same phase, every running job reaches its normal end, never signalled.
+
+#### MET-028 — `policy.prediction.error` (§10.2 L1046)
+
+1. **HOST** — every completed learned or static job records actual minus
+   predicted cost in percent and in bytes.
+2. **HOST** — the values are served through a typed read in `arcctl policy
+   learning --json`.
+3. **HOST** — an unknown prediction or measurement is `null`, never 0.
+
+**Integration: Complete.** 1: `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `cost_model`, checked in `cost_model::verify`) asserts static and learned rows, actual minus predicted in bytes and percent; `arc-storage` `learning_stats::tests::prediction_errors_are_actual_minus_predicted_and_unknowns_stay_null`. 2: same test reads them from `arcctl policy learning --json`. `policy_fair_turn::a_fair_turn_under_a_confident_learned_estimate_records_its_learned_evidence` checks that the typed read reports `basis=learned`, the original P95 and an actual measured peak above the prediction for a fair-turn grant. 3: the lane test checks that an unknown CPU prediction and its error are `null`, and that the OFF Build has no error row.
+
+#### POL-010 — static policy when learning is OFF (§11.9 L1262; §11.7 L1238; §15.5 L2135)
+
+1. **HOST** — with `learning.enabled` OFF no learned estimate, statistics
+   row, prediction error or adaptive window is updated.
+2. **HOST** — admission uses the last safe static (L0) policy.
+3. **HOST** — turning learning ON resumes updates on the next completed job.
+
+**Integration: Complete.** 1: `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `cost_model`), the Build completed while OFF adds no statistics row or prediction error and changes no estimate; `policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`, with `learning.enabled` OFF a sampled completed build writes no observation and creates or changes no window. 2: `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `cost_model`), the OFF Build is admitted with the static reservation and recorded `learning_disabled`. 3: same test, after ON the next completed job folds (three samples: B1, B2, B3).
+
+#### AT-POL-03 — Learning OFF (L2784-L2790)
+
+1. **HOST** — with Learn Local Workloads OFF, a new Build through built
+   `arcctl exec` and the real daemon adds no statistics row and changes no
+   estimate.
+2. **HOST** — that Build is admitted under the static safe policy.
+
+**Integration: Complete.** 1-2: `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `cost_model`) through built `arcctl exec -- cargo` and the real daemon, as POL-010 items 1-3.
+
+#### TRF-016 — block new jobs when a running job is under-predicted (§9.11 L988; AT-POL-01, AT-POL-02)
+
+1. **HOST** — when a running job's measured RSS exceeds its reservation, its
+   active reservation is raised to the observed value and audited.
+2. **HOST** — new memory-intensive jobs then wait on the existing memory
+   budget.
+3. **HOST** — the running job is never signalled (§11.1 L1155).
+
+**Integration: Complete.** 1: `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `safety`), the running Build's reservation is raised to its measured RSS and audited `reservation_raised`. 2: same phase, a new Lint waits on `memory_budget`. 3: same phase, the raised job runs to its normal end, never signalled.
+
+#### AT-POL-02 — model under-prediction recovery (L2774-L2782)
+
+1. **HOST** — after a learned estimate under-predicted a job's RAM and an
+   injected Critical memory-pressure sample, a new Test job's admission
+   returns to the conservative L0 policy with `fallback_reason`
+   `under_prediction_critical` recorded.
+2. **HOST** — jobs already running keep running; none is terminated by
+   guess.
+3. **EXTERNAL** — the same under an OS-raised Critical pressure event.
+
+**Integration: Blocked.** 1: `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `safety`), under-prediction plus an injected Critical sample records `fallback_l0` with `under_prediction_critical`, and a new Test of a confident signature is admitted with the static reservation and the recorded reason. 2: same phase, running jobs keep running. `policy_fair_turn::a_fair_turn_under_a_confident_learned_estimate_records_its_learned_evidence` grows a Test window to 2 with adaptation ON, then triggers Critical fallback through a learned fair-turn Build. The first Test during fallback receives the static reservation. The second Test records `class_window`, `under_prediction_critical` and the effective window change from 2 to 1, then receives a static reservation after the first exits. The running Build exits normally after release and the trained signature's next Build receives the static reservation. Remaining: 3 (EXTERNAL).
+
+#### POL-005 — dynamic window increase/decrease with hysteresis (§11.9 L1257; §11.6)
+
+1. **HOST** — repeated overlapping runs of a signature that coincide with
+   Warning ("High") or Critical pressure, swap growth or lower throughput
+   shrink its class window by one step.
+2. **HOST** — clean runs with sufficient confidence grow it by one step.
+3. **HOST** — hysteresis: one outcome alone never changes the window.
+4. **HOST** — at most one step per signature per rate-limit interval
+   (§11.6 L1229).
+5. **HOST** — the window stays within [1, L0 safe bound].
+6. **HOST** — each change is audited with before and after values, learned
+   evidence and policy version (POL-004).
+
+**Integration: Complete.** 1: `policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`, two overlapping Gradle-like builds under injected Warning with swap growth shrink the Build window by one step while the other build keeps running. The same test's Normal-pressure rounds (`policy_adaptive/signals.rs`, `CompletedTrials::assert_shrinks`) separate the other two triggers. Swap alone: two overlapping Test runs whose swap grows from 0 to 64 MiB shrink the Test window 2 to 1. Throughput alone: two overlapping Typecheck runs with flat swap, each slower than the measured serial duration, shrink the Typecheck window 2 to 1. Each shrink has a `window_shrunk` audit with pressure `normal`, confidence 1000 and no `fallback_reason`. 2: same test, two clean builds grow the Build window 1 to 2 once confidence reaches 1.0, audited, while one clean Lint (1 of 2 samples) does not grow. 3: `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0`, one outcome never moves a window; `learning::adaptive::tests::hysteresis_confidence_and_bounds_gate_each_single_step`. 4: `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0`, alternating outcomes cannot step again inside the interval. 5: `policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`, ceiling: a confident rested run at the L0 bound keeps window 2, version 2, no new audit; floor: two stressed Lint outcomes at window 1 keep window 1, version 1, no audit. 6: `policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`, `window_grown` and `window_shrunk` audits with window before and after, sample count, confidence and policy version.
+
+#### POL-007 — policy regression guard (§11.9 L1259; §11.6 L1231; §11.7 L1240)
+
+1. **HOST** — a candidate window whose recent failure rate regresses against
+   the previous version is rejected and new admissions return to L0.
+2. **HOST** — swap growth beyond the regression threshold does the same.
+3. **HOST** — each return records its `fallback_reason`
+   (`failure_rate_regression`, `swap_growth_regression`).
+
+**Integration: Complete.** 1: `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0`, a grown Lint candidate whose failure rate regresses returns to the static window with `failure_rate_regression`. 2: same test, a grown Gradle Build candidate with 600 MiB swap growth returns with `swap_growth_regression`. 3: same test, both returns are audited and the next admission records the fallback and its reason. The return to L0 is immediate (§11.7 L1240) and is not rate-limited. 1-2, static grants: in the same test, `guard::assert_static_window_grants_after_anomalies` runs with `CHECK_FULL_L0_GRANTS = true` (`policy_adaptive/rate.rs`). Each signature has a confident learned model with a P95 below static and a prior learned window of 2. After either regression, a Lint holder and contender are admitted `fallback_l0` at 1000 millicores and 1 GiB, and a Build holder and contender at 2000 millicores and 2 GiB. The permit values are read before any TRF-016 raise. Each contender first waits on `class_window` without a permit, with the fallback evidence (window 2 to 1). `arc-storage` `learning::admission::tests::a_window_regression_restores_the_static_reservation_and_window` and `critical_underprediction_takes_precedence_over_a_window_regression` cover the composition.
+
+#### AT-POL-01 — Gradle parallelism learning (L2765-L2772)
+
+1. **HOST** — two concurrent Gradle-like stub builds of one project,
+   repeatedly overlapping with injected Warning or Critical samples and swap
+   growth, reduce the next Gradle build's admission window within the safe
+   range.
+2. **HOST** — the learned evidence (window before and after, sample count,
+   confidence, reason) is in the policy decision audit.
+3. **EXTERNAL** — real Gradle builds of a real user project causing real swap
+   and throughput loss.
+
+**Integration: Blocked.** 1: `policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`: build `a` carries one Warning sample with swap growth, `b` overlaps it under Warning and receives the repeated Warning samples, the window shrinks one step and the next build's admission waits on it. 2: same test, the `window_shrunk` audit and the waiting decision carry window before and after, sample count, confidence and reason. Remaining: 3 (EXTERNAL).
+
+#### TRF-011 — dynamic window by available memory and pressure (§9.11 L983; AT-POL-01, AT-POL-02)
+
+1. **HOST** — injected Warning or Critical samples and swap growth during
+   overlapping runs shrink the next admission's window (Lane B path).
+2. **HOST** — `traffic.adaptive` OFF keeps the static windows and
+   `learning.enabled` OFF freezes adaptation.
+3. **HOST** — a fresh Critical sample holds new supported roots and recovery
+   resumes them (existing GV-N06 evidence).
+4. **EXTERNAL** — real OS memory-pressure transitions.
+
+**Integration: Blocked.** 1: `policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`. 2: `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0`, `traffic.adaptive` OFF keeps the static Test window (1) although the learned one is 2 and adds no observation; `policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`, `learning.enabled` OFF freezes every window row. 3: `arc-desktop --test memory_pressure` `native_launch_races::reserved_before_critical_is_held_without_target_execution_then_runs_once_after_recovery`; `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `safety`), under Critical no job is admitted. Remaining: 4 (EXTERNAL).
+
+#### R-013 — learned policy instability (§25 L3394)
+
+1. **HOST** — under alternating samples the window changes by at most one
+   step per rate-limit interval.
+2. **HOST** — hysteresis: a single outcome never moves the window.
+3. **HOST** — confidence bound: low confidence never grows the window.
+4. **HOST** — safe fallback: a regression returns to L0 with
+   `fallback_reason`.
+
+**Integration: Complete.** 1: `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0`, the injected samples alternate Normal, Warning, Normal for one Test signature. Clean Normal runs grow its window 1 to 2 (one step). The two overlapping Warning runs then reach the hysteresis (`shrink`, 2) inside the interval and the window stays 2. The recovered Normal Test turns the pending direction to `grow`, 1, and the window still stays 2. The signature has exactly one `window_grown` audit throughout. 2: `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0`; `learning::adaptive::tests::hysteresis_confidence_and_bounds_gate_each_single_step`. 3: `policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`, the one-sample Lint does not grow. 4: `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0`, both regressions return to L0 with `fallback_reason`.
+
+#### AT-GUI-02 — Switch-only (L3018-L3025; §15.5 L2122-L2158; §15.7 L2178-L2186)
+
+1. **HOST** — the desktop Settings view shows every §15.5 key the daemon
+   implements, grouped Build/Test/Traffic, Learning and GC, as switches only.
+2. **HOST** — each switch changes through the registered bridge commands and
+   commits only after the daemon's acknowledgement; a refusal restores the
+   previous value (§15.7 L2184).
+3. **HOST** — no CPU%, TTL, concurrent-job, window or GB input exists in the
+   UI.
+4. **HOST** — keys the daemon does not implement are not shown as working
+   controls, and the locked safety policies are shown as locked text
+   (L2157).
+5. **HOST** — a Settings switch round trip through the registered bridge
+   commands against a real daemon.
+
+**Integration: Complete.** 1 and 3-4: `dashboard.test.ts` "Settings switch-only catalogue (AT-GUI-02)", "groups every implemented key as a switch in Build/Test/Traffic, Learning, GC order and nothing numeric exists in the UI" (no number, range, spinbutton or slider; unimplemented keys as "Not available in this version" text; the five locked policies as "Always on (locked)" text). 2: same describe, "Learning OFF is shown only after the acknowledgement, is busy while pending and pauses adaptive windows" and "a refused acknowledgement restores the confirmed value and announces the cause"; "Auto Sweep ON before the first-run acknowledgement sends nothing". 5: `arc-desktop --test` `registered_commands::phase4_settings::phase4_settings_switch_round_trip_and_refusal_through_registered_commands` (defaults, commit, conflict and `REVISION_EXHAUSTED` refusal with the `policy.changed` count).
+
+#### MTR-013 — policy decision and measurement rationale in the UI (§10.9 L1127; Phase 4 L3180)
+
+1. **HOST** — the selected-job panel shows the recorded decision reason with
+   its measured evidence: learned estimate, window and its reason,
+   `fallback_reason` and pressure.
+2. **HOST** — the Traffic panel shows the same reasons.
+3. **HOST** — the reasons are read through the existing decision-history
+   read, extended only by the frozen reason variants, via a registered
+   bridge command against a real daemon.
+4. **HOST** — an unknown value is shown as unknown, never 0.
+
+**Integration: Complete.** 1-2: `dashboard.test.ts` "policy decision explanation (MTR-013)", "a learned decision leads with its sentence and shows labelled evidence, unknown never 0" and "a fallback decision names the safe defaults, its reason and the pressure, never Unknown" on the selected-job memory panel and the Traffic admission panel; "every learning and fallback reason has its own sentence"; "a fair-turn grant leads with its fairness sentence and shows its learned reservation, or says none was recorded" on both panels. The fair-turn grant's recorded evidence: `arc-cli --test policy_fair_turn` `a_fair_turn_under_a_confident_learned_estimate_records_its_learned_evidence`, through built `arcctl exec -- cargo` and the real daemon, admits a confident learned Build on a project fair turn and asserts its `project_fair_turn` row, its launch-time re-record and its `arcctl job diagnostics --json` decision-history entry each carry the learned evidence (signature, sample count, P95, reservation before and after, pressure); `arc-storage` `jobs::traffic::tests::project_key::a_fair_turn_grant_keeps_its_learned_evidence_when_recorded_again`. 3: `arc-desktop --test` `registered_commands::phase4_settings::phase4_meter_trend_and_decision_history_through_registered_commands`. 4: the first two tests above. A window regression grant records `fallback_l0` with the window's `fallback_reason`, its before and after values and the rejected learned estimate (`arc-storage` `learning::admission::tests::a_window_regression_restores_the_static_reservation_and_window`). A CPU or memory budget wait under a learned reservation keeps that estimate's evidence (`learning::admission::tests::a_budget_wait_under_a_learned_reservation_keeps_its_evidence`). A recorded fallback window change is shown with its default window and cause, and a learned window change without an invented cause (`dashboard.test.ts` "a recorded class wait in fallback shows the default window and its cause" and "a learned estimate reports a recorded window change without inventing a cause").
+
+#### MTR-011 — Hour/Day/Week/Month graphs (§10.9 L1125; Phase 4 L3180)
+
+1. **HOST** — a typed trend read returns Hour, Day, Week and Month buckets
+   from the existing rollups, served by the daemon and `arcctl meter trend
+   --json`.
+2. **HOST** — the same read through a registered bridge command.
+3. **HOST** — the Meter view draws it as a chart for the four ranges.
+
+**Integration: Complete.** 1: `arc-cli --test meter_trends` `mtr_011_arcctl_trend_reads_seeded_rollups_for_every_range_with_null_gaps` (edge, outside and other-granularity rows; exact buckets; null gaps), `mtr_011_arcctl_trend_aggregates_recent_samples_for_every_range` (recent Meter samples not yet rolled up) and `mtr_011_arcctl_trend_combines_rolled_and_raw_buckets`. 2: `arc-desktop --test` `registered_commands::phase4_settings::phase4_meter_trend_and_decision_history_through_registered_commands` and `registered_commands::phase4_live_trend::phase4_meter_trend_shows_live_samples_through_registered_command`, which reads live Hour and Day buckets from normal daemon sampling. 3: `meter.test.ts` "Meter Hour/Day/Week/Month trend (MTR-011)": "each range reads its window and draws its buckets; gaps are no data, never zero" and "a failed trend read is announced and never drawn as zero".
+
+#### DEC-014 — Self-Tuning without an LLM (§0 L98)
+
+1. **HOST** — online measurement and statistics (POL-002, Lane A).
+2. **HOST** — constrained policy learning: adaptive windows inside the safe
+   bounds (POL-005, Lane B).
+3. **HOST** — no LLM call or model runtime in the learning path.
+
+**Integration: Complete.** 1: POL-002 items 1-4 (`policy_learning::l1_cost_model_learning_off_and_the_safety_envelope` (phase `cost_model`)). 2: POL-005 items 1-6 (`policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`, `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0`). 3: `learning_isolation::learning_dependency_closure_has_no_network_tls_or_ml_runtime` and `learning_isolation::learning_modules_use_no_network_process_or_model_calls` (`arc-policy --test learning_isolation`).
+
+#### ADR-010 — online learning with rules and statistics, no LLM call (§4.4 L322)
+
+1. **HOST** — learning is EWMA/P95 statistics and window rules in Rust over
+   SQLite (Lanes A and B).
+2. **HOST** — no LLM call and no learning data leaves the host.
+
+**Integration: Complete.** 1: POL-002 and POL-005 tests above. 2: `learning_isolation::learning_dependency_closure_has_no_network_tls_or_ml_runtime` and `learning_isolation::learning_modules_use_no_network_process_or_model_calls` (`arc-policy --test learning_isolation`).
+
+#### ADR-004 — switch-only policy UI, thresholds decided by Self-Tuning (§4.4 L316)
+
+1. **HOST** — the policy UI is switch-only (AT-GUI-02, Lane C).
+2. **HOST** — thresholds, α, sample minimums and rate limits are internal,
+   never UI or CLI inputs (Lane B tuning through the explicit file only).
+3. **HOST** — windows are decided by self-tuning within the safe bounds
+   (POL-005, Lane B).
+
+**Integration: Complete.** 1: AT-GUI-02 items 1-5. 2: `dashboard.test.ts` "Settings switch-only catalogue (AT-GUI-02)" (no numeric input) and the tuning reaches tests only through `ARC_POLICY_TUNING_FILE` (`policy_daemon.rs` `with_tuning`); no CLI flag sets it. 3: POL-005 item 5 (`policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`, ceiling and floor).
+
+#### DEC-020 — switch-only settings (§0 L104)
+
+1. **HOST** — no TTL, core-count or GB threshold input in the UI
+   (AT-GUI-02 item 3, Lane C).
+2. **HOST** — no YAML editing is needed: policies change by switches and
+   thresholds stay internal (Lane C with Lane B).
+
+**Integration: Complete.** 1: AT-GUI-02 item 3 (`dashboard.test.ts` "Settings switch-only catalogue (AT-GUI-02)"). 2: policies change through switches only (AT-GUI-02 items 2 and 5) and thresholds stay internal (ADR-004 item 2).
+
+#### G-09 — easy UX: no policy value input besides switches (§1.2 L145; L3373)
+
+1. **HOST** — AT-GUI-02 items 1-5 (Lane C).
+2. **HOST** — the existing AT-GUI-01, AT-GUI-03 and AT-GUI-04 named tests.
+3. **EXTERNAL** — AT-GUI-01 on Windows (tray), another platform.
+
+**Integration: Blocked.** 1: AT-GUI-02 items 1-5. 2: the existing AT-GUI-01, AT-GUI-03 and AT-GUI-04 named tests (traceability rows AT-GUI-01, AT-GUI-03, AT-GUI-04). Remaining: 3 (EXTERNAL).
+
+#### `learning.enabled` — Learn Local Workloads (§15.5 L2135)
+
+1. **HOST** — default ON at revision 0 on the existing policy switch route.
+2. **HOST** — compare-and-set with exactly one `policy.changed` row per
+   change.
+3. **HOST** — OFF stops online cost-model updates (POL-010).
+4. **HOST** — a switch in the Settings Learning group with §15.7
+   acknowledgement and rollback.
+
+**Integration: Complete.** 1-2: `arc-storage` `learning::tests::learning_keys_default_on_and_round_trip_with_one_policy_changed_row_per_change`; `policy_learning::seam_learning_switch_round_trips_and_the_learning_read_answers` through built `arcctl`; `registered_commands::phase4_settings::phase4_settings_switch_round_trip_and_refusal_through_registered_commands`. 3: POL-010 items 1 and 3. 4: `dashboard.test.ts` "Settings switch-only catalogue (AT-GUI-02)" acknowledgement and refusal tests.
+
+#### `traffic.adaptive` — Adaptive Execution Windows (§15.5 L2132)
+
+1. **HOST** — default ON at revision 0 on the existing policy switch route.
+2. **HOST** — compare-and-set with exactly one `policy.changed` row per
+   change.
+3. **HOST** — OFF keeps the static windows (no dynamic concurrency).
+4. **HOST** — a switch in the Settings Traffic group with §15.7
+   acknowledgement and rollback.
+
+**Integration: Complete.** 1-2: `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0` (default ON at revision 0, one `policy.changed` row per change); `learning::tests::learning_keys_default_on_and_round_trip_with_one_policy_changed_row_per_change`; `registered_commands::phase4_settings::phase4_settings_switch_round_trip_and_refusal_through_registered_commands`. 3: `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0`, OFF keeps the static Test window and adds no observation. 4: `dashboard.test.ts` "Settings switch-only catalogue (AT-GUI-02)" (Traffic group switch, shared acknowledgement and rollback path).
+
+## Other Phase 4 rows
+
+Written by the Phase 4 self-tuning integration task (wave 3) for every
+Phase 4 row the selection above does not cover, and for the §15.5 switch
+rows `traffic.start_rate_control`, `traffic.foreground_priority`,
+`notifications.critical_pressure` and `diagnostics.local`. Each list is
+derived only from the SRS lines it cites, with the same `HOST`/`EXTERNAL`
+meaning as above. A status is set only from existing named passing tests;
+every other item stays open under `Remaining:`.
+
+#### TRF-010 — user foreground work first (§9.11 L982; Phase 4 L3178)
+
+1. **HOST** — a verified foreground job of the user's terminal is admitted
+   before queued agent background jobs, and an unverified signal never jumps
+   the queue: `project_fairness::phase1_fairness::trf_013_item_3_verified_foreground`,
+   `project_fairness::phase1_fairness::trf_013_unknown_signal_barrier_before_foreground_other_project_turn`.
+2. **HOST** — the preference follows the `traffic.foreground_priority`
+   switch (§15.5 L2133). The switch is not implemented.
+3. **EXTERNAL** — the responsiveness of a real interactive user workload.
+
+Partial. Remaining: 2-3.
+
+#### TRF-012 — new jobs wait under disk I/O pressure (§9.11 L984)
+
+1. **HOST** — new jobs wait while measured disk I/O pressure is high.
+2. **EXTERNAL** — disk I/O pressure raised by a real workload on the OS.
+
+Pending. Remaining: 1-2.
+
+#### TRF-014 — start-rate limit and burst handling (§9.11 L986; §9.4 L862)
+
+1. **HOST** — a start beyond the class's tokens waits QUEUED with the
+   `start_rate` reason and is granted once when its token is due, with one
+   permit and one start:
+   `traffic_policy::dec_013_start_rate_bucket_queues_then_grants_without_lost_or_duplicated_permit`.
+2. **HOST** — a configured burst starts at once and the next start waits for
+   the refill: the same test (Build burst 1), `long_lease`
+   `trf_019_watch_beyond_the_burst_is_queued_then_granted_and_a_cancelled_start_never_runs`
+   (WATCH burst 1); the refill arithmetic for burst 2: `arc-traffic`
+   `start_rate::tests::the_bucket_holds_after_its_burst_and_refills_at_its_rate`.
+3. **HOST** — the unconfigured daemon reports a bounded default rate and
+   burst for every class: the `dec_013` test above.
+
+Complete.
+
+#### TRF-017 — port, test-database and emulator collisions (§9.11 L989)
+
+1. **HOST** — two jobs that would bind the same local port are detected
+   before the second starts.
+2. **HOST** — two jobs that would share one test database are detected.
+3. **HOST** — two jobs that would share one emulator or simulator are
+   detected.
+
+Pending. Remaining: 1-3.
+
+#### TRF-020 — safe coalescing of identical jobs (§9.11 L992)
+
+1. **HOST** — an identical queued job is coalesced with the running one only
+   when that is proven safe, and its result is delivered to both callers.
+
+Pending. Remaining: 1.
+
+#### TRF-021 — cancel waiting checks invalidated by a code change (§9.11 L993)
+
+1. **HOST** — a queued verification whose inputs a later code change
+   invalidated is cancelled before it starts.
+
+Pending. Remaining: 1.
+
+#### TRF-022 — backfill by expected completion time (§9.11 L994)
+
+1. **HOST** — a short job is backfilled ahead of a waiting job only when its
+   expected completion time fits before that job's start. The existing
+   TRF-013 item 5 backfill is size-based and does not prove this.
+
+Pending. Remaining: 1.
+
+#### MTR-016 — model-based savings estimate (§10.9 L1130)
+
+1. **HOST** — a savings estimate derived from the learned model is served
+   and shown with its basis.
+2. **EXTERNAL** — the estimate checked against a real ON/OFF workload.
+
+Pending. Remaining: 1-2.
+
+#### MTR-017 — completed jobs per CPU core-hour (§10.9 L1131)
+
+1. **HOST** — completed jobs per CPU core-hour are computed from the Meter
+   and served through a typed read.
+
+Pending. Remaining: 1.
+
+#### POL-008 — learned foreground priority (§11.9 L1260)
+
+1. **HOST** — the foreground preference is adjusted from recorded
+   observations inside the safety envelope.
+
+Pending. Remaining: 1.
+
+#### POL-009 — GC reuse-cost prediction (§11.9 L1261)
+
+1. **HOST** — the predicted cost of rebuilding a cleanup candidate is learned
+   and orders cleanup.
+
+Pending. Remaining: 1.
+
+#### POL-011 — constrained bandit (§11.9 L1263; §11.7 L1238)
+
+1. **HOST** — an L3 bandit explores only inside the declared safe region.
+
+Pending. Remaining: 1.
+
+#### POL-012 — exploration budget and policy version rollback (§11.9 L1264)
+
+1. **HOST** — exploration is bounded by a budget.
+2. **HOST** — a policy version can be rolled back to the previous version.
+   POL-007 returns to the static L0 policy, not to a previous learned
+   version.
+
+Pending. Remaining: 1-2.
+
+#### POL-013 — before/after learning dashboard (§11.9 L1265)
+
+1. **HOST** — the desktop shows recorded metrics before and after learning.
+2. **EXTERNAL** — an improvement on a real user workload.
+
+Pending. Remaining: 1-2.
+
+#### POL-014 — device architecture features, no upload (§11.9 L1266)
+
+1. **HOST** — learned statistics are kept per OS and architecture:
+   `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope`
+   asserts the key `BUILD|CARGO|<digest>|<os-arch>`.
+2. **HOST** — architecture characteristics beyond the key (for example core
+   count and memory size) are considered when learned values are applied.
+3. **HOST** — no learning data leaves the host:
+   `learning_isolation::learning_dependency_closure_has_no_network_tls_or_ml_runtime`,
+   `learning_isolation::learning_modules_use_no_network_process_or_model_calls`.
+4. **EXTERNAL** — learning on a second device of another architecture.
+
+Partial. Remaining: 2, 4.
+
+#### NFR-006 — interactive UI update (§18 L2430)
+
+1. **HOST** — a received sample or committed state updates the UI
+   deterministically (existing Governor desktop interaction checks).
+2. **HOST** — the delay from a received sample to the UI is measured
+   (MET-029 proxy).
+3. **EXTERNAL** — user-perceived latency.
+
+Partial. Remaining: 2-3.
+
+#### NFR-011 — desktop resources with the window closed (§18 L2435)
+
+1. **HOST** — hidden-window polling stops (existing Governor desktop checks).
+2. **HOST** — WebView and rendering work with the window closed is measured
+   and minimal.
+
+Partial. Remaining: 2.
+
+#### NFR-019 — accessibility (§18 L2443)
+
+1. **HOST** — keyboard operation and screen-reader names and states: the
+   existing Governor checks and `dashboard.test.ts` "Settings switch-only
+   catalogue (AT-GUI-02)" (named switches, `aria-busy`, `role=status`
+   announcement).
+2. **HOST** — rendered contrast is verified.
+3. **EXTERNAL** — human VoiceOver.
+
+Partial. Remaining: 2-3.
+
+#### NFR-020 — localization (§18 L2444)
+
+1. **HOST** — UI strings are externalized.
+2. **HOST** — English is the default and Korean is supported.
+
+Pending. Remaining: 1-2.
+
+#### NFR-027 — backpressure (§18 L2451)
+
+1. **HOST** — the bounded writer and single-flight clients (existing GV-N08,
+   GV-N13).
+2. **HOST** — a slow GUI event subscriber never stalls the scheduler's
+   admissions.
+
+Partial. Remaining: 2.
+
+#### G-04 — keep the machine responsive (§1.2 L140)
+
+1. **HOST** — an ARC ON/OFF comparison on a proxy workload measures
+   completion rate and response latency together.
+2. **EXTERNAL** — the same A/B on a real user workload.
+
+Pending. Remaining: 1-2.
+
+#### G-07 — automatic policy optimization (§1.2 L143)
+
+1. **HOST** — concurrency changes from accumulated observations:
+   `policy_adaptive::at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window`,
+   `policy_adaptive::r013_one_step_per_interval_and_pol_007_regressions_return_to_l0`.
+2. **HOST** — each change and its reason are traceable: the same tests'
+   `window_grown`, `window_shrunk` and `fallback_l0` audit rows, and
+   `dashboard.test.ts` "policy decision explanation (MTR-013)".
+3. **EXTERNAL** — the optimization's effect on a real user workload.
+
+Blocked. Remaining: 3 (EXTERNAL).
+
+#### MET-029 — `interactive.response.latency_ms` (§10.2 L1047)
+
+1. **HOST** — the latency is measured with a verifiable proxy workload and
+   recorded in milliseconds.
+
+Pending. Remaining: 1.
+
+#### R-015 — tray WebView RAM (§25 L3396)
+
+1. **HOST** — hidden polling stops (existing Governor desktop checks).
+2. **HOST** — the native tray is separated from a lazily loaded window and
+   the tray's memory is measured.
+
+Partial. Remaining: 2.
+
+#### `traffic.start_rate_control` — Smooth Job Bursts (§15.5 L2134)
+
+1. **HOST** — default ON at revision 0:
+   `traffic_policy::pol_004_every_policy_change_writes_before_and_after_audit`;
+   `registered_commands::phase4_settings::phase4_settings_switch_round_trip_and_refusal_through_registered_commands`.
+2. **HOST** — compare-and-set with one `policy.changed` row per change:
+   `traffic_policy::audit_resource::policy_changed_commits_with_switch_and_survives_restart`.
+3. **HOST** — OFF lifts the start-rate hold and ON restores it. No named
+   test exercises an admission with the switch OFF.
+4. **HOST** — a switch in the Settings Traffic group with §15.7
+   acknowledgement and rollback: `dashboard.test.ts` "Settings switch-only
+   catalogue (AT-GUI-02)".
+
+Partial. Remaining: 3.
+
+#### `traffic.foreground_priority` — Prioritize Foreground Work (§15.5 L2133)
+
+1. **HOST** — default ON on the policy switch route with compare-and-set.
+2. **HOST** — OFF stops the foreground preference.
+3. **HOST** — a working Settings switch. Settings shows it as "Not available
+   in this version" text, which AT-GUI-02 requires while it is unimplemented.
+
+Pending. Remaining: 1-3.
+
+#### `notifications.critical_pressure` — Resource Pressure Alerts (§15.5 L2154)
+
+1. **HOST** — default ON on the switch route with compare-and-set.
+2. **HOST** — a Critical pressure sample raises an alert when ON and none
+   when OFF.
+3. **EXTERNAL** — an OS-raised Critical event delivered as a system
+   notification.
+
+Pending. Remaining: 1-3.
+
+#### `diagnostics.local` — Keep Local Diagnostics (§15.5 L2155)
+
+1. **HOST** — default ON on the switch route with compare-and-set.
+2. **HOST** — a redacted local audit is kept when ON and not written when
+   OFF.
+
+Pending. Remaining: 1-2.

@@ -9,6 +9,7 @@ use super::{insert, record_effective, retention, tag, E};
 use crate::jobs::JobResult;
 use arc_ipc::jobs::JobId;
 use arc_policy::{
+    learning::{LearnedEvidence, LearningReason, MAX_EVIDENCE_BYTES},
     DecisionKind, DecisionReason, EffectivePolicy, FairnessReason, NegotiatedReason,
     RecordedDecision, POLICY_VERSION,
 };
@@ -25,12 +26,38 @@ pub(super) fn projected(reason: String) -> JobResult<DecisionReason> {
 
 /// Record the grant decision of a job that received a fair turn. Call inside
 /// the admission transaction in place of `policy::record` for that grant; the
-/// same validation, retention and transition de-duplication apply.
+/// same validation, retention and transition de-duplication apply. Phase 4:
+/// `learning` is the attribution and evidence the grant would have recorded
+/// without the fair turn, kept beside the displayed reason (MTR-013, POL-004).
 pub fn record(
     connection: &Connection,
     job_id: &JobId,
     policy: &EffectivePolicy,
     reason: FairnessReason,
+    learning: Option<(LearningReason, &LearnedEvidence)>,
+    generation: u64,
+    now: u64,
+) -> JobResult<()> {
+    let evidence = learning
+        .map(super::learned::encode_fair_evidence)
+        .transpose()?;
+    record_stored(
+        connection,
+        job_id,
+        policy,
+        reason,
+        evidence.as_deref(),
+        generation,
+        now,
+    )
+}
+
+fn record_stored(
+    connection: &Connection,
+    job_id: &JobId,
+    policy: &EffectivePolicy,
+    reason: FairnessReason,
+    evidence: Option<&str>,
     generation: u64,
     now: u64,
 ) -> JobResult<()> {
@@ -43,7 +70,10 @@ pub fn record(
         permit_generation: Some(generation),
         observation: policy.observation.clone(),
     };
-    if kind != DecisionKind::Admit || !record.is_valid() {
+    if kind != DecisionKind::Admit
+        || !record.is_valid()
+        || evidence.is_some_and(|e| e.len() > MAX_EVIDENCE_BYTES)
+    {
         return Err(E::InvalidRequest);
     }
     record_effective(connection, policy, now)?;
@@ -58,13 +88,15 @@ pub fn record(
         &tag(&reason)?,
         Some(generation),
         now,
+        evidence,
     )
 }
 
 /// Record a decision of a job that may already hold a fair turn. A repeated
 /// or launch-time `admitted` for the permit generation that was granted as a
-/// fair turn records that reason again, so it stays the job's last recorded
-/// decision; every other decision is recorded exactly as `policy::record`.
+/// fair turn (or, in Phase 4, with a learning reason) records that reason
+/// and its evidence again, so it stays the job's last recorded decision;
+/// every other decision is recorded exactly as `policy::record`.
 pub(crate) fn keep(
     connection: &Connection,
     job_id: &JobId,
@@ -78,15 +110,46 @@ pub(crate) fn keep(
         ((kind, reason), generation)
     {
         let mut statement = connection.prepare(
-            "SELECT reason_code FROM policy_decisions
+            "SELECT reason_code,learned_evidence_json FROM policy_decisions
              WHERE job_id=?1 AND decision='admit' AND permit_generation=?2 ORDER BY rowid DESC",
         )?;
         let rows = statement.query_map((job_id.as_str(), generation as i64), |row| {
-            row.get::<_, String>(0)
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
         })?;
         for row in rows {
-            if let NegotiatedReason::Fairness(fair) = parse(row?)? {
-                return record(connection, job_id, policy, fair, generation, now);
+            let (reason, evidence) = row?;
+            let reason = parse(reason)?;
+            if matches!(reason, NegotiatedReason::Recorded(_)) {
+                continue;
+            }
+            match reason {
+                NegotiatedReason::Fairness(fair) => {
+                    // Keep the stored attribution as well as the public evidence.
+                    super::learned::parse_evidence(evidence.clone())?;
+                    return record_stored(
+                        connection,
+                        job_id,
+                        policy,
+                        fair,
+                        evidence.as_deref(),
+                        generation,
+                        now,
+                    );
+                }
+                learned @ NegotiatedReason::Learning(_) => {
+                    let evidence = super::learned::parse_evidence(evidence)?;
+                    return super::learned::record(
+                        connection,
+                        job_id,
+                        policy,
+                        DecisionKind::Admit,
+                        learned,
+                        evidence.as_ref(),
+                        Some(generation),
+                        now,
+                    );
+                }
+                NegotiatedReason::Recorded(_) => {}
             }
         }
     }

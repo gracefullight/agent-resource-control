@@ -1,10 +1,9 @@
 //! Address validation must reject malformed configuration before child launch.
-use super::{cli::child_command, runtime::Fixture, support};
+use super::{cli::child_command, runtime::Fixture};
 use std::process::Stdio;
 
 #[test]
 fn overlong_socket_configuration_does_not_launch() {
-    let _serial = support::serial();
     let fixture = Fixture::new();
     let marker = fixture.root.join("malformed-socket-child");
     let output = child_command(&fixture, true)

@@ -3,6 +3,8 @@ use super::*;
 use crate::db_worker::{DbConfig, DbValue, DbWorker, WorkerTestHooks};
 use arc_ipc::jobs::Outcome;
 use std::sync::{mpsc, Arc};
+#[path = "governor_tests/launch_lineage.rs"]
+mod launch_lineage;
 #[path = "governor_repair_tests.rs"]
 mod repairs;
 trait GovernorFixture {

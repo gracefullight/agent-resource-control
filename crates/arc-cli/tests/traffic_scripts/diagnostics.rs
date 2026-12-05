@@ -1,6 +1,6 @@
 use crate::support::*;
-use arc_ipc::traffic::native;
 use arc_ipc::traffic::{self, diagnostics::*};
+use arc_ipc::traffic::{long_lease, native};
 use serde_json::{json, Value};
 use std::{
     os::unix::net::{UnixListener, UnixStream},
@@ -82,7 +82,20 @@ fn optional_cli_diagnostics_preserve_negotiated_typed_facts_and_freshness() {
                     assert_eq!(request.protocol_version, 1);
                     assert_eq!(request.operation, operation);
                     assert_eq!(request.payload, json!({"job_id":observed["job_id"]}));
+                    let unresolved = observed["classification"]["reason"] == "UNRESOLVED_COMMAND";
                     reply(&mut stream, &request, observed);
+                    // An UNKNOWN / UNRESOLVED_COMMAND reply may hide a long
+                    // lease (TRF-019), so the CLI probes for it once on a new
+                    // connection. This scripted peer predates long leases and
+                    // refuses the probe as such a daemon does; the first reply
+                    // must then stand unchanged. Unanswered, the probe would
+                    // only wait out the CLI's two-second deadline.
+                    if unresolved {
+                        let (mut stream, request) = next(&listener);
+                        assert_eq!(request.operation, long_lease::OPERATION_CAPABILITIES);
+                        assert!(request.payload.is_null());
+                        super::execution::unsupported(&mut stream, &request);
+                    }
                 });
                 let mut command = socket.cli();
                 command.args(["job", "diagnostics", id]);

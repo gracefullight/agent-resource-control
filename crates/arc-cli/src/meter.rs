@@ -55,6 +55,18 @@ pub(crate) enum MeterCommand {
         #[arg(long, required = true)]
         json: bool,
     },
+    /// Read the Hour, Day, Week or Month usage trend from recorded rollups
+    Trend {
+        /// Hour = 60 minute, Day = 24 hour, Week = 7 day, Month = 30 day buckets
+        #[arg(long, value_enum)]
+        range: trend::Range,
+        /// Window end (Unix milliseconds, rounded up to a bucket); defaults to now
+        #[arg(long, value_name = "UNIX_MS")]
+        end_ms: Option<u64>,
+        /// Emit one typed trend; a bucket without data is null, never 0
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -82,6 +94,9 @@ mod job_tree_quality;
 mod savings;
 #[path = "meter/snapshot_traffic.rs"]
 mod snapshot_traffic;
+/// Phase 4 Lane C (task-2c): `arcctl meter trend` (MTR-011).
+#[path = "meter/trend.rs"]
+mod trend;
 #[path = "meter/usage.rs"]
 mod usage;
 
@@ -108,6 +123,11 @@ pub(crate) fn dispatch(socket: &Path, command: MeterCommand) -> Result<(), Strin
     match command {
         MeterCommand::Savings { command } => savings::dispatch(socket, command),
         MeterCommand::Snapshot { .. } => run(socket),
+        MeterCommand::Trend {
+            range,
+            end_ms,
+            json,
+        } => trend::run(socket, range, end_ms, json),
         MeterCommand::Summary {
             job: Some(job),
             footprint,

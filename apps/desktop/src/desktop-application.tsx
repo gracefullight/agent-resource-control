@@ -1,20 +1,31 @@
 import { DesktopIcon, EyeSlashIcon, SignOutIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  BridgeReadQueue,
+  BridgeReadQueueContext,
+} from "@/bridge/bridge-read-queue";
 import { desktopClient } from "@/bridge/client";
+import { type LearningClient, learningClient } from "@/bridge/learning-client";
 import { type SweepClient, sweepClient } from "@/bridge/sweep-client";
 import type { DesktopClient } from "@/bridge/types";
 import type { TimeFormat } from "@/components/recorded-time";
 import { Button } from "@/components/ui/button";
 import { DesktopCredits } from "@/credits/desktop-credits";
+import { DecisionExplanation } from "@/dashboard/decision-explanation";
 import { DesktopDashboard } from "@/dashboard/desktop-dashboard";
 import {
   DesktopRefreshController,
   type RefreshClock,
   refreshClock,
 } from "@/dashboard/desktop-refresh-controller";
+import { GovernorMasterSwitch } from "@/dashboard/governor-master-switch";
+import { MeterTrendPanel } from "@/dashboard/meter-trend-panel";
+import { useDecisionHistory } from "@/dashboard/use-decision-history";
 import { desktopMessages as m } from "@/desktop-messages";
 import { pluginsMessages } from "@/plugins/plugins-messages";
 import { PluginsView } from "@/plugins/plugins-view";
+import { settingsMessages } from "@/settings/settings-messages";
+import { SettingsView } from "@/settings/settings-view";
 import {
   type DesktopVisibility,
   desktopVisibility,
@@ -30,6 +41,10 @@ import { TelemetryFirstRunGate } from "@/sweeper/telemetry-first-run-gate";
 export interface DesktopApplicationProps extends TimeFormat {
   client?: DesktopClient;
   sweep?: SweepClient;
+  // Phase 4 commands: policy switches, Meter trend and decision history.
+  learning?: LearningClient;
+  // Unix milliseconds for the trend window end (default: the wall clock).
+  now?: () => number;
   clock?: RefreshClock;
   visibility?: DesktopVisibility;
   // Where the first-run acknowledgement is remembered (default: localStorage).
@@ -38,12 +53,15 @@ export interface DesktopApplicationProps extends TimeFormat {
 export function DesktopApplication({
   client = desktopClient,
   sweep = sweepClient,
+  learning = learningClient,
+  now = Date.now,
   clock = refreshClock,
   visibility = desktopVisibility,
   firstRunStorage,
   ...format
 }: DesktopApplicationProps) {
   const [storage] = useState(() => firstRunStorage ?? defaultFirstRunStorage());
+  const [reads] = useState(() => new BridgeReadQueue(clock.schedule));
   const [controller] = useState(
     () => new DesktopRefreshController(client, clock),
   );
@@ -52,8 +70,18 @@ export function DesktopApplication({
     controller.getSnapshot,
   );
   const [destination, setDestination] = useState<
-    "dashboard" | "plugins" | "sweeper" | "credits"
+    "dashboard" | "plugins" | "sweeper" | "settings" | "credits"
   >("dashboard");
+  const dashboardOpen = destination === "dashboard" && snapshot.active;
+  const history = useDecisionHistory(
+    learning,
+    snapshot.selectedId,
+    snapshot.traffic.value?.received_at_ms ??
+      snapshot.policy.job?.received_at_ms ??
+      null,
+    dashboardOpen,
+    reads,
+  );
   const [shellPending, setShellPending] = useState(false);
   const [shellFailed, setShellFailed] = useState(false);
   const mounted = useRef(false);
@@ -100,7 +128,7 @@ export function DesktopApplication({
     }
   }
 
-  return (
+  const content = (
     <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-6 px-4 py-6 text-foreground sm:px-8">
       <TelemetryFirstRunGate sweep={sweep} storage={storage} />
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
@@ -135,6 +163,14 @@ export function DesktopApplication({
             {sweeperMessages.title}
           </Button>
           <Button
+            variant={destination === "settings" ? "secondary" : "ghost"}
+            aria-current={destination === "settings" ? "page" : undefined}
+            className="h-auto min-h-9 max-w-full whitespace-normal"
+            onClick={() => setDestination("settings")}
+          >
+            {settingsMessages.title}
+          </Button>
+          <Button
             variant={destination === "credits" ? "secondary" : "ghost"}
             aria-current={destination === "credits" ? "page" : undefined}
             className="h-auto min-h-9 max-w-full whitespace-normal"
@@ -155,7 +191,21 @@ export function DesktopApplication({
           onRefresh={controller.refresh}
           onGovernorChange={controller.setGovernor}
           onSelect={controller.select}
-          visible={destination === "dashboard" && snapshot.active}
+          visible={dashboardOpen}
+          policyExplanation={
+            <DecisionExplanation section={history} variant="memory" />
+          }
+          trafficExplanation={
+            <DecisionExplanation section={history} variant="traffic" />
+          }
+          trend={
+            <MeterTrendPanel
+              learning={learning}
+              open={dashboardOpen}
+              now={now}
+              {...format}
+            />
+          }
           {...format}
         />
       </div>
@@ -170,7 +220,23 @@ export function DesktopApplication({
         <SweeperPrivacyView
           sweep={sweep}
           open={destination === "sweeper"}
+          firstRunStorage={storage}
           {...format}
+        />
+      </div>
+      <div hidden={destination !== "settings"}>
+        <SettingsView
+          learning={learning}
+          sweep={sweep}
+          open={destination === "settings"}
+          firstRunStorage={storage}
+          governorSwitch={
+            <GovernorMasterSwitch
+              section={snapshot.governor}
+              onChange={controller.setGovernor}
+              {...format}
+            />
+          }
         />
       </div>
       <div hidden={destination !== "credits"}>
@@ -202,5 +268,8 @@ export function DesktopApplication({
         </div>
       </footer>
     </main>
+  );
+  return (
+    <BridgeReadQueueContext value={reads}>{content}</BridgeReadQueueContext>
   );
 }

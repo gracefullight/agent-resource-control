@@ -131,6 +131,7 @@ fn fairness_reason_is_stored_raw_and_read_as_admitted_by_existing_readers() {
             &id(1),
             effective,
             FairnessReason::ProjectFairTurn,
+            None,
             generation,
             101,
         )
@@ -215,7 +216,7 @@ fn version_6_database_migrates_to_project_key_with_rows_intact() {
 
     let c = db.open();
     let schema = assess_schema(&c).unwrap();
-    assert_eq!(schema.applied_version, Some(17));
+    assert_eq!(schema.applied_version, Some(18));
     assert!(schema.history_verified);
     assert_eq!(rows(&c), before_rows);
     let after_history = history(&c);
@@ -236,4 +237,103 @@ fn version_6_database_migrates_to_project_key_with_rows_intact() {
     // Reopening applies nothing further.
     drop(c);
     assert_eq!(history(&db.open()), after_history);
+}
+
+/// Phase 4 (MTR-013): a fair-turn grant keeps the learned evidence its grant
+/// would have recorded, and a repeated `admitted` for that generation
+/// records the fairness reason with the same evidence again.
+#[test]
+fn a_fair_turn_grant_keeps_its_learned_evidence_when_recorded_again() {
+    use arc_policy::learning::{LearnedEvidence, LearningReason};
+    let db = Database::new();
+    let mut c = db.open();
+    let granted = add(&mut c, 1, "BUILD", 100, &Policy::default());
+    let generation = generation(&granted);
+    let mut evidence = LearnedEvidence::new("BUILD|CARGO|-|macos-aarch64");
+    evidence.sample_count = 2;
+    evidence.confidence_permille = 666;
+    evidence.p95_memory_bytes = Some(25 << 20);
+    evidence.reservation_memory_before_bytes = Some(2 << 30);
+    evidence.reservation_memory_after_bytes = Some(25 << 20);
+    let stored = |c: &Connection| -> Vec<(String, Option<String>, Option<LearnedEvidence>)> {
+        let mut statement = c
+            .prepare(
+                "SELECT reason_code, json_extract(learned_evidence_json, '$.admission_learning_reason'),
+                 learned_evidence_json FROM policy_decisions
+                 WHERE job_id=?1 AND decision='admit' ORDER BY rowid",
+            )
+            .unwrap();
+        let rows = statement
+            .query_map([id(1).as_str()], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .unwrap();
+        rows.map(|row| {
+            let (reason, source, json) = row.unwrap();
+            (
+                reason,
+                source,
+                crate::policy::learned::parse_evidence(json).unwrap(),
+            )
+        })
+        .collect()
+    };
+    let before = stored(&c).len();
+    crate::policy::transaction(&mut c, &MissingObservation, |tx, effective| {
+        crate::policy::fairness::record(
+            tx,
+            &id(1),
+            effective,
+            FairnessReason::ProjectFairTurn,
+            Some((LearningReason::LearnedEstimate, &evidence)),
+            generation,
+            101,
+        )?;
+        crate::policy::record(
+            tx,
+            &id(1),
+            effective,
+            DecisionKind::Admit,
+            DecisionReason::Admitted,
+            Some(generation),
+            102,
+        )?;
+        crate::policy::fairness::keep(
+            tx,
+            &id(1),
+            effective,
+            DecisionKind::Admit,
+            DecisionReason::Admitted,
+            Some(generation),
+            103,
+        )
+    })
+    .unwrap();
+    let rows = stored(&c);
+    let fair = (
+        "project_fair_turn".to_owned(),
+        Some("learned_estimate".to_owned()),
+        Some(evidence.clone()),
+    );
+    assert_eq!(
+        rows[before..],
+        [fair.clone(), ("admitted".to_owned(), None, None), fair]
+    );
+    // Invalid evidence is refused, never stored.
+    let mut invalid = evidence;
+    invalid.confidence_permille = 1001;
+    assert!(
+        crate::policy::transaction(&mut c, &MissingObservation, |tx, effective| {
+            crate::policy::fairness::record(
+                tx,
+                &id(1),
+                effective,
+                FairnessReason::ProjectFairTurn,
+                Some((LearningReason::LearnedEstimate, &invalid)),
+                generation,
+                104,
+            )
+        })
+        .is_err()
+    );
 }

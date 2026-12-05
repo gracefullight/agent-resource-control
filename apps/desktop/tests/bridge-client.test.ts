@@ -4,6 +4,7 @@ import {
   isJobDetail,
   isRecentJobs,
 } from "../src/bridge/client";
+import { createLearningClient } from "../src/bridge/learning-client";
 import type {
   ActivityEntry,
   DockerStatus,
@@ -50,6 +51,92 @@ const detail: JobDetail = {
 describe("fixed desktop invoke boundary", () => {
   registerPluginsSwitchClientCases();
   registerPluginsCatalogueInfoClientCases();
+  // Phase 4 Lane C (AT-GUI-02, MTR-011, MTR-013): the learning client uses
+  // only its fixed registered commands and validates inputs before any I/O.
+  test("policy switches, Meter trend and decision history use fixed commands and reject invalid input before I/O", async () => {
+    const calls: [string, unknown][] = [];
+    let reply: unknown = null;
+    const client = createLearningClient(async (command, args) => {
+      calls.push([command, args]);
+      return reply;
+    });
+    reply = {
+      data: { switch: { key: "learning.enabled", enabled: true, revision: 0 } },
+      received_at_ms: 1,
+    };
+    expect(
+      (await client.getSwitch("learning.enabled")).data.switch.enabled,
+    ).toBe(true);
+    const request = {
+      key: "learning.enabled" as const,
+      enabled: false,
+      expected_revision: 0,
+      mutation_id: `0-${"a".repeat(32)}`,
+    };
+    // A COMMITTED reply that does not carry the requested value is invalid,
+    // so the switch can never show an unacknowledged value.
+    reply = {
+      data: {
+        status: "COMMITTED",
+        mutation_id: request.mutation_id,
+        switch: {
+          key: "learning.enabled",
+          enabled: true,
+          revision: 1,
+          updated_at_ms: 1,
+        },
+        changed: true,
+        replayed: false,
+      },
+      received_at_ms: 1,
+    };
+    await expect(client.setSwitch(request)).rejects.toEqual({
+      code: "invalid_reply",
+      retryable: false,
+    });
+    // A trend reply one bucket short is rejected.
+    const DAY = 86_400_000;
+    const query = { range: "week" as const, end_ms: 30 * DAY };
+    reply = {
+      data: {
+        schema_version: 1,
+        query,
+        granularity: "day",
+        bucket_ms: DAY,
+        start_ms: 23 * DAY,
+        end_ms: 30 * DAY,
+        buckets: Array.from({ length: 6 }, (_, i) => ({
+          start_ms: 23 * DAY + i * DAY,
+          cpu_core_seconds: null,
+          peak_rss_bytes: null,
+          disk_write_bytes: null,
+          job_count: null,
+        })),
+      },
+      received_at_ms: 1,
+    };
+    await expect(client.trend(query)).rejects.toEqual({
+      code: "invalid_reply",
+      retryable: false,
+    });
+    expect(calls.map(([command]) => command)).toEqual([
+      "policy_switch_get",
+      "policy_switch_set",
+      "meter_trend",
+    ]);
+    expect(calls[2]?.[1]).toEqual({ query });
+    // Invalid input never reaches the bridge.
+    await expect(
+      client.getSwitch("sweeper.enabled" as never),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(client.decisionHistory("not-a-job")).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(
+      client.trend({ range: "year" as never, end_ms: 1 }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(calls).toHaveLength(3);
+  });
   test("policy adds correlated strict reads without changing legacy job lookups", async () => {
     const client = createDesktopClient(async (command) =>
       command === "policy_current"

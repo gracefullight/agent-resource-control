@@ -14,11 +14,20 @@ const PER_FORM: usize = 2;
 const WAIT: Duration = Duration::from_secs(300);
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 static RETAIN_ROOT: AtomicBool = AtomicBool::new(false);
-static POOL: OnceLock<Arc<Pool>> = OnceLock::new();
+fn for_form(tools: &Tools, form: Form) -> &'static Arc<Pool> {
+    static BUILD: OnceLock<Arc<Pool>> = OnceLock::new();
+    static TEST: OnceLock<Arc<Pool>> = OnceLock::new();
+    let pool = match form {
+        Form::SwiftBuild => &BUILD,
+        Form::SwiftTest => &TEST,
+        _ => unreachable!("not a Swift fixture: {form:?}"),
+    };
+    pool.get_or_init(|| Pool::new(tools, form))
+}
 
-/// Populate private, path-bound trees before contending for the daemon.
-pub(super) fn prewarm(tools: &Tools) {
-    let _ = POOL.get_or_init(|| Pool::new(tools));
+/// Populate both private, path-bound trees for this form before its scenario.
+pub(super) fn prewarm(tools: &Tools, form: Form) {
+    let _ = for_form(tools, form);
 }
 
 extern "C" fn remove_root() {
@@ -51,7 +60,7 @@ struct Pool {
 }
 
 impl Pool {
-    fn new(tools: &Tools) -> Arc<Self> {
+    fn new(tools: &Tools, form: Form) -> Arc<Self> {
         let root = ROOT.get_or_init(|| {
             let root = super::super::root().join(format!(
                 "target/traffic-native-tools/swift/pool-{}-{}",
@@ -62,16 +71,13 @@ impl Pool {
             assert_eq!(unsafe { libc::atexit(remove_root) }, 0);
             root.canonicalize().unwrap()
         });
-        let slots: Vec<_> = [Form::SwiftBuild, Form::SwiftTest]
-            .into_iter()
-            .flat_map(|form| {
-                (0..PER_FORM).map(move |index| Slot {
-                    form,
-                    project: root.join(format!("{}-{index}", form.id())),
-                    borrower: None,
-                    background: false,
-                    quarantined: false,
-                })
+        let slots: Vec<_> = (0..PER_FORM)
+            .map(|index| Slot {
+                form,
+                project: root.join(format!("{}-{index}", form.id())),
+                borrower: None,
+                background: false,
+                quarantined: false,
             })
             .collect();
         // Each tree is prepared at its final absolute path. Independent trees
@@ -230,12 +236,7 @@ impl Leases {
         destination: &Path,
         background: bool,
     ) -> PathBuf {
-        let lease = POOL.get_or_init(|| Pool::new(tools)).lease_matching(
-            form,
-            destination,
-            None,
-            background,
-        );
+        let lease = for_form(tools, form).lease_matching(form, destination, None, background);
         self.record(lease)
     }
 
@@ -248,12 +249,8 @@ impl Leases {
         project: &Path,
         background: bool,
     ) -> PathBuf {
-        let lease = POOL.get_or_init(|| Pool::new(tools)).lease_matching(
-            form,
-            destination,
-            Some(project),
-            background,
-        );
+        let lease =
+            for_form(tools, form).lease_matching(form, destination, Some(project), background);
         self.record(lease)
     }
 

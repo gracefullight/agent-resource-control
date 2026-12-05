@@ -183,40 +183,57 @@ async fn handle_inner(
             authenticate(request.observer(), peer)?;
             let (job_id, observer) = (request.job_id().clone(), request.observer().clone());
             let _footprint_guard = super::footprint::guard(&job_id, end).await?;
-            let proof = traffic::lineage_proof(
-                &client,
-                &JobRequest::Poll {
-                    job_id: request.job_id().clone(),
-                    observer: request.observer().clone(),
-                },
-                end,
-            )
-            .await?
-            .and_then(|p| p.observe_before_write(request.observer()))
-            .map(Box::new);
-            let owner = repository::OwnerEvidence::gather(request.observer());
-            let operation = Operation::Launch {
-                request,
-                owner,
-                proof,
-                release_id: nonce()?,
-                end: end.min(
-                    client.shared.observation.now()
-                        + Duration::from_millis(MAX_LAUNCH_VALID_FOR_MS),
-                ),
+            let poll = JobRequest::Poll {
+                job_id: job_id.clone(),
+                observer: observer.clone(),
             };
-            let (value, point) =
-                watched(&client, operation, &job_id, Default::default(), end).await?;
-            // The walk ends within the launch lease the reply holds.
-            if let Value::Launch {
-                result: GovernorLaunchResult::Unreserved { .. },
-                fence: Some((until, _)),
-            } = &value
-            {
-                let walk_end = end.min(*until);
-                super::footprint::after_commit(&client, &job_id, &observer, point, walk_end).await;
+            let mut launch_end = None;
+            // An ancestor can publish a new revision after the native proof is
+            // captured. A stale proof is rejected before any release or spawn
+            // and can be retried with fresh evidence within the same deadline.
+            for _ in 0..3 {
+                let proof = traffic::lineage_proof(&client, &poll, end)
+                    .await?
+                    .and_then(|p| p.observe_before_write(&observer))
+                    .map(Box::new);
+                let had_proof = proof.is_some();
+                #[cfg(test)]
+                after_proof(had_proof);
+                let owner = repository::OwnerEvidence::gather(&observer);
+                let launch_end = *launch_end.get_or_insert_with(|| {
+                    end.min(
+                        client.shared.observation.now()
+                            + Duration::from_millis(MAX_LAUNCH_VALID_FOR_MS),
+                    )
+                });
+                let operation = Operation::Launch {
+                    request: request.clone(),
+                    owner,
+                    proof,
+                    release_id: nonce()?,
+                    end: launch_end,
+                };
+                match watched(&client, operation, &job_id, Default::default(), end).await {
+                    Err(code) if had_proof && code == E::IdentityUnavailable.code() => continue,
+                    result => {
+                        let (value, point) = result?;
+                        // The walk ends within the launch lease the reply holds.
+                        if let Value::Launch {
+                            result: GovernorLaunchResult::Unreserved { .. },
+                            fence: Some((until, _)),
+                        } = &value
+                        {
+                            let walk_end = end.min(*until);
+                            super::footprint::after_commit(
+                                &client, &job_id, &observer, point, walk_end,
+                            )
+                            .await;
+                        }
+                        return Ok(value);
+                    }
+                }
             }
-            return Ok(value);
+            return Err(E::IdentityUnavailable.code());
         }
         Input::Unspawned { request, result } => {
             authenticate(request.observer(), peer)?;

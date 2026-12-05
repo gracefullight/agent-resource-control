@@ -39,7 +39,7 @@ fn invalid_reply() -> DesktopError {
 }
 
 impl DesktopBridge {
-    fn sweep_call<T: Send + 'static>(
+    pub(super) fn sweep_call<T: Send + 'static>(
         &self,
         operation: &'static str,
         payload: Value,

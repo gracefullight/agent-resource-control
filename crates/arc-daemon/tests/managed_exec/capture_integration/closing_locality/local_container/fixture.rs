@@ -49,24 +49,7 @@ pub(super) struct LocalEngine {
 impl LocalEngine {
     #[cfg(target_os = "macos")]
     pub(super) fn proven(f: &Fixture, s: &Sandbox) -> Self {
-        let source = s.home.join("socket-inventory.c");
-        let library = s.home.join("socket-inventory.dylib");
-        write(
-            &source,
-            include_str!("../docker_controls/socket_inventory.c"),
-        );
-        let mut compiler = Command::new("/usr/bin/cc");
-        compiler
-            .env_clear()
-            .env("HOME", &s.home)
-            .env("PATH", "/usr/bin:/bin")
-            .args(["-dynamiclib", "-o"])
-            .arg(&library)
-            .arg(&source);
-        instrumentation::forward(&mut compiler);
-        let result =
-            child_watchdog::output(&mut compiler, "socket inventory fixture compiler").unwrap();
-        assert!(result.status.success(), "{result:?}");
+        let library = super::super::docker_controls::socket_inventory_library(&s.home);
 
         let socket = f.root.join("local-docker.sock");
         let listener = UnixListener::bind(&socket).unwrap();

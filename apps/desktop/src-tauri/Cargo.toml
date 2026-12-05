@@ -29,3 +29,8 @@ tauri = { version = "=2.12.5", features = ["test"] }
 [[example]]
 name = "host-meter-desktop"
 path = "tests/fixtures/host_meter_desktop.rs"
+
+# The library has no doctests; skipping the empty rustdoc pass keeps the
+# workspace test run inside its budget. Add `doctest = true` with the first one.
+[lib]
+doctest = false

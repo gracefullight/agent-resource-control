@@ -9,7 +9,23 @@ import {
   isReceived,
   isRecentJobs,
 } from "@/bridge/client";
+import type { DecisionHistory } from "@/bridge/learning.types";
+import { createLearningClient } from "@/bridge/learning-client";
+import {
+  isDecisionHistory,
+  isPolicySwitchState,
+  isTrendResult,
+  POLICY_SWITCH_KEYS,
+  TREND_RANGES,
+  trendWindow,
+} from "@/bridge/learning-contract";
 import { isMeterSnapshot } from "@/bridge/meter-contract";
+import type { LearnedEvidence } from "@/bridge/policy.types";
+import {
+  FALLBACK_REASONS,
+  isLearnedEvidence,
+  LEARNING_REASONS,
+} from "@/bridge/policy-contract";
 import {
   isHistoryResult,
   isSweepSwitchKey,
@@ -38,6 +54,157 @@ const invokeReply =
   async () =>
     reply;
 const invalidReply = { code: "invalid_reply", retryable: false };
+
+// Phase 4 contract seam (wave 1): the frozen switch keys, trend buckets,
+// learning reasons and evidence shape the Settings and Meter views read.
+describe("phase 4 self-tuning bridge contract", () => {
+  const DAY = 86_400_000;
+  test("the policy switch keys default ON and are distinct from the sweep keys", () => {
+    expect(POLICY_SWITCH_KEYS).toEqual([
+      "traffic.adaptive",
+      "traffic.start_rate_control",
+      "learning.enabled",
+    ]);
+    for (const key of POLICY_SWITCH_KEYS) {
+      expect(isSweepSwitchKey(key)).toBe(false);
+      expect(isPolicySwitchState({ key, enabled: true, revision: 0 })).toBe(
+        true,
+      );
+      // A never-written default is ON, never a guessed OFF.
+      expect(isPolicySwitchState({ key, enabled: false, revision: 0 })).toBe(
+        false,
+      );
+    }
+  });
+  test("trend ranges freeze Hour 60, Day 24, Week 7 and Month 30 UTC buckets", () => {
+    expect(
+      Object.entries(TREND_RANGES).map(([range, r]) => [
+        range,
+        r.granularity,
+        r.count,
+      ]),
+    ).toEqual([
+      ["hour", "minute", 60],
+      ["day", "hour", 24],
+      ["week", "day", 7],
+      ["month", "day", 30],
+    ]);
+    const query = { range: "week" as const, end_ms: 30 * DAY + 5 };
+    const window = trendWindow(query);
+    expect(window).toEqual({ start_ms: 24 * DAY, end_ms: 31 * DAY });
+    const buckets = Array.from({ length: 7 }, (_, i) => ({
+      start_ms: 24 * DAY + i * DAY,
+      cpu_core_seconds: null,
+      peak_rss_bytes: null,
+      disk_write_bytes: null,
+      job_count: null,
+    }));
+    const reply = {
+      schema_version: 1,
+      query,
+      granularity: "day",
+      bucket_ms: DAY,
+      ...window,
+      buckets,
+    };
+    expect(isTrendResult(reply, query)).toBe(true);
+    expect(isTrendResult({ ...reply, buckets: buckets.slice(1) }, query)).toBe(
+      false,
+    );
+  });
+  test("learning reasons and evidence are the frozen vocabulary", async () => {
+    expect(LEARNING_REASONS).toHaveLength(6);
+    expect(FALLBACK_REASONS).toHaveLength(4);
+    const evidence: LearnedEvidence = {
+      policy_version: "arc-l1-learning-v1",
+      signature: "BUILD|GRADLE|-|macos-aarch64",
+      sample_count: 6,
+      confidence_permille: 900,
+      estimate_memory_bytes: null,
+      p95_memory_bytes: 1024,
+      estimate_cpu_millis: null,
+      reservation_memory_before_bytes: null,
+      reservation_memory_after_bytes: null,
+      reservation_cpu_before_millis: null,
+      reservation_cpu_after_millis: null,
+      window_before: 2,
+      window_after: 1,
+      fallback_reason: null,
+      pressure: "warning",
+    };
+    expect(isLearnedEvidence(evidence)).toBe(true);
+    expect(isLearnedEvidence({ ...evidence, vendor: "codex" })).toBe(false);
+    const history: DecisionHistory = {
+      schema_version: 1,
+      job_id: A,
+      decisions: [
+        {
+          index: 1,
+          decided_at_ms: 1,
+          kind: "wait",
+          reason: "window_shrunk",
+          evidence,
+        },
+      ],
+      queue_position: null,
+      expected_schedule_ms: null,
+    };
+    expect(isDecisionHistory(history, A)).toBe(true);
+    const client = createLearningClient(async () => ({
+      data: history,
+      received_at_ms: 1,
+    }));
+    expect((await client.decisionHistory(A)).data).toEqual(history);
+  });
+  // Phase 4 Lane C (MTR-011): a trend reply is valid only as its own frozen
+  // window; a gap is null, a value is never negative or misplaced.
+  test("trend replies of all four ranges validate with null gaps and reject misplaced or negative buckets", () => {
+    const end_ms = Date.UTC(2026, 10, 30, 12, 34, 56);
+    for (const [range, spec] of Object.entries(TREND_RANGES)) {
+      const query = { range: range as keyof typeof TREND_RANGES, end_ms };
+      const window = trendWindow(query);
+      if (!window) throw new Error(range);
+      expect(window.end_ms % spec.bucketMs).toBe(0);
+      expect(window.end_ms - window.start_ms).toBe(spec.count * spec.bucketMs);
+      const buckets = Array.from({ length: spec.count }, (_, i) => ({
+        start_ms: window.start_ms + i * spec.bucketMs,
+        cpu_core_seconds: i === 0 ? 1.5 : null,
+        peak_rss_bytes: i === 0 ? 4096 : null,
+        disk_write_bytes: null,
+        job_count: i === 0 ? 2 : null,
+      }));
+      const reply = {
+        schema_version: 1,
+        query,
+        granularity: spec.granularity,
+        bucket_ms: spec.bucketMs,
+        ...window,
+        buckets,
+      };
+      expect(isTrendResult(reply, query)).toBe(true);
+      const swapped = [buckets[1], buckets[0], ...buckets.slice(2)];
+      expect(isTrendResult({ ...reply, buckets: swapped }, query)).toBe(false);
+      expect(
+        isTrendResult(
+          {
+            ...reply,
+            buckets: [
+              { ...buckets[0], cpu_core_seconds: -1 },
+              ...buckets.slice(1),
+            ],
+          },
+          query,
+        ),
+      ).toBe(false);
+      expect(
+        isTrendResult(
+          { ...reply, query: { ...query, end_ms: end_ms + 1 } },
+          query,
+        ),
+      ).toBe(false);
+    }
+  });
+});
 
 describe("owned-resources sweep kinds", () => {
   const entry = (kind: string, masked_path: string) => ({

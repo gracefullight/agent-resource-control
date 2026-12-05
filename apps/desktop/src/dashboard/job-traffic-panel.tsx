@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { RecordedTime, type TimeFormat } from "@/components/recorded-time";
 import type { SelectedDetail } from "@/dashboard/desktop-refresh-state";
 import { governorMessages } from "@/dashboard/governor-messages";
@@ -103,11 +104,14 @@ interface JobTrafficPanelProps extends TimeFormat {
   section: TrafficSection;
   detail: SelectedDetail;
   governor: GovernorSection;
+  // MTR-013: the recorded decision sentence and its evidence, shown first.
+  explanation?: ReactNode;
 }
 export function JobTrafficPanel({
   section,
   detail,
   governor,
+  explanation,
   ...format
 }: JobTrafficPanelProps) {
   const result = section.value?.data,
@@ -133,6 +137,7 @@ export function JobTrafficPanel({
       className="mt-4 space-y-2 text-sm"
     >
       <h3 className="font-semibold">{m.heading}</h3>
+      {explanation}
       {section.loading && !result && <p>{m.loading}</p>}
       {section.error && (
         <p>

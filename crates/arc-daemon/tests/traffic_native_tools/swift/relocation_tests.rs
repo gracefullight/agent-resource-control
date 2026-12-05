@@ -64,6 +64,12 @@ fn swift_prepared_build_tree_is_private_and_seeded_once() {
     second.argv.push("--verbose".into());
     assert_eq!(SEED_PREPARATIONS.load(Ordering::SeqCst), 4);
     assert_ne!(first.project, second.project);
+    let build_package = first.project.join("package path");
+    let test_package = second.project.join("package path");
+    assert!(log(&build_package.join("Package.swift")).contains("FixtureBuildPlugin"));
+    assert!(!log(&test_package.join("Package.swift")).contains("FixtureBuildPlugin"));
+    assert!(!test_package.join("Plugins").exists());
+    assert!(!test_package.join("Tools").exists());
     let marker = first.project.join("scratch path/case-only");
     fs::write(&marker, b"private").unwrap();
     assert!(!second.project.join("scratch path/case-only").exists());

@@ -1,0 +1,55 @@
+// Phase 4 Lane C (MTR-013): plain-language text of a job's recorded
+// decision and its measured evidence, read from traffic_decision_history.
+// The learning and fallback reasons come from policy-messages.ts.
+
+// Raw negotiated reasons that only the decision-history read carries.
+export const negotiatedReasonMessages: Readonly<Record<string, string>> = {
+  start_rate: "Waiting: job starts are smoothed after a burst",
+  project_fair_turn: "Started on a fair turn for its project",
+  vendor_fair_turn: "Started on a fair turn for its agent",
+  foreground_preference: "Started first as foreground work",
+  short_job_preference: "Started first as a short job",
+  backfill: "Started in spare capacity",
+  aged_turn: "Started after waiting its turn",
+};
+
+export const explanationMessages = {
+  heading: "Why this decision",
+  details: "Measured evidence",
+  recorded: "Recorded decision",
+  learnedSuffix: "learned, {count} samples",
+  learnedSuffixOne: "learned, 1 sample",
+  safeDefaults: "Using safe defaults",
+  pressureCause: "memory reading {pressure}",
+  unknown: "Unknown",
+  none: "None",
+  learned: "Learned",
+  default: "Default",
+  memoryEstimate: "Memory estimate (average)",
+  memoryP95: "Memory estimate (P95)",
+  cpuEstimate: "CPU estimate (millicores)",
+  memoryReservation: "Memory reservation (before → after)",
+  cpuReservation: "CPU reservation, millicores (before → after)",
+  window: "Execution window (before → after)",
+  windowReason: "Window reason",
+  windowUnchanged: "Unchanged",
+  windowShrunk:
+    "Waiting for a slot after the execution window was reduced from {before} to {after}",
+  windowReduced: "The window was reduced",
+  windowIncreased: "The window was increased",
+  windowDefault: "Using the default window",
+  windowFallback: "Using the default window. {cause}.",
+  confidence: "Confidence",
+  samples: "Samples",
+  fallback: "Fallback reason",
+  pressure: "Memory pressure",
+  policyVersion: "Learning policy version",
+  noEvidence: "No learned evidence was recorded for this decision.",
+  unavailable: "The decision history could not be read.",
+} as const;
+
+export const pressureMessages = {
+  normal: "Normal",
+  warning: "Warning",
+  critical: "Critical",
+} as const;

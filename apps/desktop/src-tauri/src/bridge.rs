@@ -22,6 +22,7 @@ const READ_DEADLINE: Duration = Duration::from_secs(2);
 
 mod governor;
 mod job_meter;
+mod learning;
 #[cfg(test)]
 mod permit_tests;
 mod plugin_switch;

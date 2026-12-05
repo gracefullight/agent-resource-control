@@ -28,6 +28,8 @@ pub(crate) enum Operation {
     UsageSummary(lanes::usage_summary::Query),
     Savings(lanes::savings::Query),
     DecisionHistory(lanes::decision_history::Query),
+    /// Phase 4 typed reads (`learning_dispatch.rs`).
+    Learning(lanes::learning::Query),
     /// `plugins.switch.v1` (Lane A); a read is a step without expiry.
     PluginSwitch(PluginSwitch),
     /// `plugins.install.v1.record` (Lane C): one `adapter_installations` row.
@@ -85,6 +87,13 @@ fn execute_with_clock(
             lanes::decision_history::read(connection, query, snapshot.as_ref(), jobs::now())
                 .map(Value::Read)
         }
+        Operation::Learning(query) => lanes::learning::read(
+            connection,
+            query,
+            traffic::configuration::current().map_err(|_| E::StorageFailure)?,
+            jobs::now(),
+        )
+        .map(Value::Read),
         Operation::Unspawned { request, owner } => {
             repository::acknowledge_unspawned_launch(connection, &request, &owner)?;
             Ok(Value::Acknowledged)
@@ -234,6 +243,7 @@ pub(crate) async fn handle(
         Input::UsageSummary(query) => Operation::UsageSummary(query),
         Input::Savings(query) => Operation::Savings(query),
         Input::DecisionHistory(query) => Operation::DecisionHistory(query),
+        Input::Learning(query) => Operation::Learning(query),
         Input::InstallRecord(record) => Operation::InstallRecord(record),
         Input::Launch(request) | Input::Unspawned(request) => {
             use arc_core::process_identity::{probe_live, IdentityStatus};

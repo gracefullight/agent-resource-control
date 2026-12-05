@@ -3,8 +3,7 @@
 // the registered `sweep_switch_set` command; the choice is then remembered
 // locally. Nothing is presented when the switch cannot be read (daemon down):
 // the controls stay available in Sweeper & Privacy.
-import { useEffect, useState } from "react";
-import type { SweepSwitchState } from "@/bridge/sweep.types";
+import { useState } from "react";
 import type { SweepClient } from "@/bridge/sweep-client";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,25 +27,10 @@ export function TelemetryFirstRunGate({
   storage,
 }: TelemetryFirstRunGateProps) {
   const [pending] = useState(() => !isFirstRunAcknowledged(storage));
-  const [initial, setInitial] = useState<SweepSwitchState | null>(null);
   const [answered, setAnswered] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
-  useEffect(() => {
-    if (!pending) return;
-    let live = true;
-    sweep.getSwitch("telemetry.enabled").then(
-      (reply) => {
-        if (live) setInitial(reply.data.switch);
-      },
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [pending, sweep]);
-
-  if (!pending || dismissed || !initial) return null;
+  if (!pending || dismissed) return null;
   if (answered)
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-sm">
@@ -57,16 +41,14 @@ export function TelemetryFirstRunGate({
       </div>
     );
   return (
-    <div className="rounded-md border border-border p-4">
-      <TelemetryFirstRunPanel
-        sweep={sweep}
-        open
-        initialState={initial}
-        onAcknowledged={() => {
-          rememberFirstRunAcknowledged(storage);
-          setAnswered(true);
-        }}
-      />
-    </div>
+    <TelemetryFirstRunPanel
+      sweep={sweep}
+      open
+      startup
+      onAcknowledged={() => {
+        rememberFirstRunAcknowledged(storage);
+        setAnswered(true);
+      }}
+    />
   );
 }

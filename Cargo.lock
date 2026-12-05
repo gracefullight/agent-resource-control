@@ -214,6 +214,7 @@ name = "arc-policy"
 version = "0.1.0"
 dependencies = [
  "arc-core",
+ "arc-detector",
  "arc-traffic",
  "serde",
  "serde_json",

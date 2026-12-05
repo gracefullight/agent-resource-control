@@ -1,6 +1,7 @@
 //! Shared fixture implementation; the desktop target supplies its registered router.
 use crate::{cleanup, native};
 use arc_core::process_identity::{probe_live, IdentityStatus, ProcessIdentity};
+use arc_ipc::policy::learning::LearningReason;
 use serde_json::{json, Value};
 use std::{
     fs::{self, File, OpenOptions},
@@ -261,14 +262,14 @@ impl<T> Case<T> {
         );
         let mut a = cli.clone();
         let mut b = bridge.clone();
-        // The CLI adds the recorded decisions (TRF-015); the last is v1's, projected.
         if let Some(h) = a.as_object_mut().unwrap().remove("decision_history") {
             let last = &h["decisions"][h["decisions"].as_array().unwrap().len().wrapping_sub(1)];
             let (v1, r) = (&cli["admission"]["last_decision"], &last["reason"]);
             let projected = json!({"start_rate":"fifo","project_fair_turn":"admitted"});
             let reason = r.as_str().and_then(|r| projected.get(r)).unwrap_or(r);
-            let p = |kind: &Value, reason: &Value| v1.is_object().then(|| json!([kind, reason]));
-            assert_eq!(p(&last["kind"], reason), p(&v1["kind"], &v1["reason"]));
+            let learning = serde_json::from_value(r.clone()).map(LearningReason::projection);
+            let expected = learning.map_or_else(|_| json!([last["kind"], reason]), |p| json!(p));
+            assert!(!v1.is_object() || json!([v1["kind"], v1["reason"]]) == expected);
         }
         a.as_object_mut().unwrap().remove("recorded_at_ms");
         b.as_object_mut().unwrap().remove("recorded_at_ms");

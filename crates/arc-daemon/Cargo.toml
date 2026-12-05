@@ -53,10 +53,15 @@ name = "arc-reaper-daemon-fixture"
 path = "tests/fixtures/reaper_daemon.rs"
 test = false
 
+# The standalone worker harness imports production test modules by path.
+# The daemon's own test target runs all of its cases.
+[[test]]
+name = "db_worker_unit"
+path = "tests/db_worker_unit.rs"
+test = false
+
 # `arc_desktop_suite_host` is set only by the desktop crate's build script.
-# The shared native-tool suite (`tests/traffic_native_tools/`) keeps its own
-# `#[test]` items in this crate and compiles them as plain helpers when the
-# desktop crate includes the suite for its registered-Router entrypoints, so
-# each shared case runs once, here.
+# Keep the shared native-tool and Bun support tests in the daemon targets.
+# The desktop traffic wrappers import their helpers for registered Router reads.
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(arc_desktop_suite_host)"] }

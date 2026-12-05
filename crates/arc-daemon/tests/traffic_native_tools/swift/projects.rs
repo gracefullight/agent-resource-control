@@ -14,7 +14,7 @@ static SEED_PREPARATIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::At
 pub(super) fn build_tree(project: &Path, tools: &Tools, form: Form) {
     assert!(!project.exists(), "SwiftPM pool tree must be new");
     assert!(matches!(form, Form::SwiftBuild | Form::SwiftTest));
-    create_sources(project, tools);
+    create_sources(project, tools, form);
     // Prepare the tree with the same form as its borrowers, at its final path.
     // This preparation is not a scenario: release the fixture body immediately
     // and remove its observations before the tree is made available.
@@ -105,29 +105,39 @@ pub(super) fn reset_tree(project: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn create_sources(project: &Path, tools: &Tools) {
+fn create_sources(project: &Path, tools: &Tools, form: Form) {
     let package = project.join("package path");
     fs::create_dir_all(package.join("Sources/Fixture")).unwrap();
-    fs::create_dir_all(package.join("Tests/FixtureTests")).unwrap();
-    fs::create_dir_all(package.join("Tools/FixtureBuildTool")).unwrap();
-    fs::create_dir_all(package.join("Plugins/FixtureBuildPlugin")).unwrap();
     let body = include_str!("sources/Body.swift.txt");
-    write(
-        &package.join("Package.swift"),
-        include_str!("sources/Package.swift.txt"),
-    );
-    write(
-        &package.join("Tools/FixtureBuildTool/main.swift"),
-        include_str!("sources/BuildTool.swift.txt").replace("// BODY", body),
-    );
-    write(
-        &package.join("Plugins/FixtureBuildPlugin/Plugin.swift"),
-        include_str!("sources/BuildPlugin.swift.txt"),
-    );
-    write(
-        &package.join("Tests/FixtureTests/FixtureTests.swift"),
-        include_str!("sources/FixtureTests.swift.txt").replace("// BODY", body),
-    );
+    let manifest = match form {
+        Form::SwiftBuild => {
+            let tool = package.join("Tools/FixtureBuildTool");
+            let plugin = package.join("Plugins/FixtureBuildPlugin");
+            fs::create_dir_all(&tool).unwrap();
+            fs::create_dir_all(&plugin).unwrap();
+            write(
+                &tool.join("main.swift"),
+                include_str!("sources/BuildTool.swift.txt").replace("// BODY", body),
+            );
+            write(
+                &plugin.join("Plugin.swift"),
+                include_str!("sources/BuildPlugin.swift.txt"),
+            );
+            include_str!("sources/Package.swift.txt")
+        }
+        Form::SwiftTest => {
+            let tests = package.join("Tests/FixtureTests");
+            fs::create_dir_all(&tests).unwrap();
+            write(
+                &tests.join("FixtureTests.swift"),
+                include_str!("sources/FixtureTests.swift.txt").replace("// BODY", body),
+            );
+            // XCTest runs its own native body and requires no build plugin.
+            include_str!("sources/TestPackage.swift.txt")
+        }
+        _ => unreachable!("not a Swift fixture: {form:?}"),
+    };
+    write(&package.join("Package.swift"), manifest);
     write(
         &package.join("Sources/Fixture/Fixture.swift"),
         "public func fixtureAnswer() -> Int { 42 }\n",

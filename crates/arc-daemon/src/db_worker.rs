@@ -14,6 +14,8 @@ pub(crate) mod governor;
 pub(crate) mod job_meter;
 #[path = "db_worker/jobs.rs"]
 pub(crate) mod jobs;
+#[path = "db_worker/learning_tuning.rs"]
+pub(crate) mod learning_tuning;
 #[cfg(test)]
 #[path = "db_worker/meter_tests.rs"]
 mod meter_tests;

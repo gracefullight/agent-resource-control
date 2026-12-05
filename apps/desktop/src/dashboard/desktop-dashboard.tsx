@@ -3,6 +3,7 @@ import {
   CircleIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
 import { RecordedTime, type TimeFormat } from "@/components/recorded-time";
 import { Button } from "@/components/ui/button";
 import { DesktopMeter } from "@/dashboard/desktop-meter";
@@ -22,6 +23,11 @@ interface DesktopDashboardProps extends TimeFormat {
   onGovernorChange(enabled: boolean): void;
   onSelect(jobId: string): void;
   visible: boolean;
+  // Phase 4 slots rendered by their owners: the selected job's decision
+  // explanations (MTR-013) and the Meter trend chart (MTR-011).
+  policyExplanation?: ReactNode;
+  trafficExplanation?: ReactNode;
+  trend?: ReactNode;
 }
 export function DesktopDashboard({
   snapshot,
@@ -29,6 +35,9 @@ export function DesktopDashboard({
   onGovernorChange,
   onSelect,
   visible,
+  policyExplanation,
+  trafficExplanation,
+  trend,
   ...format
 }: DesktopDashboardProps) {
   const { connection, health } = snapshot;
@@ -122,6 +131,7 @@ export function DesktopDashboard({
         savings={snapshot.savings}
         {...format}
       />
+      {trend}
       <p className="text-sm text-muted-foreground">{m.inspectionHelp}</p>
       <div className="grid min-w-0 gap-5 lg:grid-cols-2">
         <RecentJobsList
@@ -130,7 +140,12 @@ export function DesktopDashboard({
           visible={visible}
           {...format}
         />
-        <SelectedJobPanel snapshot={snapshot} {...format} />
+        <SelectedJobPanel
+          snapshot={snapshot}
+          policyExplanation={policyExplanation}
+          trafficExplanation={trafficExplanation}
+          {...format}
+        />
       </div>
     </div>
   );

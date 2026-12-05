@@ -11,6 +11,8 @@ use std::{
 mod environment_diff;
 #[path = "go_cache_seed.rs"]
 mod go_cache_seed;
+#[path = "static_windows.rs"]
+mod static_windows;
 
 pub(crate) fn prepare_go_cache() {
     go_cache_seed::prepare();
@@ -224,6 +226,7 @@ fn compare_probe(project: &Project, socket: &Path, lineage: Option<&str>) {
 fn native_environment_real_go_preserves_lineage_and_nested_permit_and_legacy_fallback() {
     let _serial = serialization::serial();
     let mut daemon = Daemon::new();
+    static_windows::adaptive_off(&daemon);
     let project = Project::new(&daemon.fixture.root, daemon.fixture.database.clone());
     let supplied = "f".repeat(64);
     for lineage in [None, Some(""), Some(supplied.as_str())] {
@@ -258,6 +261,7 @@ fn native_environment_real_go_preserves_lineage_and_nested_permit_and_legacy_fal
     let forged = "e".repeat(64);
     nested(&daemon, &project, Some(&supplied), Some(&forged));
     unrelated_claim_waits(&daemon, &project, &supplied);
+    static_windows::assert_unchanged(&daemon);
     daemon.stop();
 }
 

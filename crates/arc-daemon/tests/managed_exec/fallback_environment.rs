@@ -143,7 +143,6 @@ fn every_outage_preserves_the_complete_native_environment_byte_for_byte() {
 }
 #[test]
 fn complete_environment_comparison_rejects_added_removed_and_changed_entries() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let input = synthetic_environment(&f.socket);
     let baseline = observe(

@@ -1,7 +1,9 @@
 workspace:
   root: /Users/gracefullight/workspace/arc
 actor:
-  type: codex
+  # 2026-12-05: Chief Director and Directors of new cycles also run on Claude Opus 5.5 (owner, ARC #11).
+  type: claude
+  model: claude-opus-5-5
   timeout: 7200  # a fresh isolated clone rebuilds cargo; full gate collection with coverage exceeds 60 minutes
 chief:
   review_vendor: off  # opencode/qwen reviews hang or answer prose

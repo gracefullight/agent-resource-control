@@ -4,11 +4,14 @@ actor:
   type: codex
   timeout: 7200  # a fresh isolated clone rebuilds cargo; full gate collection with coverage exceeds 60 minutes
 chief:
-  review_vendor: off  # only codex has quota on this host; opencode/qwen reviews hang or answer prose
+  review_vendor: off  # opencode/qwen reviews hang or answer prose
   memory: true
   routing:
     min_samples: 3
     min_success_rate: 0.5
     candidates:
+      # 2026-12-05: owner moved ARC #11 to Claude Opus 5.5 while Codex is on its weekly limit (reset Dec 12).
+      - actor_type: claude
+        model: claude-opus-5-5
       - actor_type: codex
-      - actor_type: claude  # takes over while codex cools down after a timeout
+        model: gpt-6.2-sol

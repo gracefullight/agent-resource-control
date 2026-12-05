@@ -12,6 +12,8 @@ mod journey;
 #[allow(dead_code)] // Only the permit ledger of the agent journey is used here.
 #[path = "agent_test_journey/ledger.rs"]
 mod ledger;
+#[path = "usage_summary/phase1_vendor_resources.rs"]
+mod phase1_vendor_resources;
 #[path = "usage_summary/recompute.rs"]
 mod recompute;
 #[allow(dead_code)] // Only the raw-id scan is used here.
@@ -24,6 +26,8 @@ mod runtime;
 #[path = "agent_test_journey/stage.rs"]
 mod stage;
 mod support;
+#[path = "usage_summary/traffic_fixture.rs"]
+mod traffic_fixture;
 
 use hook::Vendor;
 use journey::{output_with_input, starts, Sandbox};
@@ -31,6 +35,7 @@ use recompute::{DAY_MS, HOUR_MS};
 use runtime::Fixture;
 use serde_json::{json, Value};
 use std::path::Path;
+use traffic_fixture::{hold, queued, snapshot};
 
 /// The installed Claude Code hook still returns the keyed managed route for
 /// `cargo build`, and the vendor's shell executing it records one BUILD job
@@ -381,38 +386,6 @@ fn mtr_004_vendor_project_and_period_summaries_match_recorded_jobs() {
     daemon.stop(libc::SIGTERM);
     f.report();
     record::assert_no_raw_ids(&f, &claude);
-}
-
-/// `arcctl meter snapshot --json`, parsed.
-fn snapshot(f: &Fixture, s: &Sandbox, cwd: &Path) -> Option<Value> {
-    let output = runtime::child_watchdog::output(
-        s.arcctl(f, cwd).args(["meter", "snapshot", "--json"]),
-        "arcctl meter snapshot",
-    )
-    .unwrap();
-    output
-        .status
-        .success()
-        .then(|| serde_json::from_slice(&output.stdout).unwrap())
-}
-
-fn queued(db: &rusqlite::Connection) -> u64 {
-    db.query_row(
-        "SELECT count(*) FROM traffic_entries WHERE state='QUEUED'",
-        [],
-        |r| r.get::<_, i64>(0),
-    )
-    .unwrap() as u64
-}
-
-/// One `arcctl exec -- cargo build` that runs until its input is closed.
-fn hold(f: &Fixture, s: &Sandbox, project: &Path, marker: &Path, name: &str) -> stage::Run {
-    let mut command = s.arcctl(f, project);
-    command
-        .args(["exec", "--", "cargo", "build"])
-        .env("ARC_FIXTURE_MODE", "echo")
-        .env("ARC_FIXTURE_MARKER", marker);
-    stage::Run::start(&mut command, &f.root, name)
 }
 
 /// While one `cargo build` holds the single Build permit, two more requests

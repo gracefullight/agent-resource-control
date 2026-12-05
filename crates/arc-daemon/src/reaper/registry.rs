@@ -38,6 +38,10 @@ impl Registry {
     pub(super) fn get(&self, job_id: &JobId) -> Option<Capability> {
         self.lock().get(job_id.as_str()).cloned()
     }
+    /// Whether any registered capability satisfies `test`.
+    pub(super) fn any(&self, test: impl Fn(&Capability) -> bool) -> bool {
+        self.lock().values().any(test)
+    }
     pub(super) fn remove(&self, job_id: &JobId) {
         self.lock().remove(job_id.as_str());
     }
@@ -63,6 +67,11 @@ impl Registry {
                 true
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn insert_fixture(&self, job_id: &JobId, capability: Capability) -> bool {
+        self.insert(job_id, capability)
     }
 }
 

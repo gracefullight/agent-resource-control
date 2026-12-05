@@ -40,14 +40,14 @@ impl TreeChild {
     }
 
     pub fn wait_with_output(&mut self, timeout: Duration) -> io::Result<Output> {
-        self.wait_for_output(Some(Instant::now() + timeout))
+        self.wait_for_output(Instant::now() + timeout)
     }
 
     pub fn wait_with_output_until_exit(&mut self) -> io::Result<Output> {
-        self.wait_for_output(Some(Instant::now() + Duration::from_secs(180)))
+        self.wait_for_output(Instant::now() + Duration::from_secs(180))
     }
 
-    fn wait_for_output(&mut self, end: Option<Instant>) -> io::Result<Output> {
+    fn wait_for_output(&mut self, end: Instant) -> io::Result<Output> {
         drop(self.child.stdin.take());
         let (mut out, mut err) = (self.child.stdout.take(), self.child.stderr.take());
         nonblocking(out.as_ref())?;
@@ -67,7 +67,7 @@ impl TreeChild {
                     stderr,
                 });
             }
-            if end.is_some_and(|deadline| Instant::now() >= deadline) {
+            if Instant::now() >= end {
                 // Cleanup runs while waitid(WNOWAIT) still retains the root identity.
                 self.cleanup()?;
                 return Err(io::Error::new(
@@ -75,7 +75,9 @@ impl TreeChild {
                     "Swift native tree watchdog",
                 ));
             }
-            events.wait(end)?;
+            events.wait(end, || {
+                Ok(self.status.is_some() || self.exited_without_reaping()?)
+            })?;
         }
     }
 

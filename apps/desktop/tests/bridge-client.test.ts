@@ -5,6 +5,13 @@ import {
   isRecentJobs,
 } from "../src/bridge/client";
 import type {
+  ActivityEntry,
+  DockerStatus,
+  DockerUnavailableReason,
+  HistoryResult,
+} from "../src/bridge/sweep.types";
+import { createSweepClient } from "../src/bridge/sweep-client";
+import type {
   CreditLink,
   DaemonHealth,
   JobDetail,
@@ -17,6 +24,8 @@ import {
   policyReply,
 } from "./fixtures/memory-policy-fixture";
 import { meterReply } from "./fixtures/meter-fixture";
+import { registerPluginsCatalogueInfoClientCases } from "./fixtures/plugins-catalogue-info-cases";
+import { registerPluginsSwitchClientCases } from "./fixtures/plugins-switch-cases";
 
 const JOB_A = "0000000000000000000000000000000a";
 const JOB_B = "0000000000000000000000000000000b";
@@ -39,6 +48,8 @@ const detail: JobDetail = {
 };
 
 describe("fixed desktop invoke boundary", () => {
+  registerPluginsSwitchClientCases();
+  registerPluginsCatalogueInfoClientCases();
   test("policy adds correlated strict reads without changing legacy job lookups", async () => {
     const client = createDesktopClient(async (command) =>
       command === "policy_current"
@@ -298,5 +309,145 @@ describe("recorded data invariants", () => {
       }),
     ).toBe(false);
     expect(isRecentJobs({ ...recent, liveness_fresh: true })).toBe(false);
+  });
+});
+
+describe("sweep docker bridge boundary", () => {
+  const status = (data: DockerStatus): Received<DockerStatus> => ({
+    data,
+    received_at_ms: 2000,
+  });
+  const unavailable = (
+    reason: DockerUnavailableReason,
+    message: string,
+  ): Received<DockerStatus> =>
+    status({
+      available: false,
+      reason,
+      message,
+      switch_enabled: true,
+      named_volumes_enabled: false,
+      last_checked_at_ms: 1000,
+      next_check_at_ms: 1000 + 24 * 60 * 60 * 1000,
+    });
+
+  test("docker status carries the daemon's unavailable reason text on the registered command", async () => {
+    const cases = [
+      [
+        "remote_context",
+        "Remote Docker context (ssh/tcp): ARC cleans local engines only",
+      ],
+      ["permission_denied", "Permission denied on Docker socket"],
+      ["incompatible", "Engine not compatible"],
+    ] as const;
+    for (const [reason, message] of cases) {
+      const calls: unknown[] = [];
+      const reply = unavailable(reason, message);
+      const client = createSweepClient(async (command, args) => {
+        calls.push([command, args]);
+        return reply;
+      });
+      const read = await client.dockerStatus();
+      expect(read.data.reason).toBe(reason);
+      expect(read.data.message).toBe(message);
+      expect(read.data.available).toBe(false);
+      expect(calls).toEqual([["sweep_docker_status", undefined]]);
+    }
+  });
+
+  test("an available docker status has no reason and an invalid reply is refused", async () => {
+    const available = status({
+      available: true,
+      switch_enabled: true,
+      named_volumes_enabled: false,
+    });
+    const client = createSweepClient(async () => available);
+    const read = await client.dockerStatus();
+    expect(read.data.available).toBe(true);
+    expect(read.data.reason).toBeUndefined();
+    expect(read.data.message).toBeUndefined();
+    await expect(
+      createSweepClient(async () =>
+        status({
+          available: false,
+          switch_enabled: true,
+          named_volumes_enabled: false,
+        }),
+      ).dockerStatus(),
+    ).rejects.toEqual({ code: "invalid_reply", retryable: false });
+  });
+
+  test("docker history carries the Estimated last-use label through the bridge", async () => {
+    const entry: ActivityEntry = {
+      kind: "docker",
+      resource_type: "docker_image",
+      catalogue_class: "docker image",
+      masked_path: "image 000000000001",
+      state: "VERIFIED",
+      last_activity_evidence: "first observed by ARC",
+      estimated: true,
+      estimated_bytes: 1000,
+      reclaimed_bytes: 1000,
+      attempt_count: 1,
+      updated_at_ms: 1000,
+    };
+    const reply: Received<HistoryResult> = {
+      data: { entries: [entry] },
+      received_at_ms: 2000,
+    };
+    const calls: unknown[] = [];
+    const client = createSweepClient(async (command, args) => {
+      calls.push([command, args]);
+      return reply;
+    });
+    const read = await client.history({ kind: "docker", limit: 50 });
+    const first = read.data.entries[0];
+    expect(first?.estimated).toBe(true);
+    expect(first?.last_activity_evidence).toBe("first observed by ARC");
+    expect(calls).toEqual([
+      ["sweep_history", { request: { kind: "docker", limit: 50 } }],
+    ]);
+  });
+});
+
+describe("sweep roots bridge boundary", () => {
+  const root = {
+    path: "/Users/fixture/alpha",
+    state: "active" as const,
+    registered_at_ms: 1000,
+    last_scan_at_ms: 2000,
+    next_scan_at_ms: 3000,
+    candidate_count: 7,
+    protected_count: 3,
+    top_protection_reason: "open file",
+    reclaimed_bytes: 4096,
+  };
+  const read = async (entry: unknown) =>
+    createSweepClient(async () => ({
+      data: { roots: [entry], project_roots_enabled: true, changed: false },
+      received_at_ms: 2000,
+    })).roots({ action: "list" });
+
+  test("accepts the optional per-root figures and keeps them intact", async () => {
+    const reply = await read(root);
+    expect(reply.data.roots[0]).toEqual(root);
+    const bare = {
+      path: "/Users/fixture/beta",
+      state: "paused" as const,
+      registered_at_ms: 1,
+    };
+    expect((await read(bare)).data.roots[0]).toEqual(bare);
+  });
+
+  test("rejects unknown fields and wrongly typed per-root figures", async () => {
+    for (const bad of [
+      { ...root, surprise: 1 },
+      { ...root, candidate_count: "7" },
+      { ...root, candidate_count: -1 },
+      { ...root, protected_count: 1.5 },
+      { ...root, reclaimed_bytes: "4096" },
+      { ...root, top_protection_reason: 3 },
+    ])
+      await expect(read(bad)).rejects.toMatchObject({ code: "invalid_reply" });
   });
 });

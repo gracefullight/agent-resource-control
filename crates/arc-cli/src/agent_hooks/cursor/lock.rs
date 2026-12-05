@@ -145,7 +145,8 @@ pub(super) fn parse_owner(bytes: &[u8]) -> Result<Option<serde_json::Value>, &'s
         return Ok(None);
     }
     let entry = serde_json::from_slice(bytes).map_err(|_| super::AMBIGUOUS)?;
-    if !super::owned_entry(&entry) {
+    // The recorded entry is ARC's default rewrite or its Guard entry.
+    if !super::owned_entry(&entry) && !super::super::guard_install::owned_guard_entry(&entry) {
         return Err(super::AMBIGUOUS);
     }
     Ok(Some(entry))

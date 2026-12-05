@@ -165,7 +165,7 @@ fn assert_gone(identities: &[ProcessIdentity]) {
     assert!(crate::cleanup::take_unwind_errors().is_empty());
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_direct_timeout_terminates_and_reaps_the_owned_tree() {
     let mut tree = HeldTree::start();
     let error = tree.runner.wait_with_output(Duration::ZERO).unwrap_err();
@@ -183,7 +183,7 @@ fn swift_direct_timeout_terminates_and_reaps_the_owned_tree() {
     fs::remove_dir_all(tree.directory).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_cleanup_accepts_descendant_that_exits_during_tree_capture() {
     let mut tree = HeldTree::start();
     let cat = tree.identities[2].clone();
@@ -227,7 +227,7 @@ fn swift_cleanup_accepts_descendant_that_exits_during_tree_capture() {
     fs::remove_dir_all(tree.directory).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_direct_unwind_cleans_descendants_before_losing_the_parent() {
     let tree = HeldTree::start();
     let identities = tree.identities.clone();
@@ -241,7 +241,7 @@ fn swift_direct_unwind_cleans_descendants_before_losing_the_parent() {
     fs::remove_dir_all(directory).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_direct_cleanup_reaps_descendants_after_an_earlier_error() {
     let mut tree = HeldTree::start();
     let error = tree
@@ -258,7 +258,7 @@ fn swift_direct_cleanup_reaps_descendants_after_an_earlier_error() {
     fs::remove_dir_all(tree.directory).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_separate_group_siblings_helper() {
     if !std::env::args()
         .any(|arg| arg == "suite::swift::process::tests::swift_separate_group_siblings_helper")
@@ -360,7 +360,7 @@ fn separate_group_siblings() -> (TreeChild, UnixStream, Vec<ProcessIdentity>) {
     (runner, channel, identities)
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_helper_reaps_separate_group_siblings_after_release() {
     let (mut runner, mut channel, identities) = separate_group_siblings();
     channel.write_all(b"x").unwrap();
@@ -369,7 +369,7 @@ fn swift_helper_reaps_separate_group_siblings_after_release() {
     assert_gone(&identities);
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_cleanup_visits_separate_group_sibling_after_subtree_failure() {
     let (mut runner, _channel, identities) = separate_group_siblings();
     let root_pid = runner.root.pid;
@@ -395,7 +395,7 @@ fn swift_cleanup_visits_separate_group_sibling_after_subtree_failure() {
     assert!(runner.cleaned);
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_direct_retains_exited_parent_until_descendants_are_cleaned() {
     use std::os::unix::process::ExitStatusExt;
     let mut tree = HeldTree::start();
@@ -425,7 +425,7 @@ fn swift_direct_retains_exited_parent_until_descendants_are_cleaned() {
     fs::remove_dir_all(tree.directory).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_direct_drains_complete_bytes_and_preserves_the_native_exit() {
     let mut command = Command::new("/bin/sh");
     command

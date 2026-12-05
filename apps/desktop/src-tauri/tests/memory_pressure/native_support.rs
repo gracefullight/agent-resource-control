@@ -76,6 +76,11 @@ impl Case {
         symlink(binary("arc-exec-fixture"), fixture.root.join("cargo")).unwrap();
         let mut command = fixture.command();
         command.env("ARC_PRESSURE_CONTROL", fixture.root.join("pressure"));
+        if !injected {
+            // The production SystemSource case awaits a successive idle
+            // sample; the fastest valid idle cadence (10 s) shortens that wait.
+            command.env("ARC_METER_IDLE_10S", "1");
+        }
         if let Some(now) = clock_ms {
             let clock = fixture.root.join("daemon-clock");
             fs::write(&clock, now.to_string()).unwrap();

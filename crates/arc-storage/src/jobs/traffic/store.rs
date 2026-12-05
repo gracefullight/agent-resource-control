@@ -125,7 +125,9 @@ pub(super) fn active(connection: &Connection) -> JobResult<Active> {
     // Include every active permit, not only rows created by this version. An
     // older active permit without exact estimates makes admission uncertain;
     // reject the transaction rather than silently spend its capacity twice.
-    let mut stmt = connection.prepare("SELECT j.job_class,p.cpu_millis_est,p.memory_bytes_est FROM permits p JOIN jobs j ON j.id=p.job_id WHERE p.state='ACTIVE'")?;
+    // A DEV_SERVER or WATCH long lease (TRF-019) is counted by `leases`
+    // only: it never occupies a short-job window or the shared budget.
+    let mut stmt = connection.prepare("SELECT j.job_class,p.cpu_millis_est,p.memory_bytes_est FROM permits p JOIN jobs j ON j.id=p.job_id WHERE p.state='ACTIVE' AND j.job_class NOT IN ('DEV_SERVER','WATCH')")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let class: String = row.get(0)?;
@@ -134,6 +136,22 @@ pub(super) fn active(connection: &Connection) -> JobResult<Active> {
         accumulate(&mut result, &class, cpu, memory)?;
     }
     Ok(result)
+}
+
+/// Active DEV_SERVER and WATCH long leases (TRF-019), apart from `active`.
+pub(super) fn leases(connection: &Connection) -> JobResult<arc_traffic::long_lease::Leases> {
+    let count = |tag: &str| -> JobResult<u32> {
+        let n: i64 = connection.query_row(
+            "SELECT count(*) FROM permits p JOIN jobs j ON j.id=p.job_id WHERE p.state='ACTIVE' AND j.job_class=?1",
+            [tag],
+            |row| row.get(0),
+        )?;
+        u32::try_from(n).map_err(|_| JobError::StorageFailure)
+    };
+    Ok(arc_traffic::long_lease::Leases {
+        dev_server: count("DEV_SERVER")?,
+        watch: count("WATCH")?,
+    })
 }
 
 pub(super) fn accumulate(result: &mut Active, class: &str, cpu: u64, memory: u64) -> JobResult<()> {

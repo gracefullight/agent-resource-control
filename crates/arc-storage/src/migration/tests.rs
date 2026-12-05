@@ -8,7 +8,9 @@ use std::{
 };
 
 mod acceptance;
+mod adapter_installations;
 mod concurrency;
+mod eleven_vendors;
 mod rejection;
 mod rollup_sweeps;
 

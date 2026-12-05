@@ -1,7 +1,7 @@
 use super::*;
 use std::{io::Write, process::Stdio, sync::mpsc};
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn go_registers_detached_descendant_after_root_exits_before_observation() {
     use std::fs;
     let directory = std::env::temp_dir().join(format!(
@@ -72,7 +72,7 @@ os._exit(0)
     fs::remove_dir_all(directory).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn go_preserves_detached_output_after_the_root_exits() {
     use std::{ffi::CString, fs, fs::OpenOptions, os::unix::fs::OpenOptionsExt};
     let directory = std::env::temp_dir().join(format!(
@@ -146,7 +146,7 @@ os.close(write); assert os.read(read, 1) == b'R'; os._exit(0)
     fs::remove_dir_all(directory).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn go_registers_a_pipe_holding_descendant_after_the_root_exits() {
     use std::fs;
 
@@ -253,7 +253,7 @@ exit 0"#,
     fs::remove_dir_all(directory).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn go_preserves_output_from_a_descendant_after_its_root_exits() {
     use std::{fs, fs::OpenOptions, os::unix::fs::OpenOptionsExt};
 
@@ -318,7 +318,7 @@ exit 0"#,
     fs::remove_dir_all(directory).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn expired_fixture_watchdog_terminates_and_reaps_its_child() {
     // Keep cat blocked on an open input peer; force expiry so the test checks
     // the watchdog path without waiting for the production 60-second guard.
@@ -338,7 +338,7 @@ fn expired_fixture_watchdog_terminates_and_reaps_its_child() {
     assert!(!child.child.try_wait().unwrap().unwrap().success());
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn cleanup_reaps_live_root_when_observation_or_tree_kill_fails() {
     for fail_observation in [true, false] {
         let mut command = Command::new("/bin/cat");
@@ -410,7 +410,7 @@ fn cleanup_reaps_live_root_when_observation_or_tree_kill_fails() {
     }
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn go_owned_child_counts_are_isolated_between_parallel_cases() {
     let (ready_tx, ready_rx) = mpsc::channel();
     let (done_tx, done_rx) = mpsc::channel();

@@ -64,6 +64,31 @@ pub const MIGRATIONS: &[Migration] = &[
         id: "0012_rollup_sweeps",
         sql: include_str!("../migrations/0012_rollup_sweeps.sql"),
     },
+    Migration {
+        version: 13,
+        id: "0013_adapter_installations",
+        sql: include_str!("../migrations/0013_adapter_installations.sql"),
+    },
+    Migration {
+        version: 14,
+        id: "0014_eleven_vendors",
+        sql: include_str!("../migrations/0014_eleven_vendors.sql"),
+    },
+    Migration {
+        version: 15,
+        id: "0015_sweep_foundation",
+        sql: include_str!("../migrations/0015_sweep_foundation.sql"),
+    },
+    Migration {
+        version: 16,
+        id: "0016_owned_resources",
+        sql: include_str!("../migrations/0016_owned_resources.sql"),
+    },
+    Migration {
+        version: 17,
+        id: "0017_conversation_cache",
+        sql: include_str!("../migrations/0017_conversation_cache.sql"),
+    },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

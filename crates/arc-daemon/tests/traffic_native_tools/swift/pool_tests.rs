@@ -15,6 +15,7 @@ fn fixture() -> (PathBuf, Arc<Pool>) {
             form,
             project,
             borrower: None,
+            background: false,
             quarantined: false,
         });
     }
@@ -27,7 +28,7 @@ fn fixture() -> (PathBuf, Arc<Pool>) {
     )
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn leased_tree_is_exclusive_and_scenario_state_is_reset_before_reuse() {
     let (root, pool) = fixture();
     let first = pool.lease(Form::SwiftBuild, &root.join("first"));
@@ -73,7 +74,7 @@ fn leased_tree_is_exclusive_and_scenario_state_is_reset_before_reuse() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn specific_returned_tree_waits_without_blocking_another_slot() {
     let (root, pool) = fixture();
     let other_path = root.join("other-build");
@@ -82,6 +83,7 @@ fn specific_returned_tree_waits_without_blocking_another_slot() {
         form: Form::SwiftBuild,
         project: other_path.clone(),
         borrower: None,
+        background: false,
         quarantined: false,
     });
     let first = pool.lease(Form::SwiftBuild, &root.join("first"));
@@ -93,7 +95,8 @@ fn specific_returned_tree_waits_without_blocking_another_slot() {
     let (acquired, result) = mpsc::channel();
     let worker = std::thread::spawn(move || {
         started.send(()).unwrap();
-        let again = worker_pool.lease_matching(Form::SwiftBuild, &destination, Some(&expected));
+        let again =
+            worker_pool.lease_matching(Form::SwiftBuild, &destination, Some(&expected), false);
         acquired.send(again.project.clone()).unwrap();
     });
     waiting.recv_timeout(Duration::from_secs(60)).unwrap();
@@ -110,7 +113,7 @@ fn specific_returned_tree_waits_without_blocking_another_slot() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn late_pair_failure_preserves_both_scenario_diagnostics() {
     let (root, pool) = fixture();
     let first_destination = root.join("pair/first");
@@ -160,7 +163,7 @@ fn late_pair_failure_preserves_both_scenario_diagnostics() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn completed_independent_case_is_removed_when_a_sibling_fails() {
     let (root, pool) = fixture();
     let success_destination = root.join("offline/success");
@@ -186,7 +189,7 @@ fn completed_independent_case_is_removed_when_a_sibling_fails() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn completed_comparison_releases_slot_and_retains_evidence_on_later_failure() {
     let (root, pool) = fixture();
     let destination = root.join("managed/completed");
@@ -211,7 +214,7 @@ fn completed_comparison_releases_slot_and_retains_evidence_on_later_failure() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn reserved_reuse_slots_do_not_block_other_available_slots() {
     let (root, pool) = fixture();
     for form in [Form::SwiftBuild, Form::SwiftTest] {
@@ -221,6 +224,7 @@ fn reserved_reuse_slots_do_not_block_other_available_slots() {
             form,
             project,
             borrower: None,
+            background: false,
             quarantined: false,
         });
     }
@@ -241,5 +245,60 @@ fn reserved_reuse_slots_do_not_block_other_available_slots() {
     assert_ne!(test, reserved_test.project);
     worker.join().unwrap();
     drop((reserved_build, reserved_test));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg_attr(not(arc_desktop_suite_host), test)]
+fn background_leases_leave_one_tree_per_form_to_daemon_lock_scenarios() {
+    let (root, pool) = fixture();
+    let second_build = root.join("second-build");
+    fs::create_dir_all(&second_build).unwrap();
+    pool.slots.lock().unwrap().push(Slot {
+        form: Form::SwiftBuild,
+        project: second_build,
+        borrower: None,
+        background: false,
+        quarantined: false,
+    });
+    let take = |destination: &str, project: Option<&Path>, background: bool| {
+        let mut slots = pool.slots.lock().unwrap();
+        pool.take(
+            &mut slots,
+            Form::SwiftBuild,
+            &root.join(destination),
+            project,
+            background,
+        )
+    };
+    // Off-lock work may hold every build tree but the last one.
+    let baseline = take("baseline", None, true).expect("first background tree");
+    assert!(take("second-baseline", None, true).is_none());
+    // The daemon-lock scenario takes the reserved tree at once.
+    let scenario = take("scenario", None, false).expect("reserved scenario tree");
+    assert_ne!(scenario.project, baseline.project);
+    // A returned background tree is available to the next background lease,
+    // including a request for that exact tree, while the scenario keeps its own.
+    let returned = baseline.project.clone();
+    drop(baseline);
+    let again = take("again", Some(&returned), true).expect("returned background tree");
+    assert_eq!(again.project, returned);
+    assert!(take("third-baseline", None, true).is_none());
+    drop(scenario);
+    // Scenario leases are never limited by background use.
+    let both = take("scenario-again", None, false).expect("scenario tree");
+    drop((again, both));
+    // A form with a single healthy tree is not reserved.
+    let mut slots = pool.slots.lock().unwrap();
+    let only = pool
+        .take(
+            &mut slots,
+            Form::SwiftTest,
+            &root.join("only-test"),
+            None,
+            true,
+        )
+        .expect("single test tree");
+    drop(slots);
+    drop(only);
     fs::remove_dir_all(root).unwrap();
 }

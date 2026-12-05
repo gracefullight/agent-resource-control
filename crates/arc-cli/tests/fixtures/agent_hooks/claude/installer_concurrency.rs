@@ -41,6 +41,7 @@ pub(super) fn unrelated_edits(fixture: &Fixture, scope: Scope) {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
     let context = fixture.context();
     for action in [InstallAction::Install, InstallAction::Uninstall] {
+        let identity_before = fs::read(identity_path(&path)).ok();
         let (ready_tx, ready_rx) = mpsc::channel();
         let (continue_tx, continue_rx) = mpsc::channel();
         let (done_tx, done_rx) = mpsc::channel();
@@ -65,7 +66,6 @@ pub(super) fn unrelated_edits(fixture: &Fixture, scope: Scope) {
                 done_tx.send(result).unwrap();
             });
             receive(&ready_rx, "prepared settings replacement");
-            let identity = fs::read(identity_path(&path)).unwrap();
             let mut edited: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
             edited["concurrentUserEdit"] = json!(format!("{action:?}"));
             let edited = serde_json::to_vec(&edited).unwrap();
@@ -82,14 +82,21 @@ pub(super) fn unrelated_edits(fixture: &Fixture, scope: Scope) {
             continue_tx.send(()).unwrap();
             let error = receive(&done_rx, "stale update result").unwrap_err();
             assert!(error.contains("changed during"), "{error}");
+            assert!(
+                error.ends_with("No change made; previous settings restored."),
+                "{error}"
+            );
             assert_eq!(fs::read(&path).unwrap(), edited);
-            assert_eq!(fs::read(identity_path(&path)).unwrap(), identity);
+            // The identity ARC wrote before the stale commit is rolled back
+            // with it, so the pair stays consistent (VND-010 item 1).
+            assert_eq!(fs::read(identity_path(&path)).ok(), identity_before);
             assert_eq!(
                 fs::metadata(&path).unwrap().permissions().mode() & 0o777,
                 0o640
             );
         });
-        // The recorded identity makes the interrupted operation recoverable.
+        // The restored consistent pair makes the interrupted operation
+        // recoverable.
         claude::configure(action, scope, workspace, &context).unwrap();
         let result: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(result["concurrentUserEdit"], format!("{action:?}"));

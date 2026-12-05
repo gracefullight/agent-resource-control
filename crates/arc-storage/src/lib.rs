@@ -3,18 +3,32 @@
 //! Callers own the single writer; no pool, background worker, or cleanup starts
 //! here. Store resource metadata, never credentials or original chat text.
 
+pub mod adapter_installation;
+pub mod artifact_records;
 pub mod attribution;
+pub mod audit;
+pub mod births;
+pub mod container_artifacts;
+pub mod conversation_records;
 pub mod footprint;
+pub mod gc_ledger;
 pub mod governor;
 mod history;
 pub mod hook_event;
 pub mod job_meter;
 pub mod jobs;
+pub mod leases;
 mod migration;
+pub mod plugin_switch;
 pub mod policy;
+pub mod project_roots;
 pub mod reaper;
 pub mod request;
 pub mod rollup;
+pub mod savings;
+pub mod sweep_switch;
+pub mod telemetry_queue;
+pub mod traffic_waiting;
 pub mod usage_summary;
 
 pub use migration::{

@@ -2,6 +2,8 @@
 
 #[path = "db_worker/attribution.rs"]
 pub(crate) mod attribution;
+#[path = "db_worker/audit.rs"]
+pub(crate) mod audit;
 #[path = "db_worker/execution.rs"]
 mod execution;
 #[path = "db_worker/footprint.rs"]
@@ -19,6 +21,9 @@ mod meter_tests;
 mod observation;
 #[path = "db_worker/outstanding.rs"]
 mod outstanding;
+#[cfg(test)]
+#[path = "db_worker/plugin_switch_tests.rs"]
+mod plugin_switch_tests;
 #[path = "db_worker/policy.rs"]
 pub(crate) mod policy;
 #[path = "reaper/store.rs"]
@@ -341,6 +346,18 @@ impl DbClient {
     }
 
     fn admit_retention(
+        &self,
+        deadline: Instant,
+        operation: jobs::Operation,
+    ) -> Result<DbTicket, DbError> {
+        self.admit_maintenance(deadline, operation)
+    }
+
+    /// The daemon's own maintenance writes (retention, the resource pressure
+    /// audit) share the one reserved FIFO position: no client queue slot is
+    /// taken and a refusal is not a client `DbRejected`. `Busy` means that
+    /// position is occupied; the caller backs off and retries.
+    pub(crate) fn admit_maintenance(
         &self,
         deadline: Instant,
         operation: jobs::Operation,

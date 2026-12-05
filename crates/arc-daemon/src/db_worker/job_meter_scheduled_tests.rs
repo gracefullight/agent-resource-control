@@ -21,6 +21,7 @@ async fn scheduled_attachment_and_report_share_the_same_writer_and_queue_facts()
                 project: None,
                 event: None,
                 usage: None,
+                scheduling: None,
             },
             observer.pid,
             deadline(),

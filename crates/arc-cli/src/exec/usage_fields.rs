@@ -77,7 +77,7 @@ pub(super) fn with_usage<T>(usage: Option<UsageFields>, run: impl FnOnce() -> T)
     run()
 }
 
-fn scoped() -> Option<UsageFields> {
+pub(super) fn scoped() -> Option<UsageFields> {
     USAGE.with(|slot| slot.borrow().clone())
 }
 

@@ -25,6 +25,7 @@ fn enqueue(reason: Reason) -> serde_json::Value {
             project: None,
             event: None,
             usage: None,
+            scheduling: None,
         }
     })
 }

@@ -176,6 +176,7 @@ impl Fixture {
             project: None,
             event: None,
             usage: None,
+            scheduling: None,
         })
         .await
     }
@@ -202,15 +203,31 @@ impl Fixture {
         )
         .unwrap()
     }
+    /// A Launch whose published-pressure fence or freshness budget
+    /// (`MAX_LAUNCH_FENCE_MS`) expires before COMMIT is a retryable
+    /// `DB_BUSY` rejection that retracts its own marker; production
+    /// `arcctl exec` asks again, so this caller does too, polling like
+    /// `wait_level` within the same 60 s bound. Every other input, and any
+    /// other Launch error, is returned to the test as before.
     pub async fn policy(&self, input: Input) -> Value {
-        handle(
-            self.client.clone(),
-            input,
-            self.owner.pid,
-            Instant::now() + Duration::from_secs(60),
-        )
-        .await
-        .unwrap()
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let Input::Launch(request) = input else {
+            return handle(self.client.clone(), input, self.owner.pid, deadline)
+                .await
+                .unwrap();
+        };
+        loop {
+            let launch = Input::Launch(request.clone());
+            match handle(self.client.clone(), launch, self.owner.pid, deadline).await {
+                Err(code) if code == arc_ipc::ERROR_DB_BUSY && Instant::now() < deadline => {}
+                result => return result.unwrap(),
+            }
+            if self.frozen {
+                tokio::task::yield_now().await;
+            } else {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        }
     }
     pub async fn shutdown(mut self) {
         self.worker

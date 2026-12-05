@@ -76,6 +76,28 @@ async fn decision_read_returns_the_raw_reason_of_the_requested_job() {
 }
 
 #[tokio::test]
+async fn scheduling_reasons_project_to_the_original_fairness_v1_vocabulary() {
+    for reason in FairnessReason::ALL
+        .into_iter()
+        .filter(|reason| *reason != FairnessReason::ProjectFairTurn)
+    {
+        let query = request(wire::OPERATION_DECISION, json!({"job_id": JOB}));
+        let response = exchange(
+            query.clone(),
+            reads(
+                Some(NegotiatedReason::Fairness(reason)),
+                Arc::new(AtomicUsize::new(0)),
+            ),
+        )
+        .await;
+        assert_eq!(
+            wire::interpret_decision(&query, &response).unwrap().reason,
+            Some(NegotiatedReason::Recorded(DecisionReason::Admitted))
+        );
+    }
+}
+
+#[tokio::test]
 async fn malformed_queries_and_writer_failures_are_errors_never_an_absent_reason() {
     let calls = Arc::new(AtomicUsize::new(0));
     let handler = reads(None, Arc::clone(&calls));

@@ -12,31 +12,40 @@
 //! first out within a project), and among the representatives of that class
 //! queued ahead of the first keyless entry the head is the one whose project
 //! was granted a permit of that class least recently, a project never granted
-//! first, ties by sequence. No weights, virtual time or second queue.
+//! first, ties by sequence. `scheduling` may then select a negotiated
+//! project/vendor representative or a bounded priority candidate. No weights,
+//! virtual time or second queue are introduced.
 //!
 //! Reported reasons. A waiter that is not the head still receives the `FIFO`
 //! wait reply: it means "not the queue head" and sets the wrapper's poll
 //! cadence. Its recorded decision, which diagnostics and the desktop read, is
 //! `class_window` when the head was queued after it, so "waiting for an
 //! earlier job" is never shown to a job that was passed over.
+//!
+//! DEV_SERVER and WATCH long leases (TRF-019) are not in this queue: they
+//! have their own per-class FIFO (`admission::long_lease`), so a held watch
+//! start never stands ahead of a build.
 use super::{JobError, JobResult};
-use arc_ipc::traffic::WaitReason;
-use arc_policy::DecisionReason;
-use rusqlite::{Connection, OptionalExtension};
+use arc_ipc::{
+    jobs::JobId,
+    traffic::{
+        scheduling::{ForegroundSignal, SchedulingFields},
+        WaitReason,
+    },
+};
+use arc_policy::{DecisionReason, FairnessReason};
+use arc_traffic::{Active, Policy};
+use rusqlite::{params, Connection, OptionalExtension};
 
 /// The queued entry that may be admitted now, with today's FIFO head.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Head {
     pub sequence: u64,
-    earliest: u64,
+    pub(super) earliest: u64,
+    pub reason: Option<FairnessReason>,
 }
 
 impl Head {
-    /// The head was chosen ahead of an entry queued before it.
-    pub(super) fn fair_turn(self) -> bool {
-        self.sequence != self.earliest
-    }
-
     /// The decision recorded for a waiting entry.
     pub(super) fn recorded(self, entry: u64, reason: WaitReason) -> DecisionReason {
         match reason {
@@ -51,9 +60,9 @@ impl Head {
 
 const FAIR: &str = "SELECT h.sequence FROM (
        SELECT t.project_key AS project, MIN(t.sequence) AS sequence FROM traffic_entries t
-       WHERE t.state='QUEUED' AND t.project_key IS NOT NULL AND t.sequence < COALESCE(
+       WHERE t.state='QUEUED' AND t.project_key IS NOT NULL AND t.job_id NOT IN (SELECT id FROM jobs WHERE job_class IN ('DEV_SERVER','WATCH')) AND t.sequence < COALESCE(
          (SELECT MIN(n.sequence) FROM traffic_entries n
-          WHERE n.state='QUEUED' AND n.project_key IS NULL), 9223372036854775807)
+          WHERE n.state='QUEUED' AND n.project_key IS NULL AND n.job_id NOT IN (SELECT id FROM jobs WHERE job_class IN ('DEV_SERVER','WATCH'))), 9223372036854775807)
        GROUP BY t.project_key) h
      JOIN traffic_entries e ON e.sequence=h.sequence JOIN jobs j ON j.id=e.job_id
      WHERE j.job_class=?1
@@ -62,10 +71,11 @@ const FAIR: &str = "SELECT h.sequence FROM (
               h.sequence
      LIMIT 1";
 
-pub(super) fn select(connection: &Connection) -> JobResult<Head> {
+pub(super) fn select(connection: &Connection, active: Active, policy: &Policy) -> JobResult<Head> {
     let (earliest, keyed, class): (i64, bool, String) = connection.query_row(
         "SELECT t.sequence, t.project_key IS NOT NULL, j.job_class FROM traffic_entries t
-         JOIN jobs j ON j.id=t.job_id WHERE t.state='QUEUED' ORDER BY t.sequence LIMIT 1",
+         JOIN jobs j ON j.id=t.job_id WHERE t.state='QUEUED'
+         AND j.job_class NOT IN ('DEV_SERVER','WATCH') ORDER BY t.sequence LIMIT 1",
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
@@ -78,8 +88,36 @@ pub(super) fn select(connection: &Connection) -> JobResult<Head> {
         earliest
     };
     let unsigned = |value: i64| u64::try_from(value).map_err(|_| JobError::StorageFailure);
-    Ok(Head {
+    let head = Head {
         sequence: unsigned(head)?,
         earliest: unsigned(earliest)?,
-    })
+        reason: (head != earliest).then_some(FairnessReason::ProjectFairTurn),
+    };
+    super::scheduling::select(connection, active, policy, head)
+}
+
+/// Store only the bounded terminal observation, alongside the authenticated
+/// enqueue in the same writer transaction. Absence denotes an old client.
+pub(super) fn record_signal(
+    connection: &Connection,
+    id: &JobId,
+    fields: Option<&SchedulingFields>,
+    now: u64,
+) -> JobResult<()> {
+    if let Some(fields) = fields {
+        let payload =
+            serde_json::to_string(&fields.foreground).map_err(|_| JobError::StorageFailure)?;
+        connection.execute("INSERT INTO audit_events(id,severity,event_type,entity_id,payload_redacted_json,created_at) VALUES(?1,'INFO','traffic.scheduling.v1',?2,?3,?4)",
+            params![format!("traffic-scheduling-{}",id.as_str()), id.as_str(), payload, now as i64])?;
+    }
+    Ok(())
+}
+
+pub(super) fn signal(connection: &Connection, id: &JobId) -> JobResult<Option<ForegroundSignal>> {
+    let value: Option<String> = connection.query_row(
+        "SELECT payload_redacted_json FROM audit_events WHERE id=?1 AND event_type='traffic.scheduling.v1' AND entity_id=?2",
+        params![format!("traffic-scheduling-{}",id.as_str()),id.as_str()], |row| row.get(0)).optional()?;
+    value
+        .map(|value| serde_json::from_str(&value).map_err(|_| JobError::StorageFailure))
+        .transpose()
 }

@@ -3,13 +3,18 @@
 //! It dials the owner-only Unix socket and never opens SQLite itself.
 
 mod classify;
+mod client_role;
 mod doctor;
 mod event_digest;
 mod exec;
 mod governor;
 mod hooks;
 mod job;
+mod launcher;
 mod meter;
+mod plugins;
+mod sweep;
+mod switch;
 
 #[cfg(test)]
 #[allow(dead_code)]
@@ -58,6 +63,21 @@ enum Command {
         #[command(subcommand)]
         command: meter::MeterCommand,
     },
+    /// Inspect the vendor plugin catalogue the daemon detects
+    Plugins {
+        #[command(subcommand)]
+        command: plugins::PluginsCommand,
+    },
+    /// Project, Docker and usage-statistics sweeps (Phase 3)
+    Sweep {
+        #[command(subcommand)]
+        command: sweep::SweepCommand,
+    },
+    /// Read or change a sweep or usage-statistics switch
+    Switch {
+        #[command(subcommand)]
+        command: switch::SwitchCommand,
+    },
     /// Run a program and its arguments directly.
     #[command(override_usage = "arcctl exec -- <PROGRAM> [ARG...]")]
     #[command(long_about = "Run a program and its arguments directly.
@@ -97,6 +117,9 @@ Desktop integration, native Windows acceptance, vendor hooks and other schedulin
         #[arg(required = true, num_args = 1.., last = true, value_name = "PROGRAM")]
         argv: Vec<std::ffi::OsString>,
     },
+    /// Launch a vendor's agent CLI as a process tree ARC manages
+    #[command(override_usage = launcher::USAGE, after_help = launcher::AFTER_HELP)]
+    Launch(launcher::LaunchArgs),
     /// Manage the bounded agent hook integrations
     Hooks {
         #[command(subcommand)]
@@ -117,6 +140,9 @@ Desktop integration, native Windows acceptance, vendor hooks and other schedulin
         /// The hook's opaque session digest; consumed by arcctl, never by the child
         #[arg(long = "arc-session", value_name = "DIGEST", hide = true)]
         session: Option<String>,
+        /// The conversation record path the hook observed; consumed by arcctl, never by the child
+        #[arg(long = "arc-record", value_name = "PATH", hide = true)]
+        record: Option<std::ffi::OsString>,
         /// Request whose stage this is; consumed by arcctl, never by the child
         #[arg(long = "arc-request", value_name = "ID")]
         request: Option<String>,
@@ -214,17 +240,29 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    client_role::declare(client_role::of(&cli.command));
     let command = match cli.command {
         Command::Exec { argv } => return exec::run(argv),
+        Command::Launch(args) => return launcher::run(args),
         Command::HookExec {
             event,
             vendor,
             hook_overhead_ms,
             session,
+            record,
             request,
             argv,
-        } => return exec::run_hook(argv, request, event, (vendor, hook_overhead_ms, session)),
+        } => {
+            return exec::run_hook(
+                argv,
+                request,
+                event,
+                (vendor, hook_overhead_ms, session),
+                record,
+            )
+        }
         Command::Hooks { command } => return hooks::run(command),
+        Command::Plugins { command } => return plugins::run(command),
         Command::Job {
             command: JobCommand::Status { job_id },
         } => return job::run(job_id),
@@ -250,10 +288,14 @@ fn run(command: Command) -> Result<(), String> {
     let socket = arc_core::socket_path().map_err(|_| DAEMON_UNAVAILABLE)?;
     match command {
         Command::Exec { .. }
+        | Command::Launch(_)
         | Command::HookExec { .. }
         | Command::Hooks { .. }
+        | Command::Plugins { .. }
         | Command::Job { .. } => unreachable!("handled before diagnostics"),
         Command::Daemon { command } => governor::run(&socket, command),
+        Command::Sweep { command } => sweep::run(&socket, command),
+        Command::Switch { command } => switch::run(&socket, command),
         Command::Status => status(&socket).map_err(str::to_owned),
         Command::Meter { command } => meter::dispatch(&socket, command),
         Command::Doctor => doctor::run(&socket),
@@ -276,8 +318,9 @@ fn status(socket: &std::path::Path) -> Result<(), &'static str> {
         return Err(PROTOCOL_INCOMPATIBLE);
     }
     println!(
-        "running. Socket: {}. Protocol: 1. Sweeper off.",
-        socket.display()
+        "running. Socket: {}. Protocol: 1. {}",
+        socket.display(),
+        doctor::sweeper(Some(&result))
     );
     Ok(())
 }

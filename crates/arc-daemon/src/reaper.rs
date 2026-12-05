@@ -1,11 +1,18 @@
 //! Bounded process Reaper for managed-exec children (SRS 12.5, 12.6, 17.2).
 //!
 //! `OwnerValidator -> SafetyValidator -> ReaperExecutor` on a low-priority
-//! automatic pass. It runs only when explicitly configured; the full Sweeper
-//! stays off. This daemon never signals a job child: it asks the supervising
-//! wrapper, which revalidates identity under its own wait gate. Every decision
-//! is recorded with a reason and observation time.
-use crate::db_worker::{reaper_store, DbClient};
+//! pass. The registry of wrapper capabilities is always installed, so a
+//! managed wrapper registers and the frozen termination interface works
+//! without configuration. The production pass is the `sweeper.processes`
+//! sweep kind ([`sweep_mode`], driven by `crate::sweep::process`); the
+//! explicit `ARC_REAPER=process` policy keeps its own interval loop as the
+//! fixture policy. This daemon never signals a job child: it asks the
+//! supervising wrapper, which revalidates identity under its own wait gate.
+//! Every decision is recorded with a reason and observation time.
+use crate::{
+    db_worker::{reaper_store, DbClient},
+    sweep::start_guard,
+};
 use arc_ipc::{jobs::JobId, reaper::Signal};
 use arc_storage::reaper::{
     Candidate, Decision, DecisionState, Resource, Tracking, STATE_TERMINATING,
@@ -23,12 +30,18 @@ mod executor;
 pub(crate) mod fixture;
 #[path = "reaper/registry.rs"]
 mod registry;
+#[path = "reaper/sweep_mode.rs"]
+pub(crate) mod sweep_mode;
+#[path = "reaper/terminate.rs"]
+pub(crate) mod terminate;
 #[path = "reaper/validate.rs"]
 mod validate;
 
 use registry::{Capability, Registry};
 
 const SWITCH: &str = "ARC_REAPER";
+/// The recorded reason when the committed Governor master switch is OFF.
+const GLOBALLY_OFF: &str = "GOVERNOR_OFF";
 const INVALID: &str = "invalid ARC_REAPER: expected `process` or unset";
 /// One writer admission or one wrapper round trip.
 const STEP_BUDGET: Duration = Duration::from_secs(2);
@@ -80,14 +93,23 @@ fn parse(value: Option<&std::ffi::OsStr>) -> Result<Option<Policy>, &'static str
 pub(crate) struct Reaper {
     registry: Arc<Registry>,
     client: DbClient,
-    task: tokio::task::JoinHandle<()>,
+    /// The fixture policy's own interval loop (`ARC_REAPER=process`).
+    task: Option<tokio::task::JoinHandle<()>>,
 }
 
-/// Start the automatic pass when the bounded Reaper is configured.
+/// Install the capability registry; with the explicit fixture policy, also
+/// start its interval loop. Without it the `sweeper.processes` kind runs
+/// the passes ([`sweep_mode`]).
 pub(crate) fn start(client: &DbClient) -> Option<Reaper> {
-    let policy = Policy::current().ok().flatten()?;
     let registry = Arc::new(Registry::default());
-    let task = tokio::spawn(run(client.clone(), Arc::clone(&registry), policy));
+    terminate::install(&registry);
+    let task = Policy::current()
+        .ok()
+        .flatten()
+        .map(|policy| tokio::spawn(run(client.clone(), Arc::clone(&registry), policy)));
+    if task.is_none() {
+        sweep_mode::install();
+    }
     Some(Reaper {
         registry,
         client: client.clone(),
@@ -106,8 +128,10 @@ impl Reaper {
 
     /// Stop before the writer: no ticket of this task outlives the worker.
     pub(crate) async fn shutdown(self) {
-        self.task.abort();
-        let _ = self.task.await;
+        if let Some(task) = self.task {
+            task.abort();
+            let _ = task.await;
+        }
     }
 }
 
@@ -140,6 +164,9 @@ struct Pass<'a> {
     registry: &'a Registry,
     policy: &'a Policy,
     now_ms: u64,
+    /// The `sweeper.processes` pass: each decision is mirrored on the
+    /// process ledger and the first signal needs its ledger claim.
+    sweep: Option<sweep_mode::Sweep<'a>>,
 }
 
 async fn pass(client: &DbClient, registry: &Registry, policy: &Policy) {
@@ -148,8 +175,19 @@ async fn pass(client: &DbClient, registry: &Registry, policy: &Policy) {
         registry,
         policy,
         now_ms: fixture::now_ms(),
+        sweep: None,
     };
     let deadline = Instant::now() + STEP_BUDGET;
+    // SAFE-013: read the committed Governor master switch once after boot,
+    // so the first request follows it; every later commit republishes it.
+    if !start_guard::loaded() {
+        let loaded =
+            crate::sweep::maintenance(client, deadline, |connection| start_guard::load(connection))
+                .await;
+        if loaded.is_err() {
+            return;
+        }
+    }
     // A busy writer postpones the whole pass; nothing is decided on old data.
     let Ok(candidates) = reaper_store::inventory(client, pass.now_ms, policy.batch, deadline).await
     else {
@@ -180,6 +218,8 @@ fn summary(candidate: &Candidate, capability: Option<&Capability>) -> serde_json
         "uid": capability.map(|c| c.child.effective_uid),
         "session": capability.map(|c| &c.session),
         "session_ended_at_ms": candidate.resource.as_ref().and_then(|r| r.session_ended_at_ms),
+        // A ranking signal only; never sufficient for a signal (SAFE-014).
+        "older_version": capability.map(evidence::older_version),
     })
 }
 
@@ -200,9 +240,15 @@ impl Pass<'_> {
             evidence: summary(candidate, capability),
             tracking,
         };
-        reaper_store::decide(self.client, decision, Instant::now() + STEP_BUDGET)
+        let recorded = reaper_store::decide(self.client, decision, Instant::now() + STEP_BUDGET)
             .await
-            .is_ok()
+            .is_ok();
+        if let (true, Some(sweep)) = (recorded, &self.sweep) {
+            sweep
+                .mirror(&candidate.job.job_id, state, reason, capability)
+                .await;
+        }
+        recorded
     }
 
     async fn consider(&self, candidate: &Candidate) {
@@ -226,7 +272,6 @@ impl Pass<'_> {
             // confirms a reclaim only together with a signal the wrapper
             // accepted; a claim whose delivery this daemon never observed, or
             // whose capability did not survive, is recorded as unattributed.
-            self.registry.remove(job_id);
             let (state, reason) = match known {
                 _ if !terminating => (DecisionState::Skipped, "JOB_COMPLETED"),
                 Some(capability) if capability.accepted => {
@@ -234,8 +279,14 @@ impl Pass<'_> {
                 }
                 _ => (partial, "TERMINATION_UNATTRIBUTED"),
             };
-            self.record(candidate, known, state, reason, Tracking::Release)
-                .await;
+            // Release the capability only once the decision and its audit
+            // commit; a rolled-back write is retried with the same evidence.
+            if self
+                .record(candidate, known, state, reason, Tracking::Release)
+                .await
+            {
+                self.registry.remove(job_id);
+            }
             return;
         }
         let unconfirmed = "TERMINATION_UNCONFIRMED";
@@ -307,6 +358,28 @@ impl Pass<'_> {
             Signal::Kill => "SIGKILL_REQUESTED",
         };
         let (blocked, claimed) = (DecisionState::Blocked, DecisionState::Terminating);
+        // SAFE-013: with ARC globally OFF nothing new is claimed or requested.
+        // A pending escalation keeps its earlier accepted SIGTERM, so ON lets
+        // the next eligible pass continue it.
+        if !start_guard::is_on() {
+            self.record(candidate, known, blocked, GLOBALLY_OFF, Tracking::Keep)
+                .await;
+            return;
+        }
+        // Sweep kind: the ledger claim (kind switch, scan-only, master
+        // gate) precedes the Reaper's own claim of a first signal; an
+        // escalation reads the same gate again and is held while closed.
+        if let Some(sweep) = &self.sweep {
+            let gated = match signal {
+                Signal::Term => sweep.begin(job_id, capability).await,
+                Signal::Kill => sweep.escalate().await,
+            };
+            if let Err(reason) = gated {
+                self.record(candidate, known, blocked, reason, Tracking::Keep)
+                    .await;
+                return;
+            }
+        }
         // The fenced claim commits before any request. Without it, no signal.
         if !self
             .record(candidate, known, claimed, claim, Tracking::Keep)
@@ -324,15 +397,17 @@ impl Pass<'_> {
             Tracking::Keep
         };
         let child = evidence::requested(capability);
-        let deadline = Instant::now() + STEP_BUDGET;
         let (state, reason, tracking) =
-            match executor::request(job_id, capability, child, signal, deadline).await {
+            match executor::request(job_id, capability, child, signal, STEP_BUDGET).await {
                 executor::Reply::Signaled => {
                     self.registry.sent(job_id, signal, self.now_ms, true);
                     return;
                 }
                 executor::Reply::Refused(reason) => (blocked, reason.code(), unsent),
                 executor::Reply::Unreachable(reason) => (blocked, reason, unsent),
+                // OFF committed after the claim: nothing was written. The
+                // claim is withdrawn unless an earlier signal is outstanding.
+                executor::Reply::GloballyOff => (blocked, GLOBALLY_OFF, unsent),
                 executor::Reply::Unconfirmed => {
                     // Delivery is assumed for timing only. The wrapper's
                     // acceptance was not observed, so no later outcome of this
@@ -370,23 +445,5 @@ impl Pass<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_bounded_reaper_is_off_unless_explicitly_selected() {
-        assert_eq!(parse(None), Ok(None));
-        assert_eq!(
-            parse(Some(std::ffi::OsStr::new("process"))),
-            Ok(Some(Policy::PROCESS))
-        );
-        for value in ["", "on", "1", "true", "PROCESS", "process ", "sweeper"] {
-            assert_eq!(parse(Some(std::ffi::OsStr::new(value))), Err(INVALID));
-        }
-        assert_eq!(Policy::PROCESS.session_grace_ms, 600_000);
-        assert_eq!(
-            (Policy::PROCESS.term_grace_ms, Policy::PROCESS.allow_kill),
-            (5_000, true)
-        );
-    }
-}
+#[path = "reaper/tests.rs"]
+mod tests;

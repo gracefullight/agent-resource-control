@@ -1,0 +1,825 @@
+{
+  "cases": {
+    "not_discovered": {
+      "schema_version": 1,
+      "vendors": [
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "contract-test"
+              },
+              {
+                "name": "session.close",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Claude Code",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "observe",
+                "event": "SessionStart"
+              },
+              {
+                "enforcement": "observe",
+                "event": "SessionEnd"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [
+                "macos"
+              ],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install claude --scope user"
+              },
+              "permission_description": "Adds one PreToolUse entry for the Bash tool to .claude/settings.json in the chosen scope. The hook runs on every Bash tool call and sees the command, working directory and session id. It can replace a build or test command with ARC's hook-exec command; every other command passes through unchanged.",
+              "summary": "Anthropic's coding agent, run as `claude`. ARC's adapter handles PreToolUse Bash calls and observes session start and end.",
+              "vendor_os": [
+                "macos",
+                "linux",
+                "windows"
+              ]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": {
+              "maximum": "2.1.327",
+              "minimum": "2.1.327"
+            },
+            "surface": "cli",
+            "vendor_id": "claude-code"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range 2.1.327",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Codex",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [
+                "macos"
+              ],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install codex --scope user"
+              },
+              "permission_description": "Adds one PreToolUse entry for the Bash tool to .codex/hooks.json in the chosen scope. The hook runs on every Bash tool call and sees the command, working directory and session id. It can replace a build or test command with ARC's hook-exec command; every other command passes through unchanged.",
+              "summary": "OpenAI's coding agent, run as `codex`. ARC's adapter handles PreToolUse Bash calls.",
+              "vendor_os": [
+                "macos",
+                "linux"
+              ]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "codex"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Cursor",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "preToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "postToolUse"
+              },
+              {
+                "enforcement": "guard",
+                "event": "beforeShellExecution"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [
+                "macos"
+              ],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install cursor --scope user"
+              },
+              "permission_description": "Adds one preToolUse entry for the Shell tool to .cursor/hooks.json in the chosen scope. The hook runs on every Shell tool call and sees the command, working directory and conversation id. It can replace a build or test command with ARC's hook-exec command; every other command passes through unchanged.",
+              "summary": "Cursor's agent CLI, run as `agent`. ARC's adapter handles preToolUse Shell calls.",
+              "vendor_os": [
+                "macos",
+                "linux",
+                "windows"
+              ]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": {
+              "maximum": "2026.11.13",
+              "minimum": "2026.11.13"
+            },
+            "surface": "cli",
+            "vendor_id": "cursor"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range 2026.11.13",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Antigravity",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [
+                "macos"
+              ],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install antigravity --scope user"
+              },
+              "permission_description": "Adds one PreToolUse entry for the run_command tool to ~/.gemini/config/hooks.json or .agents/hooks.json in the chosen scope. The hook runs on every run_command tool call and sees the command, working directory and conversation id. It can replace a build or test command with ARC's hook-exec command; every other command passes through unchanged.",
+              "summary": "Google's agent, run as `agy`. ARC's adapter handles PreToolUse run_command calls.",
+              "vendor_os": [
+                "macos",
+                "windows",
+                "linux"
+              ]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "antigravity"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Grok Build",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install grok-build --scope user"
+              },
+              "permission_description": "Adds one PreToolUse entry for the run_terminal_command tool to .grok/hooks/arc.json in the chosen scope. The hook runs on every run_terminal_command tool call and sees the command, working directory and session id. It can replace a build or test command with ARC's hook-exec command; every other command passes through unchanged.",
+              "summary": "xAI's coding agent, run as `grok`. ARC's adapter handles PreToolUse run_terminal_command calls.",
+              "vendor_os": []
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "grok-build"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Kiro",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [
+                "macos"
+              ],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install kiro --scope user"
+              },
+              "permission_description": "Adds ARC's PreToolUse hook to .kiro/hooks/arc-guard.json in the chosen scope. The hook runs on every tool call and sees the command, working directory and session id. It can block a build or test command and name the ARC command that runs it instead; it never changes a command, and every other command passes through unchanged.",
+              "summary": "Kiro's agent CLI, run as `kiro-cli`. ARC's adapter blocks PreToolUse build and test commands and names the ARC command to run instead.",
+              "vendor_os": [
+                "macos",
+                "linux",
+                "windows"
+              ]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "kiro"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Qwen Code",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [
+                "macos"
+              ],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install qwen-code --scope user"
+              },
+              "permission_description": "Adds one PreToolUse entry for the run_shell_command tool to .qwen/settings.json in the chosen scope. The hook runs on every run_shell_command tool call and sees the command, working directory and session id. It can replace a build or test command with ARC's hook-exec command; every other command passes through unchanged.",
+              "summary": "Qwen's coding agent, run as `qwen`. ARC's adapter handles PreToolUse run_shell_command calls.",
+              "vendor_os": [
+                "macos",
+                "linux",
+                "windows"
+              ]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "qwen-code"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "DeepSeek Harness",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "tools/pre-execute"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install deepseek-harness --scope user"
+              },
+              "permission_description": "Adds ARC's tools/pre-execute hook to $DSH_HOME/cordis.patch.yml, with its plugin file under $DSH_HOME/arc-guard, in the chosen scope. The hook runs on every tool call and sees the command, working directory and session id. It can block a build or test command and name the ARC command that runs it instead; it never changes a command, and every other command passes through unchanged.",
+              "summary": "DeepSeek's agent harness, run as `dsh`. ARC's Cordis plugin blocks tools/pre-execute build and test commands and names the ARC command to run instead.",
+              "vendor_os": []
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "deepseek-harness"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Pi",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "tool_call"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "tool_execution_end"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "user_bash"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install pi --scope user"
+              },
+              "permission_description": "Writes one ARC-owned file, .pi/extensions/arc-pi.ts, in the chosen scope; uninstall removes it. Its tool_call handler runs on every shell command and sees the command and working directory. It can replace a build or test command with ARC's hook-exec command; every other command passes through unchanged.",
+              "summary": "Pi's coding agent, run as `pi`. ARC's generated extension handles tool_call shell commands.",
+              "vendor_os": []
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "pi"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Command Code",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install command-code --scope user"
+              },
+              "permission_description": "Adds ARC's PreToolUse hook to .commandcode/settings.json in the chosen scope. The hook runs on every tool call and sees the command, working directory and session id. It can block a build or test command and name the ARC command that runs it instead; it never changes a command, and every other command passes through unchanged.",
+              "summary": "Command Code's agent, run as `cmd`. ARC's adapter blocks PreToolUse build and test commands and names the ARC command to run instead.",
+              "vendor_os": []
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "command-code"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "OpenCode",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "shell.hook(\"create.before\")"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "tool.hook(\"execute.before\")"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [
+                "macos"
+              ],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install opencode --scope user"
+              },
+              "permission_description": "Writes one ARC-owned file, .opencode/plugins/arc-opencode.ts, in the chosen scope; uninstall removes it. Its shell.hook(\"create.before\") handler runs on every shell command and sees the command and working directory. It can replace a build or test command with ARC's hook-exec command; every other command passes through unchanged.",
+              "summary": "OpenCode's agent, run as `opencode`. ARC's generated plugin handles shell.hook(\"create.before\") commands.",
+              "vendor_os": [
+                "macos",
+                "linux",
+                "windows"
+              ]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "opencode"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        }
+      ]
+    }
+  },
+  "generatedFrom": "Lane C: Rust arc-daemon plugins::descriptors::info over the cited vendor fact table"
+}

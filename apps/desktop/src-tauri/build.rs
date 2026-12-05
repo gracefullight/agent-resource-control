@@ -25,6 +25,11 @@ fn main() {
             }
         })
         .unwrap_or_default();
+    // The shared native-tool suite included by tests/traffic_native_tools.rs
+    // runs its own cases in arc-daemon; here only the registered-Router
+    // entrypoints are tests (see crates/arc-daemon/Cargo.toml).
+    println!("cargo:rustc-check-cfg=cfg(arc_desktop_suite_host)");
+    println!("cargo:rustc-cfg=arc_desktop_suite_host");
     println!("cargo:rustc-env=ARC_BUILD_COMMIT={commit}");
     println!("cargo:rustc-env=ARC_BUILD_DIRTY={dirty}");
     println!("cargo:rerun-if-changed=src");

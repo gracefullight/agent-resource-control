@@ -1,6 +1,6 @@
 //! Codex PreToolUse/Bash transformation using the documented hook contract.
 #[path = "codex/installer.rs"]
-mod installer;
+pub(crate) mod installer;
 
 use super::{rewrite_literal, HookContext, InstallAction, Scope, VerifiedSurface};
 use serde_json::{json, Value};
@@ -40,18 +40,22 @@ pub(super) fn handle_verified(
     }))
 }
 
-pub(super) fn configure(
+pub(crate) fn configure(
     action: InstallAction,
     scope: Scope,
     workspace: Option<&Path>,
     context: &HookContext,
 ) -> Result<(), &'static str> {
-    installer::configure(action, scope, workspace, context)
+    let result = installer::configure(action, scope, workspace, context);
+    if result.is_ok() && matches!(action, InstallAction::Install) {
+        super::install_notice::installed(super::Vendor::Codex, scope, workspace);
+    }
+    result
 }
 
 #[cfg(test)]
 #[allow(dead_code)] // The separately compiled Claude fixture uses this checkpoint.
-pub(super) fn configure_with_checkpoint(
+pub(crate) fn configure_with_checkpoint(
     action: InstallAction,
     scope: Scope,
     workspace: Option<&Path>,

@@ -18,6 +18,10 @@ pub enum JobClass {
     Mixed,
     #[serde(rename = "UNKNOWN")]
     Unknown,
+    #[serde(rename = "DEV_SERVER")]
+    DevServer,
+    #[serde(rename = "WATCH")]
+    Watch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +138,132 @@ pub enum Reason {
     NestingLimit,
     #[serde(rename = "WORK_LIMIT")]
     WorkLimit,
+    // Detector catalogue (DET-003, DET-010): one reason per (tool family,
+    // class), declared once with its class in `catalogue::vocabulary`.
+    #[serde(rename = "GRADLE_BUILD")]
+    GradleBuild,
+    #[serde(rename = "GRADLE_TEST")]
+    GradleTest,
+    #[serde(rename = "GRADLE_LINT")]
+    GradleLint,
+    #[serde(rename = "MAVEN_BUILD")]
+    MavenBuild,
+    #[serde(rename = "MAVEN_TEST")]
+    MavenTest,
+    #[serde(rename = "MAVEN_LINT")]
+    MavenLint,
+    #[serde(rename = "DOTNET_BUILD")]
+    DotnetBuild,
+    #[serde(rename = "DOTNET_TEST")]
+    DotnetTest,
+    #[serde(rename = "DOTNET_LINT")]
+    DotnetLint,
+    #[serde(rename = "MSBUILD_BUILD")]
+    MsbuildBuild,
+    #[serde(rename = "XCODEBUILD_BUILD")]
+    XcodebuildBuild,
+    #[serde(rename = "XCODEBUILD_TEST")]
+    XcodebuildTest,
+    #[serde(rename = "SWIFTLINT_LINT")]
+    SwiftlintLint,
+    #[serde(rename = "SWIFTFORMAT_LINT")]
+    SwiftformatLint,
+    #[serde(rename = "DETEKT_LINT")]
+    DetektLint,
+    #[serde(rename = "KTLINT_LINT")]
+    KtlintLint,
+    #[serde(rename = "CARGO_CHECK")]
+    CargoCheck,
+    #[serde(rename = "CARGO_DOC")]
+    CargoDoc,
+    #[serde(rename = "CARGO_PACKAGE")]
+    CargoPackage,
+    #[serde(rename = "CARGO_NEXTEST")]
+    CargoNextest,
+    #[serde(rename = "GO_INSTALL")]
+    GoInstall,
+    #[serde(rename = "GOTESTSUM_TEST")]
+    GotestsumTest,
+    #[serde(rename = "GOLANGCI_LINT")]
+    GolangciLint,
+    #[serde(rename = "STATICCHECK_LINT")]
+    StaticcheckLint,
+    #[serde(rename = "BAZEL_BUILD")]
+    BazelBuild,
+    #[serde(rename = "BAZEL_TEST")]
+    BazelTest,
+    #[serde(rename = "BUCK2_BUILD")]
+    Buck2Build,
+    #[serde(rename = "BUCK2_TEST")]
+    Buck2Test,
+    #[serde(rename = "NINJA_BUILD")]
+    NinjaBuild,
+    #[serde(rename = "MESON_BUILD")]
+    MesonBuild,
+    #[serde(rename = "CLANG_BUILD")]
+    ClangBuild,
+    #[serde(rename = "GCC_BUILD")]
+    GccBuild,
+    #[serde(rename = "CLANG_TIDY_LINT")]
+    ClangTidyLint,
+    #[serde(rename = "CPPCHECK_LINT")]
+    CppcheckLint,
+    #[serde(rename = "VITE_BUILD")]
+    ViteBuild,
+    #[serde(rename = "WEBPACK_BUILD")]
+    WebpackBuild,
+    #[serde(rename = "ESBUILD_BUILD")]
+    EsbuildBuild,
+    #[serde(rename = "TSUP_BUILD")]
+    TsupBuild,
+    #[serde(rename = "VITEST_TEST")]
+    VitestTest,
+    #[serde(rename = "JEST_TEST")]
+    JestTest,
+    #[serde(rename = "PLAYWRIGHT_TEST")]
+    PlaywrightTest,
+    #[serde(rename = "CYPRESS_TEST")]
+    CypressTest,
+    #[serde(rename = "BIOME_LINT")]
+    BiomeLint,
+    #[serde(rename = "ESLINT_LINT")]
+    EslintLint,
+    #[serde(rename = "TSC_NOEMIT")]
+    TscNoemit,
+    #[serde(rename = "OXLINT_LINT")]
+    OxlintLint,
+    #[serde(rename = "PYTHON_BUILD")]
+    PythonBuild,
+    #[serde(rename = "UV_BUILD")]
+    UvBuild,
+    #[serde(rename = "POETRY_BUILD")]
+    PoetryBuild,
+    #[serde(rename = "HATCH_BUILD")]
+    HatchBuild,
+    #[serde(rename = "TOX_TEST")]
+    ToxTest,
+    #[serde(rename = "NOX_TEST")]
+    NoxTest,
+    #[serde(rename = "RUFF_LINT")]
+    RuffLint,
+    #[serde(rename = "MYPY")]
+    Mypy,
+    #[serde(rename = "PYRIGHT")]
+    Pyright,
+    #[serde(rename = "PYLINT_LINT")]
+    PylintLint,
+    #[serde(rename = "VITE_DEV")]
+    ViteDev,
+    #[serde(rename = "NEXT_DEV")]
+    NextDev,
+    #[serde(rename = "WEBPACK_SERVE")]
+    WebpackServe,
+    #[serde(rename = "WEBPACK_WATCH")]
+    WebpackWatch,
+    #[serde(rename = "TSC_WATCH")]
+    TscWatch,
+    #[serde(rename = "CARGO_WATCH")]
+    CargoWatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,7 +352,11 @@ impl Classification {
             ),
             R::CompoundRemote => matches!(self.classification, C::RemoteCi | C::RemoteExec),
             R::CompoundMixed => self.classification == C::Mixed,
-            _ => self.classification == C::Unknown,
+            reason => crate::catalogue::vocabulary::class_of(reason)
+                .or(crate::long_lease::class_of(reason))
+                .map_or(self.classification == C::Unknown, |class| {
+                    self.classification == class
+                }),
         };
         // Earlier peers send and store the HOST_LOCAL projection of a
         // LOCAL_CONTAINER record; both wire forms name the same record.
@@ -260,6 +394,23 @@ impl Classification {
         )
     }
 
+    /// Vocabulary carried only by `traffic.native-tools.v2` (DET-003, DET-010).
+    pub fn is_catalogue_tool(&self) -> bool {
+        crate::catalogue::vocabulary::class_of(self.reason).is_some()
+    }
+
+    /// The record a reader that predates `traffic.native-tools.v2` displays:
+    /// the same class and HOST_LOCAL locality under the existing
+    /// COMPOUND_LOCAL reason, so an admitted job is not shown as unresolved.
+    /// Never stored, and never sent to a protocol-1 peer (see `legacy`).
+    pub fn catalogue_projection(self) -> Self {
+        if self.is_catalogue_tool() {
+            Self::new(self.classification, Reason::CompoundLocal)
+        } else {
+            self
+        }
+    }
+
     /// Exact protocol-1 vocabulary predating negotiated additions. Never project storage.
     pub fn legacy(self) -> Self {
         if self.reason == Reason::BunTest
@@ -267,6 +418,8 @@ impl Classification {
             || self.is_bun_script()
             || self.is_python_test()
             || self.is_native_tool()
+            || self.is_catalogue_tool()
+            || crate::long_lease::is_long_lease(&self)
             || self.classification == JobClass::Typecheck
         {
             Self::unknown(Reason::UnresolvedCommand)

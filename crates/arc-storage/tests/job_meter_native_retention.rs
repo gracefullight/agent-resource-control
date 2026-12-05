@@ -138,8 +138,27 @@ fn real_native_measurement_obeys_ninety_day_boundary_without_resurrection() {
     let legacy = rusqlite::Connection::open(&legacy_path).unwrap();
     legacy
         .execute_batch(
-            "DROP INDEX idx_resource_samples_rollup_next;
+            "DROP TABLE artifact_records; DROP TABLE conversation_records; DROP TABLE resource_births_gc;
+        DROP INDEX idx_gc_ledger_all_kind_state; DROP INDEX idx_gc_ledger_gc_resource;
+        ALTER TABLE gc_operations DROP COLUMN ledger_kind_gc;
+        DROP INDEX idx_gc_ledger_any_kind_state; DROP INDEX idx_gc_ledger_ext_resource;
+        DROP TABLE resource_births; ALTER TABLE gc_operations DROP COLUMN ledger_kind_ext;
+        DROP INDEX idx_gc_ledger_kind_state; DROP INDEX idx_gc_ledger_resource;
+        DROP TABLE telemetry_install; DROP TABLE telemetry_queue; DROP TABLE project_roots;
+        ALTER TABLE gc_operations DROP COLUMN protection_reason;
+        ALTER TABLE gc_operations DROP COLUMN estimated_bytes;
+        ALTER TABLE gc_operations DROP COLUMN estimated;
+        ALTER TABLE gc_operations DROP COLUMN last_activity_evidence;
+        ALTER TABLE gc_operations DROP COLUMN last_activity_at;
+        ALTER TABLE gc_operations DROP COLUMN masked_path;
+        ALTER TABLE gc_operations DROP COLUMN catalogue_class;
+        ALTER TABLE gc_operations DROP COLUMN updated_at;
+        ALTER TABLE gc_operations DROP COLUMN next_attempt_at;
+        ALTER TABLE gc_operations DROP COLUMN attempt_count;
+        ALTER TABLE gc_operations DROP COLUMN ledger_kind;
+        DROP INDEX idx_resource_samples_rollup_next;
         DROP TABLE resource_rollup_pending_sweeps;
+        ALTER TABLE jobs DROP COLUMN vendor_ext;
         ALTER TABLE jobs DROP COLUMN vendor_codex;
         DROP TABLE process_attribution_scans; DROP TABLE process_attribution;
         DROP TABLE resource_rollup_jobs;
@@ -173,7 +192,8 @@ fn real_native_measurement_obeys_ninety_day_boundary_without_resurrection() {
         ALTER TABLE policy_decisions DROP COLUMN expires_at_ms;
         DROP TABLE job_meter_summaries;
         DROP INDEX idx_lifecycle_observer_identity; DROP INDEX idx_lifecycle_child_identity;
-        DELETE FROM schema_migrations WHERE id IN ('0004_job_meter','0005_memory_pressure','0006_governor','0007_traffic_project','0008_hook_event','0009_meter_policy','0010_attribution','0011_codex_attribution','0012_rollup_sweeps');
+        DROP TABLE adapter_installations;
+        DELETE FROM schema_migrations WHERE id IN ('0004_job_meter','0005_memory_pressure','0006_governor','0007_traffic_project','0008_hook_event','0009_meter_policy','0010_attribution','0011_codex_attribution','0012_rollup_sweeps','0013_adapter_installations','0014_eleven_vendors','0015_sweep_foundation','0016_owned_resources','0017_conversation_cache');
         PRAGMA user_version=3;",
         )
         .unwrap();
@@ -189,7 +209,7 @@ fn real_native_measurement_obeys_ninety_day_boundary_without_resurrection() {
     assert_eq!(legacy_summary.queue_wait, QueueWait::unknown());
     let schema = arc_storage::assess_schema(&upgraded).unwrap();
     assert!(schema.history_verified);
-    assert_eq!(schema.applied_version, Some(12));
+    assert_eq!(schema.applied_version, Some(17));
     upgraded.close().unwrap();
     let observed = json!({"test":"real_native_measurement_obeys_ninety_day_boundary_without_resurrection",
         "controlledClock":{"terminalAtMs":200,"retentionMs":JOB_METADATA_RETENTION_MS,"beforeMs":boundary-1,"boundaryMs":boundary},

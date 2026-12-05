@@ -7,6 +7,8 @@ use std::{
     path::{Path, PathBuf},
     process::Output,
 };
+#[path = "environment_diff.rs"]
+mod environment_diff;
 #[path = "go_cache_seed.rs"]
 mod go_cache_seed;
 
@@ -214,11 +216,7 @@ fn compare_probe(project: &Project, socket: &Path, lineage: Option<&str>) {
     .wait_with_output()
     .unwrap();
     assert_success(&managed);
-    assert_eq!(
-        project.records(),
-        expected,
-        "the complete child environment and cwd must match direct Go execution"
-    );
+    environment_diff::assert_same(&project.root, &expected, &project.records());
     assert_eq!(managed.status.code(), direct.status.code());
 }
 

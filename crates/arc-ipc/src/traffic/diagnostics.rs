@@ -179,6 +179,7 @@ impl DiagnosticResult {
     /// Older diagnostic readers know the Bun vocabulary but cannot decode
     /// Python/native facts. Project a response copy, never the persisted admission.
     pub fn legacy(mut self) -> Self {
+        self = self.before_catalogue();
         if self
             .classification
             .is_some_and(|c| c.is_python_test() || c.is_native_tool())
@@ -192,10 +193,22 @@ impl DiagnosticResult {
     /// Python-aware readers still predate native tools. Project a reply copy,
     /// omitting admission because UNKNOWN cannot establish reservation absence.
     pub fn before_native(mut self) -> Self {
+        self = self.before_catalogue();
         if self.classification.is_some_and(|c| c.is_native_tool()) {
             self.classification = self.classification.map(Classification::legacy);
             self.admission = None;
         }
+        self
+    }
+
+    /// Readers that predate `traffic.native-tools.diagnostics.v2` receive a
+    /// catalogue record as its existing-vocabulary projection: the same
+    /// class and HOST_LOCAL locality under COMPOUND_LOCAL, so the admission
+    /// stays valid and the job is not shown as unresolved. A reply copy only.
+    pub fn before_catalogue(mut self) -> Self {
+        self.classification = self
+            .classification
+            .map(Classification::catalogue_projection);
         self
     }
 
@@ -218,6 +231,8 @@ impl DiagnosticResult {
                                     | crate::JobClass::Test
                                     | crate::JobClass::Lint
                                     | crate::JobClass::Typecheck
+                                    | crate::JobClass::DevServer
+                                    | crate::JobClass::Watch
                             )
                     })
                     && a.queued_at_ms <= self.recorded_at_ms
@@ -252,7 +267,10 @@ pub fn interpret_result(
 ) -> Result<DiagnosticResult, &'static str> {
     if !matches!(
         request.operation.as_str(),
-        OPERATION_JOB | OPERATION_PYTHON_JOB | super::native::OPERATION_DIAGNOSTICS_JOB
+        OPERATION_JOB
+            | OPERATION_PYTHON_JOB
+            | super::native::OPERATION_DIAGNOSTICS_JOB
+            | super::catalogue::OPERATION_DIAGNOSTICS_JOB
     ) {
         return Err(ERROR_UNSUPPORTED_CAPABILITY);
     }

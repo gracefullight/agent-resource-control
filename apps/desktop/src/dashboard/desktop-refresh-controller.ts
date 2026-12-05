@@ -3,12 +3,7 @@ import type { DesktopClient, JobId } from "@/bridge/types";
 import {
   type DashboardSnapshot,
   emptyDetail,
-  failedDetail,
   initialDashboardSnapshot,
-  invalidReply,
-  loadingDetail,
-  missingDetail,
-  readyDetail,
   TRANSIENT_CODES,
 } from "@/dashboard/desktop-refresh-state";
 import {
@@ -28,11 +23,13 @@ export {
   STALE_AFTER_MS,
 } from "@/dashboard/desktop-refresh-timing";
 
-import { consistentDetail } from "@/dashboard/job-detail-consistency";
 import { JobMeterReadState } from "@/dashboard/job-meter-read-state";
 import { MeterReadState } from "@/dashboard/meter-read-state";
 import { PolicyReadState } from "@/dashboard/policy-read-state";
+import { SavingsReadState } from "@/dashboard/savings-read-state";
+import { readSelectedJobDetail } from "@/dashboard/selected-job-detail-read";
 import { TrafficReadState } from "@/dashboard/traffic-read-state";
+import { VendorResourcesReadState } from "@/dashboard/vendor-resources-read-state";
 
 export type {
   DashboardSnapshot,
@@ -53,6 +50,8 @@ export class DesktopRefreshController {
   private readonly jobMeter = new JobMeterReadState();
   private readonly policy = new PolicyReadState();
   private readonly traffic = new TrafficReadState();
+  private readonly vendorResources = new VendorResourcesReadState();
+  private readonly savings = new SavingsReadState();
   private snapshot: DashboardSnapshot = initialDashboardSnapshot({
     meter: this.meter.section,
     jobMeter: this.jobMeter.section,
@@ -94,6 +93,8 @@ export class DesktopRefreshController {
     this.jobMeter.reprobe();
     this.policy.reprobe();
     this.traffic.reprobe();
+    this.vendorResources.reprobe();
+    this.savings.reprobe();
     this.refreshRequested = true;
     this.publish({ active: true });
     this.expire();
@@ -111,6 +112,8 @@ export class DesktopRefreshController {
     this.jobMeter.retire();
     this.policy.retire();
     this.traffic.retire();
+    this.vendorResources.retire();
+    this.savings.retire();
     this.governor.retire();
     this.publish({
       governor: this.governor.section,
@@ -120,6 +123,8 @@ export class DesktopRefreshController {
       jobMeter: this.jobMeter.section,
       policy: this.policy.section,
       traffic: this.traffic.section,
+      vendorResources: this.vendorResources.section,
+      savings: this.savings.section,
       health: { ...this.snapshot.health, loading: false },
       recent: { ...this.snapshot.recent, loading: false },
       detail: { ...this.snapshot.detail, loading: false },
@@ -136,6 +141,8 @@ export class DesktopRefreshController {
     this.jobMeter.reprobe();
     this.policy.reprobe();
     this.traffic.reprobe();
+    this.vendorResources.reprobe();
+    this.savings.reprobe();
     this.requestRefresh();
   };
 
@@ -250,6 +257,8 @@ export class DesktopRefreshController {
       this.jobMeter.retire(failure);
       this.policy.retire(failure);
       this.traffic.retire(failure);
+      this.vendorResources.retire();
+      this.savings.retire();
       this.selectionGeneration++;
       this.automatic = failure.retryable && TRANSIENT_CODES.has(failure.code);
       this.publish({
@@ -257,6 +266,8 @@ export class DesktopRefreshController {
         jobMeter: this.jobMeter.section,
         policy: this.policy.section,
         traffic: this.traffic.section,
+        vendorResources: this.vendorResources.section,
+        savings: this.savings.section,
         connection:
           failure.code === "unavailable" || failure.code === "uncertain"
             ? "disconnected"
@@ -322,6 +333,22 @@ export class DesktopRefreshController {
     await this.lookup(generation, epoch);
     if (this.current(generation, epoch))
       await this.readMeter(generation, epoch);
+    if (this.current(generation, epoch))
+      await this.vendorResources.read(
+        this.client,
+        () => this.current(generation, epoch),
+        () => {
+          this.publish({ vendorResources: this.vendorResources.section });
+          this.expire();
+        },
+        () => this.clock.now(),
+      );
+    if (this.current(generation, epoch))
+      await this.savings.read(
+        this.client,
+        () => this.current(generation, epoch),
+        () => this.publish({ savings: this.savings.section }),
+      );
     if (this.current(generation, epoch) && !this.snapshot.selectedId)
       await this.readPolicy(generation, epoch);
   }
@@ -376,7 +403,20 @@ export class DesktopRefreshController {
       this.current(generation, epoch) &&
       selection === this.selectionGeneration &&
       jobId === this.snapshot.selectedId;
-    await this.readDetail(generation, epoch);
+    await readSelectedJobDetail({
+      client: this.client,
+      jobId,
+      current,
+      snapshot: () => this.snapshot,
+      publish: (patch) => this.publish(patch),
+      recordReceipt: () => {
+        this.detailAt = this.clock.now();
+      },
+      expire: () => this.expire(),
+      onFailure: (failure) => {
+        this.automatic = failure.retryable && TRANSIENT_CODES.has(failure.code);
+      },
+    });
     if (current())
       await this.jobMeter.read(
         this.client,
@@ -402,58 +442,6 @@ export class DesktopRefreshController {
       );
   }
 
-  private async readDetail(generation: number, epoch: number): Promise<void> {
-    const jobId = this.snapshot.selectedId;
-    if (!jobId) return;
-    const selection = this.selectionGeneration;
-    const currentSelection = () =>
-      this.current(generation, epoch) &&
-      selection === this.selectionGeneration &&
-      this.snapshot.selectedId === jobId;
-    const summaryUpdated = this.snapshot.recent.value?.data.jobs.find(
-      (job) => job.job_id === jobId,
-    )?.updated_at_ms;
-    this.publish({
-      detail: loadingDetail(this.snapshot.detail, summaryUpdated),
-    });
-    try {
-      const reply = await this.client.jobById(jobId);
-      if (!currentSelection()) return;
-      if (reply.data.kind === "not_found") {
-        this.publish({
-          detail: missingDetail(this.snapshot.detail, reply.received_at_ms),
-        });
-        return;
-      }
-      const job = reply.data.job;
-      const previous = this.snapshot.detail.value?.data;
-      if (
-        job.job_id !== jobId ||
-        (previous && !consistentDetail(previous, job))
-      )
-        throw invalidReply();
-      // A valid receipt can still lag the latest accepted summary for this ID.
-      const latestSummary = this.snapshot.recent.value?.data.jobs.find(
-        (summary) => summary.job_id === jobId,
-      );
-      this.detailAt = this.clock.now();
-      this.publish({
-        detail: readyDetail(
-          job,
-          reply.received_at_ms,
-          latestSummary?.updated_at_ms,
-        ),
-      });
-      this.expire();
-    } catch (error) {
-      if (!currentSelection()) return;
-      const failure = normalizeDesktopError(error);
-      this.automatic = failure.retryable && TRANSIENT_CODES.has(failure.code);
-      this.publish({
-        detail: failedDetail(this.snapshot.detail, failure),
-      });
-    }
-  }
   private schedule(): void {
     this.cancelRefresh?.();
     this.cancelRefresh = null;
@@ -480,8 +468,11 @@ export class DesktopRefreshController {
     );
     const governorDelay = this.governor.expire(now);
     const trafficDelay = this.traffic.expire(now, STALE_AFTER_MS);
+    const vendorDelay = this.vendorResources.expire(now, STALE_AFTER_MS);
     patch.traffic = this.traffic.section;
     if (trafficDelay !== null) remaining.push(trafficDelay);
+    patch.vendorResources = this.vendorResources.section;
+    if (vendorDelay !== null) remaining.push(vendorDelay);
     patch.governor = this.governor.section;
     if (governorDelay !== null) remaining.push(governorDelay);
     if (Object.keys(patch).length) this.publish(patch);

@@ -250,7 +250,7 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn swift_pair_waits_for_the_exact_native_body_before_reusing_its_tree() {
         use std::sync::mpsc;
 
@@ -288,7 +288,7 @@ mod tests {
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
     }
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn swift_native_environment_rejects_missing_changed_and_cross_case_values() {
         let project = super::super::super::root().join(format!(
             "target/traffic-native-tools/swift-environment/{}",
@@ -346,7 +346,7 @@ mod tests {
         fs::remove_dir_all(project).unwrap();
     }
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn swift_plugin_discovery_reads_only_native_output_and_rejects_duplicates() {
         let project = super::super::super::root().join(format!(
             "target/traffic-native-tools/swift-discovery/{}",

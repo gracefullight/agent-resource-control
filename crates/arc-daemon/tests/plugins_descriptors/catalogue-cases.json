@@ -1,0 +1,2120 @@
+{
+  "cases": {
+    "discovered": {
+      "schema_version": 1,
+      "vendors": [
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "contract-test"
+              },
+              {
+                "name": "session.close",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Claude Code",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "observe",
+                "event": "SessionStart"
+              },
+              {
+                "enforcement": "observe",
+                "event": "SessionEnd"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": {
+              "maximum": "2.1.327",
+              "minimum": "2.1.327"
+            },
+            "surface": "cli",
+            "vendor_id": "claude-code"
+          },
+          "detections": [
+            {
+              "scope": "global",
+              "state": "not_installed"
+            },
+            {
+              "location": "/fixture/home/.local/bin/claude",
+              "scope": "user",
+              "state": "installed",
+              "version": "3.0.0 (Claude Code)"
+            },
+            {
+              "reason": "project_scope_not_requested",
+              "scope": "project",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "version 3.0.0 is outside tested range 2.1.327",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Codex",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "codex"
+          },
+          "detections": [
+            {
+              "location": "/fixture/home/.local/bin/codex",
+              "scope": "user",
+              "state": "installed",
+              "version": "0.5.0"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "version 0.5.0 is outside tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Cursor",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "preToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "postToolUse"
+              },
+              {
+                "enforcement": "guard",
+                "event": "beforeShellExecution"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": {
+              "maximum": "2026.11.13",
+              "minimum": "2026.11.13"
+            },
+            "surface": "cli",
+            "vendor_id": "cursor"
+          },
+          "detections": [
+            {
+              "location": "/fixture/bin/agent",
+              "scope": "global",
+              "state": "installed",
+              "version": "2025.1.1"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "version 2025.1.1 is outside tested range 2026.11.13",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Antigravity",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "antigravity"
+          },
+          "detections": [
+            {
+              "reason": "timeout",
+              "scope": "user",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "installed version not observed (version query timed out); tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Grok Build",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "grok-build"
+          },
+          "detections": [
+            {
+              "reason": "version_query_failed",
+              "scope": "global",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "installed version not observed (version query failed); tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Kiro",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "kiro"
+          },
+          "detections": [
+            {
+              "location": "/fixture/home/.local/bin/kiro-cli",
+              "scope": "user",
+              "state": "installed",
+              "version": "1.0.0"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "version 1.0.0 is outside tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Qwen Code",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "qwen-code"
+          },
+          "detections": [
+            {
+              "reason": "unreadable_manifest",
+              "scope": "user",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "installed version not observed (manifest unreadable); tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "DeepSeek Harness",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "tools/pre-execute"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "deepseek-harness"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Pi",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "tool_call"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "tool_execution_end"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "user_bash"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "pi"
+          },
+          "detections": [
+            {
+              "scope": "user",
+              "state": "not_installed"
+            },
+            {
+              "location": "/fixture/project/.pi/settings.json",
+              "scope": "project",
+              "state": "installed",
+              "version": "0.9.0"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "version 0.9.0 is outside tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Command Code",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "command-code"
+          },
+          "detections": [
+            {
+              "location": "/fixture/home/.local/bin/cmd",
+              "scope": "user",
+              "state": "installed",
+              "version": "2.0.0"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "version 2.0.0 is outside tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "OpenCode",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "shell.hook(\"create.before\")"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "tool.hook(\"execute.before\")"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "opencode"
+          },
+          "detections": [
+            {
+              "scope": "global",
+              "state": "not_installed"
+            },
+            {
+              "scope": "user",
+              "state": "not_installed"
+            },
+            {
+              "reason": "project_scope_not_requested",
+              "scope": "project",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        }
+      ]
+    },
+    "in_range": {
+      "schema_version": 1,
+      "vendors": [
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "contract-test"
+              },
+              {
+                "name": "session.close",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Claude Code",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "observe",
+                "event": "SessionStart"
+              },
+              {
+                "enforcement": "observe",
+                "event": "SessionEnd"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": {
+              "maximum": "2.1.327",
+              "minimum": "2.1.327"
+            },
+            "surface": "cli",
+            "vendor_id": "claude-code"
+          },
+          "detections": [
+            {
+              "location": "/fixture/home/.local/bin/claude",
+              "scope": "user",
+              "state": "installed",
+              "version": "2.1.327 (Claude Code)"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "rewrite",
+          "mode_reason": "version 2.1.327 is inside tested range 2.1.327",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Codex",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "codex"
+          },
+          "detections": [
+            {
+              "location": "/fixture/home/.local/bin/codex",
+              "scope": "user",
+              "state": "installed",
+              "version": "0.5.0"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "version 0.5.0 is outside tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Cursor",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "preToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "postToolUse"
+              },
+              {
+                "enforcement": "guard",
+                "event": "beforeShellExecution"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": {
+              "maximum": "2026.11.13",
+              "minimum": "2026.11.13"
+            },
+            "surface": "cli",
+            "vendor_id": "cursor"
+          },
+          "detections": [
+            {
+              "location": "/fixture/bin/agent",
+              "scope": "global",
+              "state": "installed",
+              "version": "2026.11.13-eacade1"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "rewrite",
+          "mode_reason": "version 2026.11.13 is inside tested range 2026.11.13",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Antigravity",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "antigravity"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Grok Build",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "grok-build"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Kiro",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "kiro"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Qwen Code",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "qwen-code"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "DeepSeek Harness",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "tools/pre-execute"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "deepseek-harness"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Pi",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "tool_call"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "tool_execution_end"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "user_bash"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "pi"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Command Code",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "command-code"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "OpenCode",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "shell.hook(\"create.before\")"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "tool.hook(\"execute.before\")"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "opencode"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        }
+      ]
+    },
+    "not_discovered": {
+      "schema_version": 1,
+      "vendors": [
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "contract-test"
+              },
+              {
+                "name": "session.close",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Claude Code",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "observe",
+                "event": "SessionStart"
+              },
+              {
+                "enforcement": "observe",
+                "event": "SessionEnd"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": {
+              "maximum": "2.1.327",
+              "minimum": "2.1.327"
+            },
+            "surface": "cli",
+            "vendor_id": "claude-code"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range 2.1.327",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Codex",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "codex"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Cursor",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "preToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "postToolUse"
+              },
+              {
+                "enforcement": "guard",
+                "event": "beforeShellExecution"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": {
+              "maximum": "2026.11.13",
+              "minimum": "2026.11.13"
+            },
+            "surface": "cli",
+            "vendor_id": "cursor"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range 2026.11.13",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Antigravity",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "antigravity"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Grok Build",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "grok-build"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Kiro",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "kiro"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Qwen Code",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "qwen-code"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "DeepSeek Harness",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "tools/pre-execute"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "deepseek-harness"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Pi",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "tool_call"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "tool_execution_end"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "user_bash"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "pi"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "session.open",
+                "status": "documented"
+              },
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "tool.post",
+                "status": "documented"
+              },
+              {
+                "name": "command.block",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "Command Code",
+            "event_paths": [
+              {
+                "enforcement": "guard",
+                "event": "PreToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "PostToolUse"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "SessionStart"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "command-code"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "contract-test"
+              },
+              {
+                "name": "command.rewrite",
+                "status": "contract-test"
+              }
+            ],
+            "display_name": "OpenCode",
+            "event_paths": [
+              {
+                "enforcement": "rewrite",
+                "event": "shell.hook(\"create.before\")"
+              },
+              {
+                "enforcement": "unsupported",
+                "event": "tool.hook(\"execute.before\")"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "opencode"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "no installed version observed; tested range (none tested)",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        }
+      ]
+    }
+  },
+  "generatedFrom": "Rust arc-daemon plugins::descriptors and downgrade::resolve over fabricated detections"
+}

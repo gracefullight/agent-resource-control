@@ -319,11 +319,9 @@ pub fn run() {
     // Workspace scope modifies only its own trusted-project hooks file.
     let workspace_dir = project.join(".codex");
     fs::create_dir_all(&workspace_dir).unwrap();
-    fs::write(
-        workspace_dir.join("hooks.json"),
-        br#"{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"keep"}]}]}}"#,
-    )
-    .unwrap();
+    let workspace_original: &[u8] =
+        br#"{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"keep"}]}]}}"#;
+    fs::write(workspace_dir.join("hooks.json"), workspace_original).unwrap();
     let out = child_watchdog::output(
         s.arcctl(&f, &project)
             .args([
@@ -362,14 +360,12 @@ pub fn run() {
     assert!(out.status.success(), "{out:?}");
     let workspace: Value =
         serde_json::from_slice(&fs::read(workspace_dir.join("hooks.json")).unwrap()).unwrap();
+    // VND-005 item 2: the PreToolUse key ARC's install created is gone, so
+    // the file holds exactly the original settings again.
     assert_eq!(
-        workspace["hooks"]["PostToolUse"][0]["hooks"][0]["command"],
-        "keep"
+        workspace,
+        serde_json::from_slice::<Value>(workspace_original).unwrap()
     );
-    assert!(workspace["hooks"]["PreToolUse"]
-        .as_array()
-        .unwrap()
-        .is_empty());
 
     // An explicit CODEX_HOME is isolated from the default user scope.
     let alternate_home = f.root.join("alternate-codex-home");

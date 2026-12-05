@@ -1,5 +1,9 @@
 //! Shared production-daemon scenarios. Desktop supplies the actual registered Router callback.
 //! Family modules alone own tool readiness, offline projects and private caches.
+//! Each case below is a test of `arc-daemon` only: under the desktop crate's
+//! `arc_desktop_suite_host` cfg the same items compile as plain helpers, so the
+//! desktop binary runs just its registered-Router entrypoints and no shared
+//! case twice.
 pub mod cmake;
 mod descriptors;
 mod fixtures;
@@ -8,6 +12,7 @@ mod scenarios;
 #[path = "../traffic_bun_scripts/mod.rs"]
 pub mod shared;
 pub mod swift;
+pub mod timing;
 mod witnesses;
 
 pub use descriptors::{Form, Pair, NATIVE_FORMS, ORDERED_PAIRS};
@@ -40,7 +45,7 @@ fn finish_swift(run: &mut Run, code: i32) {
             log(&run.project.join("stdout")),
             log(&run.project.join("stderr"))
         );
-        std::thread::yield_now();
+        pause_between_observations();
     };
     assert_eq!(
         status.code(),
@@ -49,6 +54,16 @@ fn finish_swift(run: &mut Run, code: i32) {
         log(&run.project.join("stdout")),
         log(&run.project.join("stderr"))
     );
+}
+
+/// Pace a poll of observed state while a real native compiler runs.
+///
+/// A yield-only spin keeps one core busy (and, for SwiftPM, re-walks the plugin
+/// tree that the compiler is writing) for the whole compile, so concurrent
+/// cases starve the very builds they wait for. Success still comes only from
+/// the observed state, and every caller keeps its own diagnostic watchdog.
+pub(crate) fn pause_between_observations() {
+    std::thread::sleep(Duration::from_millis(5));
 }
 
 /// A prepared real tool invocation, not a shell string or command language.
@@ -96,7 +111,7 @@ pub fn direct_read(socket: &Path, command: &str, args: Value) -> Value {
 #[cfg(test)]
 mod contract_tests {
     use super::*;
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn shared_registration_is_exact_and_family_signatures_compile() {
         let semantics: [fn(Read); 3] = [go::semantics, swift::semantics, cmake::semantics];
         let pairs: [fn(Read); 3] = [go::pairs, swift::pairs, cmake::pairs];

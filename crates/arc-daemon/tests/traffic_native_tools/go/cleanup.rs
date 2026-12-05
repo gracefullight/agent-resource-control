@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn interrupted_go_fixture_reaps_native_descendants() {
     let tools = Tools::installed();
     let base = root().join(format!(

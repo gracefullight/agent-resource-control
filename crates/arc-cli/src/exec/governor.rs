@@ -48,13 +48,19 @@ pub(super) fn prepare(
         Route::PythonTests
     } else if classification.is_native_tool() {
         Route::NativeTools
+    } else if classification.is_catalogue_tool() {
+        Route::Catalogue
+    } else if arc_ipc::traffic::long_lease::is_long_lease(&classification) {
+        Route::LongLease
     } else {
         Route::Governor
     };
     let fallback_classification = if classification.is_bun_script()
         || classification.is_python_test()
         || classification.is_native_tool()
+        || classification.is_catalogue_tool()
         || classification.is_endpoint_locality()
+        || arc_ipc::traffic::long_lease::is_long_lease(&classification)
     {
         classification.legacy()
     } else {
@@ -62,6 +68,8 @@ pub(super) fn prepare(
     };
     if !classification.locality.is_local_compute()
         || !(classification.is_native_tool()
+            || classification.is_catalogue_tool()
+            || arc_ipc::traffic::long_lease::is_long_lease(&classification)
             || matches!(
                 classification.reason,
                 Reason::CargoBuild
@@ -94,9 +102,17 @@ pub(super) fn prepare(
             arc_ipc::traffic::native::OPERATION_CAPABILITIES,
             arc_ipc::traffic::native::CAPABILITY,
         )),
+        Route::Catalogue => Some((
+            arc_ipc::traffic::catalogue::OPERATION_CAPABILITIES,
+            arc_ipc::traffic::catalogue::CAPABILITY,
+        )),
         Route::Endpoint => Some((
             arc_ipc::traffic::endpoint::OPERATION_CAPABILITIES,
             arc_ipc::traffic::endpoint::CAPABILITY,
+        )),
+        Route::LongLease => Some((
+            arc_ipc::traffic::long_lease::OPERATION_CAPABILITIES,
+            arc_ipc::traffic::long_lease::CAPABILITY,
         )),
         _ => None,
     };
@@ -184,6 +200,16 @@ pub(super) fn prepare(
         project: super::project_key::negotiated(socket, &prober),
         event: super::event_key::negotiated(socket, &prober),
         usage: super::usage_fields::negotiated(socket, &prober),
+        scheduling: prober.identity().and_then(|daemon| {
+            super::project_key::holds(
+                socket,
+                daemon.pid,
+                arc_ipc::traffic::scheduling::ADVERTISEMENT,
+            )
+            .then(|| arc_ipc::traffic::scheduling::SchedulingFields {
+                foreground: super::terminal::foreground(),
+            })
+        }),
     };
     super::launch::before_enqueue(&json!({"request":enqueue}), &cancelled)?;
     let result = await_admission(
@@ -283,6 +309,7 @@ pub(super) fn repoll(
     id: &JobId,
     observer: &ProcessIdentity,
     mode: &mut Mode,
+    deadline: Instant,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), Failure> {
     let route = match mode {
@@ -309,7 +336,7 @@ pub(super) fn repoll(
         },
         false,
         None,
-        Instant::now() + Duration::from_millis(1800),
+        deadline,
         cancelled,
     )?;
     let old = std::mem::replace(mode, Mode::Legacy(super::preparation::Tracking::Uncertain));

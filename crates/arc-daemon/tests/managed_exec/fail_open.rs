@@ -15,19 +15,9 @@ use std::{
 
 pub fn receipt(name: &str, value: serde_json::Value) {
     let mut value = value;
-    let digest = std::process::Command::new("/usr/bin/shasum")
-        .args(["-a", "256"])
-        .arg(binary("arcctl"))
-        .output()
-        .unwrap();
-    assert!(digest.status.success());
-    value["candidateBinaryPath"] = binary("arcctl").to_string_lossy().as_ref().into();
-    value["candidateSha256"] = String::from_utf8(digest.stdout)
-        .unwrap()
-        .split_whitespace()
-        .next()
-        .unwrap()
-        .into();
+    let candidate = binary("arcctl");
+    value["candidateBinaryPath"] = candidate.to_string_lossy().as_ref().into();
+    value["candidateSha256"] = super::fixture_digest::sha(&candidate).into();
     value["test"] = std::thread::current().name().unwrap().into();
     value["observerPid"] = std::process::id().into();
     value["nativeMacos"] = cfg!(target_os = "macos").into();

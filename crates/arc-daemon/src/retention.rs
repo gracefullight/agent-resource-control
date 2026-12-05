@@ -8,6 +8,15 @@
 //! left older raw rows is followed by another, up to a bound, yielding to
 //! request handlers between passes. Dropping the handle stops it.
 //!
+//! **Test seam.** `ARC_RETENTION_INTERVAL_MS`, a valid integer of at least
+//! [`MIN_TEST_INTERVAL_MS`], replaces both [`INTERVAL`] and [`FIRST_DELAY`]
+//! (and caps the busy retry); unset or invalid leaves the production
+//! schedule. `ARC_SWEEP_TICK_FILE`, an absolute path, receives one appended
+//! line `tick <n>` (n counts from 1) after each `crate::sweep::cadence` tick
+//! returns, so a test observes ticks without sleeping. The sweep cadence's own
+//! clock shift (`ARC_SWEEP_CLOCK_SHIFT_FILE`) is documented in `sweep`. None
+//! of these touches the rollup path.
+//!
 //! The first pass starts [`FIRST_DELAY`] after startup. One reserved FIFO
 //! position lets bounded passes progress under sustained client load without
 //! taking a client's queue slot. Client requests ahead of a pass run first.
@@ -32,6 +41,37 @@ const BUSY_RETRY: Duration = Duration::from_secs(5);
 const PASS_DEADLINE: Duration = Duration::from_secs(30);
 const MAX_PASSES: usize = 16;
 const MAX_METER_EXPIRY_BATCHES: usize = 8;
+const INTERVAL_ENV: &str = "ARC_RETENTION_INTERVAL_MS";
+const TICK_FILE_ENV: &str = "ARC_SWEEP_TICK_FILE";
+const MIN_TEST_INTERVAL_MS: u64 = 20;
+
+/// The schedule: production constants unless the test seam overrides them.
+fn schedule_from_env() -> (Duration, Duration, Duration) {
+    match std::env::var(INTERVAL_ENV)
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|ms| *ms >= MIN_TEST_INTERVAL_MS)
+    {
+        Some(ms) => {
+            let interval = Duration::from_millis(ms);
+            (interval, interval, BUSY_RETRY.min(interval))
+        }
+        None => (FIRST_DELAY, INTERVAL, BUSY_RETRY),
+    }
+}
+
+/// Append `tick <n>` to the test seam's file; failures are ignored.
+fn record_tick(path: Option<&std::path::Path>, tick: u64) {
+    use std::io::Write;
+    let Some(path) = path else { return };
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "tick {tick}");
+    }
+}
 
 pub(crate) struct Retention {
     task: tokio::task::JoinHandle<()>,
@@ -73,14 +113,23 @@ pub(crate) fn start(client: &DbClient) -> Option<Retention> {
     let stats = Arc::new(Stats::default());
     let task_stats = Arc::clone(&stats);
     let task = tokio::spawn(async move {
-        let mut delay = FIRST_DELAY;
+        let (first_delay, interval, busy_retry) = schedule_from_env();
+        let tick_file = std::env::var_os(TICK_FILE_ENV)
+            .map(std::path::PathBuf::from)
+            .filter(|path| path.is_absolute());
+        let mut ticks = 0_u64;
+        let mut delay = first_delay;
         loop {
             tokio::time::sleep(delay).await;
             delay = if run(&client, &task_stats).await {
-                BUSY_RETRY
+                busy_retry
             } else {
-                INTERVAL
+                interval
             };
+            // Phase 3 sweeps share this schedule; each lane decides what is due.
+            crate::sweep::cadence(&client).await;
+            ticks += 1;
+            record_tick(tick_file.as_deref(), ticks);
         }
     });
     Some(Retention { task, stats })

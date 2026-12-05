@@ -7,14 +7,23 @@
 //! (also gating the registration usage fields), `meter.snapshot-traffic.v1`,
 //! `traffic.decision-history.v1`, `meter.usage-summary.v2` (also gating the
 //! registration session digest), `meter.attribution.v1` and
-//! `meter.job-footprint.v1`. A failure only means no client uses it.
+//! `meter.job-footprint.v1`, and `plugins.catalogue.v1`, and Lane C's
+//! `client.identity.v1` and `plugins.install.v1` (R-016). A failure only
+//! means no client uses it.
 //!
 //! Whether `meter.attribution.v1` is held is recorded for this daemon's own
 //! v2 usage-summary replies, which carry the attribution section only then.
 use super::fairness_advertisement::{advertise_named, Advertisement};
 use crate::connection::policy_dispatch::usage_summary::ATTRIBUTION_ADVERTISED;
-use arc_ipc::{meter, traffic::decision_history};
+use arc_ipc::{client::identity, meter, plugins::install_record, traffic::decision_history};
 use std::{path::Path, sync::atomic::Ordering};
+
+#[path = "plugins_advertisement.rs"]
+mod plugins;
+#[path = "savings_advertisement.rs"]
+mod savings;
+#[path = "traffic_scheduling_advertisement.rs"]
+mod traffic_scheduling;
 
 pub(super) const NAMES: [&str; 9] = [
     meter::job_tree::ADVERTISEMENT,
@@ -28,11 +37,20 @@ pub(super) const NAMES: [&str; 9] = [
     meter::footprint::ADVERTISEMENT,
 ];
 
+/// Lane C: the declared client identity and the install-review record.
+const TRUST: [&str; 2] = [identity::ADVERTISEMENT, install_record::ADVERTISEMENT];
+
 /// Held until the supervisor returns.
 pub(super) fn advertise(socket: &Path) -> Vec<Advertisement> {
     let mut attribution = false;
     let advertisements = NAMES
         .iter()
+        .chain(traffic_scheduling::names().iter())
+        .chain(savings::names().iter())
+        .chain(plugins::names().iter())
+        .chain(crate::connection::plugins_dispatch::info_advertisement().iter())
+        .chain(crate::connection::plugins_switch_dispatch::advertisement().iter())
+        .chain(TRUST.iter())
         .filter_map(|name| {
             let advertisement = advertise_named(socket, name)?;
             attribution |= *name == meter::attribution::ADVERTISEMENT;

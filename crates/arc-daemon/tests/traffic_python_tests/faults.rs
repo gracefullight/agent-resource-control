@@ -46,6 +46,7 @@ pub fn acknowledgments(read: Read) {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let lost = lose(&case, &enqueue);
     eventually(|| case.active()["permits"] == 1);

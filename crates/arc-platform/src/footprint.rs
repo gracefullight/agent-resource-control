@@ -289,7 +289,7 @@ pub fn working_directory(identity: &ProcessIdentity) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-fn native_cwd(pid: u32) -> Option<PathBuf> {
+pub(crate) fn native_cwd(pid: u32) -> Option<PathBuf> {
     use std::{ffi::CStr, os::unix::ffi::OsStrExt};
     let pid = libc::c_int::try_from(pid).ok()?;
     // SAFETY: a zeroed plain-data struct is a valid output buffer.
@@ -320,7 +320,7 @@ fn native_cwd(pid: u32) -> Option<PathBuf> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn native_cwd(pid: u32) -> Option<PathBuf> {
+pub(crate) fn native_cwd(pid: u32) -> Option<PathBuf> {
     fs::read_link(format!("/proc/{pid}/cwd"))
         .ok()
         .filter(|path| path.is_absolute())

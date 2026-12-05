@@ -1,0 +1,116 @@
+[
+  {
+    "id": "remote-gh-workflow-run",
+    "command": "gh workflow run ci.yml --repo github.com/example/project",
+    "expected": [
+      "REMOTE_CI",
+      "REMOTE",
+      "GH_WORKFLOW_RUN",
+      "NONE"
+    ],
+    "remote": true,
+    "source": "SRS L717 (§8.5); DET-005 item 1, DET-006 item 1"
+  },
+  {
+    "id": "remote-gh-run-watch",
+    "command": "gh run watch 123 --repo github.com/example/project",
+    "expected": [
+      "REMOTE_CI",
+      "REMOTE",
+      "GH_RUN_WATCH",
+      "NONE"
+    ],
+    "remote": true,
+    "source": "SRS L718 (§8.5); DET-005 item 2"
+  },
+  {
+    "id": "remote-gh-run-view",
+    "command": "gh run view 123 --repo github.com/example/project",
+    "expected": [
+      "REMOTE_CI",
+      "REMOTE",
+      "GH_RUN_VIEW",
+      "NONE"
+    ],
+    "remote": true,
+    "source": "SRS L718 (§8.5); DET-005 item 2"
+  },
+  {
+    "id": "remote-ssh-unproved-destination",
+    "command": "ssh build01 'make test'",
+    "expected": [
+      "UNKNOWN",
+      "UNKNOWN",
+      "ENDPOINT_AMBIGUOUS",
+      "OBSERVE"
+    ],
+    "remote": true,
+    "source": "SRS L721, L733 (§8.5); DET-005 item 4 control without a proven destination"
+  },
+  {
+    "id": "remote-ssh-forwarding",
+    "command": "ssh -L8080:localhost:80 build01",
+    "expected": [
+      "UNKNOWN",
+      "UNKNOWN",
+      "ENDPOINT_AMBIGUOUS",
+      "OBSERVE"
+    ],
+    "remote": true,
+    "source": "SRS L729 (§8.5); DET-005 item 7"
+  },
+  {
+    "id": "mixed-make-test-and-gh-workflow-run",
+    "command": "make test && gh workflow run ci.yml --repo github.com/example/project",
+    "files": {
+      "Makefile": "test:\n\tcargo test\n"
+    },
+    "expected": [
+      "MIXED",
+      "MIXED",
+      "COMPOUND_MIXED",
+      "NONE"
+    ],
+    "remote": false,
+    "source": "SRS L727 (§8.5); DET-005 item 8 with the DET-001 item 7 Makefile"
+  },
+  {
+    "id": "local-make-test-literal-makefile",
+    "command": "make test",
+    "files": {
+      "Makefile": "test:\n\tcargo test\n"
+    },
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "CARGO_TEST",
+      "NONE"
+    ],
+    "remote": false,
+    "source": "DET-001 item 7 local control"
+  },
+  {
+    "id": "local-cargo-build",
+    "command": "cargo build",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "CARGO_BUILD",
+      "NONE"
+    ],
+    "remote": false,
+    "source": "SRS L687 (§8.3) local control"
+  },
+  {
+    "id": "local-cargo-fmt-check",
+    "command": "cargo fmt --check",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "CARGO_FMT",
+      "NONE"
+    ],
+    "remote": false,
+    "source": "SRS L687 (§8.3) local control; DET-003 item 37"
+  }
+]

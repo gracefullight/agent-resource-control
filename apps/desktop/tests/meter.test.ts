@@ -29,12 +29,47 @@ import {
   text,
 } from "./fixtures/meter-test-harness";
 import { registerPolicyReadCases } from "./fixtures/policy-read-cases";
+import { registerSavingsCases } from "./fixtures/savings-cases";
+import { registerVendorResourcesCases } from "./fixtures/vendor-resources-cases";
 
 const { formatMeterValue } = await import("@/dashboard/desktop-meter");
 afterEach(cleanup);
 
 describe("Dashboard host Meter", () => {
   registerPolicyReadCases();
+  registerVendorResourcesCases();
+  registerSavingsCases();
+  test("vendor freshness expires while a later refresh is blocked", async () => {
+    const native = new NativeFixture();
+    native.enqueue("meter_vendor_resources", {
+      data: {
+        from_ms: T - 86_400_000,
+        to_ms: T,
+        remote_jobs: 0,
+        active_sessions: {
+          value: null,
+          availability: "unavailable",
+          reason: "session_state_not_observed",
+        },
+        groups: [],
+      },
+      received_at_ms: T,
+    });
+    const v = mountDesktop(native);
+    await settle();
+    const vendor = within(
+      v.getByRole("region", { name: "Local resource use by vendor" }),
+    );
+    expect(vendor.queryByText("Stale")).toBeNull();
+    const pending = deferred<unknown>();
+    native.enqueue("daemon_health", () => pending.promise);
+    await advance(v.clock, 5_000);
+    await advance(v.clock, 4_999);
+    expect(vendor.queryByText("Stale")).toBeNull();
+    await advance(v.clock, 1);
+    expect(vendor.getByText("Stale")).toBeDefined();
+    await act(async () => pending.resolve(native.health));
+  });
   test("pending then normalized readings preserve focused failed-job selection and unknown attribution", async () => {
     const native = new NativeFixture(),
       pending = deferred<unknown>();

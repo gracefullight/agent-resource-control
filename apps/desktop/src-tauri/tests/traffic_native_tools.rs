@@ -41,15 +41,15 @@ macro_rules! family {
     ($semantics:ident, $pairs:ident, $family:ident) => {
         #[test]
         fn $semantics() {
-            suite::$family::prewarm();
-            let _serial = serialization::serial();
-            suite::$family::semantics(registered);
+            suite::timing::family(stringify!($semantics), suite::$family::prewarm, |()| {
+                suite::$family::semantics(registered)
+            });
         }
         #[test]
         fn $pairs() {
-            suite::$family::prewarm();
-            let _serial = serialization::serial();
-            suite::$family::pairs(registered);
+            suite::timing::family(stringify!($pairs), suite::$family::prewarm, |()| {
+                suite::$family::pairs(registered)
+            });
         }
     };
 }
@@ -59,12 +59,26 @@ family!(
     registered_go_ordered_pairs,
     go
 );
+/// The four direct baselines are collected before the daemon fixture lock is
+/// requested; only the managed comparisons through the Router run under it.
 #[cfg(target_os = "macos")]
-family!(
-    registered_swift_execution_semantics,
-    registered_swift_ordered_pairs,
-    swift
-);
+#[test]
+fn registered_swift_execution_semantics() {
+    suite::timing::family(
+        "registered_swift_execution_semantics",
+        suite::swift::prepared_baselines,
+        |baselines| suite::swift::compare(registered, baselines),
+    );
+}
+#[cfg(target_os = "macos")]
+#[test]
+fn registered_swift_ordered_pairs() {
+    suite::timing::family(
+        "registered_swift_ordered_pairs",
+        suite::swift::prewarm,
+        |()| suite::swift::pairs(registered),
+    );
+}
 #[cfg(target_os = "macos")]
 #[test]
 fn registered_synthetic_swift_stream_forwarding() {

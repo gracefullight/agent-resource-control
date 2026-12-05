@@ -20,10 +20,13 @@ mod reaper;
 mod runtime_metrics;
 mod runtime_report;
 mod server;
+mod sweep;
 mod transport;
 
 #[cfg(test)]
 mod lifecycle_tests;
+#[cfg(test)]
+mod meter_policy_tests;
 #[cfg(test)]
 #[allow(dead_code)]
 #[path = "../tests/support/native_fixture.rs"]
@@ -38,5 +41,9 @@ use entry::prepare_instance;
 
 #[tokio::main(worker_threads = 2)]
 async fn main() -> std::process::ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some("--build-identity".as_ref()) {
+        println!("{}", env!("ARC_DAEMON_BUILD_IDENTITY"));
+        return std::process::ExitCode::SUCCESS;
+    }
     entry::run(None).await
 }

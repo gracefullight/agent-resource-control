@@ -13,7 +13,9 @@ use std::{
 
 mod exchange_types;
 pub use exchange_types::{ExchangeOptions, Failure};
+pub mod advertisement;
 mod endpoint;
+pub mod identity;
 use endpoint::{endpoint_failure, local_failure, ConnectFailure};
 
 trait TrackedStream: Read + Write {
@@ -405,6 +407,7 @@ impl<'a> DeadlineStream<'a> {
         authenticate(&result.stream).map_err(|_| ConnectFailure::Endpoint)?;
         let mut result = result;
         result.peer_identity = peer::identity(&result.stream).ok();
+        identity::on_connect(&result.stream, deadline).map_err(|_| ConnectFailure::Endpoint)?;
         Ok(result)
     }
     fn ready(&self, events: i16) -> io::Result<()> {

@@ -6,8 +6,15 @@ import type {
 } from "@/bridge/governor.generated";
 import type { JobMeterSummary } from "@/bridge/job-meter.types";
 import type { MeterSnapshot } from "@/bridge/meter.types";
+import type {
+  PluginCatalogueReport,
+  PluginSwitchMutation,
+  SetPluginSwitchRequest,
+} from "@/bridge/plugins.generated";
 import type { EffectivePolicy, JobPolicyResult } from "@/bridge/policy.types";
+import type { SavingsReport } from "@/bridge/savings.types";
 import type { DiagnosticResult } from "@/bridge/traffic-scripts.generated";
+import type { VendorResources } from "@/bridge/vendor-resources.types";
 
 // Job projection omits private command data. Meter carries only its bounded
 // daemon identity and observed local filesystem identity from the core schema.
@@ -65,7 +72,8 @@ export interface Received<T> {
 export interface DaemonHealth {
   daemon: "running";
   protocol_version: 1;
-  sweeper: "off";
+  // Derived by the daemon from sweeper.enabled/scan_only and active targets.
+  sweeper: "off" | "on" | "scan_only";
 }
 export interface JobSummary {
   job_id: JobId;
@@ -97,6 +105,39 @@ export type JobLookup =
   | { kind: "found"; job: JobDetail }
   | { kind: "not_found" };
 export type CreditLink = "github" | "linkedin" | "oma";
+export type DesktopCommand =
+  | "traffic_job_diagnostics"
+  | "governor_get_switch"
+  | "governor_set_switch"
+  | "policy_current"
+  | "policy_job"
+  | "daemon_health"
+  | "meter_snapshot"
+  | "meter_summary"
+  | "meter_vendor_resources"
+  | "meter_savings"
+  | "plugins_list"
+  | "plugins_switch_set"
+  | "recent_jobs"
+  | "job_by_id"
+  | "desktop_metadata"
+  | "open_credit_link"
+  | "open_dashboard"
+  | "hide_dashboard"
+  | "quit_desktop";
+
+// Injection seam for deterministic tests; consumers get only the fixed methods.
+export type DesktopInvoke = (
+  command: DesktopCommand,
+  args?:
+    | { job_id: JobId }
+    | { link: CreditLink }
+    | { query: GetGovernorSwitchRequest }
+    | { request: SetGovernorSwitchRequest }
+    | { request: SetPluginSwitchRequest }
+    | { catalogue_info: true },
+) => Promise<unknown>;
+
 export interface DesktopMetadata {
   product_name: "Agent Resource Control";
   version: string;
@@ -138,6 +179,14 @@ export interface DesktopClient {
   daemonHealth(): Promise<Received<DaemonHealth>>;
   meterSnapshot(): Promise<Received<MeterSnapshot>>;
   meterSummary(jobId: JobId): Promise<Received<JobMeterSummary>>;
+  meterVendorResources(): Promise<Received<VendorResources>>;
+  meterSavings(): Promise<Received<SavingsReport>>;
+  pluginsList(options?: {
+    catalogueInfo: boolean;
+  }): Promise<Received<PluginCatalogueReport>>;
+  pluginsSwitchSet(
+    request: SetPluginSwitchRequest,
+  ): Promise<Received<PluginSwitchMutation>>;
   recentJobs(): Promise<Received<RecentJobs>>;
   jobById(jobId: JobId): Promise<Received<JobLookup>>;
   desktopMetadata(): Promise<DesktopMetadata>;

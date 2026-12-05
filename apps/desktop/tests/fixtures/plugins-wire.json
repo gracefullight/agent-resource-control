@@ -1,0 +1,1437 @@
+{
+  "capability": "plugins.catalogue.v1",
+  "displayNames": [
+    "Claude Code",
+    "Codex",
+    "Cursor",
+    "Antigravity",
+    "Grok Build",
+    "Kiro",
+    "Qwen Code",
+    "DeepSeek Harness",
+    "Pi",
+    "Command Code",
+    "OpenCode"
+  ],
+  "generatedFrom": "Rust arc-ipc::plugins; explicit test-only export",
+  "health": [
+    {
+      "schema_version": 1,
+      "scope": "user",
+      "vendors": [
+        {
+          "health": {
+            "state": "pass"
+          },
+          "override_warnings": [
+            {
+              "arc_position": 1,
+              "overriding_position": 2,
+              "settings_file": "/fixture/home/.claude/settings.json",
+              "vendor": "claude-code"
+            }
+          ],
+          "probe_job_id": "0123456789abcdef0123456789abcdef",
+          "vendor": "claude-code"
+        },
+        {
+          "health": {
+            "failed_step": "execute_path",
+            "fix": "arcctl hooks install codex --scope user",
+            "reason": "Fixture reason.",
+            "state": "fail"
+          },
+          "override_warnings": [],
+          "probe_job_id": null,
+          "vendor": "codex"
+        },
+        {
+          "health": {
+            "state": "off"
+          },
+          "override_warnings": [],
+          "probe_job_id": null,
+          "vendor": "cursor"
+        },
+        {
+          "health": {
+            "state": "off"
+          },
+          "override_warnings": [],
+          "probe_job_id": null,
+          "vendor": "antigravity"
+        },
+        {
+          "health": {
+            "state": "off"
+          },
+          "override_warnings": [],
+          "probe_job_id": null,
+          "vendor": "grok-build"
+        },
+        {
+          "health": {
+            "state": "off"
+          },
+          "override_warnings": [],
+          "probe_job_id": null,
+          "vendor": "kiro"
+        },
+        {
+          "health": {
+            "state": "off"
+          },
+          "override_warnings": [],
+          "probe_job_id": null,
+          "vendor": "qwen-code"
+        },
+        {
+          "health": {
+            "state": "off"
+          },
+          "override_warnings": [],
+          "probe_job_id": null,
+          "vendor": "deepseek-harness"
+        },
+        {
+          "health": {
+            "state": "off"
+          },
+          "override_warnings": [],
+          "probe_job_id": null,
+          "vendor": "pi"
+        },
+        {
+          "health": {
+            "state": "off"
+          },
+          "override_warnings": [],
+          "probe_job_id": null,
+          "vendor": "command-code"
+        },
+        {
+          "health": {
+            "state": "off"
+          },
+          "override_warnings": [],
+          "probe_job_id": null,
+          "vendor": "opencode"
+        }
+      ]
+    }
+  ],
+  "infoCapability": "plugins.catalogue.info.v1",
+  "infoReports": [
+    {
+      "schema_version": 1,
+      "vendors": [
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Claude Code",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": ["macos"],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install fixture --scope user"
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "claude-code"
+          },
+          "detections": [
+            {
+              "scope": "global",
+              "state": "not_installed"
+            },
+            {
+              "location": "/fixture/home/.local/bin/tool",
+              "scope": "user",
+              "state": "installed",
+              "version": "1.2.3"
+            },
+            {
+              "reason": "project_scope_not_requested",
+              "scope": "project",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Codex",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": ["macos"],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install fixture --scope user"
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "codex"
+          },
+          "detections": [
+            {
+              "reason": "timeout",
+              "scope": "user",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": "1",
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Cursor",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": ["macos"],
+              "call_to_action": {
+                "kind": "install_command",
+                "text": "arcctl hooks install fixture --scope user"
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "cursor"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Antigravity",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "no_adapter",
+                "text": "No ARC adapter; ARC writes no hooks for this vendor."
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "antigravity"
+          },
+          "detections": [
+            {
+              "scope": "global",
+              "state": "not_installed"
+            },
+            {
+              "location": "/fixture/home/.local/bin/tool",
+              "scope": "user",
+              "state": "installed",
+              "version": "1.2.3"
+            },
+            {
+              "reason": "project_scope_not_requested",
+              "scope": "project",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Grok Build",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "no_adapter",
+                "text": "No ARC adapter; ARC writes no hooks for this vendor."
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "grok-build"
+          },
+          "detections": [
+            {
+              "reason": "timeout",
+              "scope": "user",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Kiro",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "no_adapter",
+                "text": "No ARC adapter; ARC writes no hooks for this vendor."
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "kiro"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Qwen Code",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "no_adapter",
+                "text": "No ARC adapter; ARC writes no hooks for this vendor."
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "qwen-code"
+          },
+          "detections": [
+            {
+              "scope": "global",
+              "state": "not_installed"
+            },
+            {
+              "location": "/fixture/home/.local/bin/tool",
+              "scope": "user",
+              "state": "installed",
+              "version": "1.2.3"
+            },
+            {
+              "reason": "project_scope_not_requested",
+              "scope": "project",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "DeepSeek Harness",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "no_adapter",
+                "text": "No ARC adapter; ARC writes no hooks for this vendor."
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "deepseek-harness"
+          },
+          "detections": [
+            {
+              "reason": "timeout",
+              "scope": "user",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Pi",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "no_adapter",
+                "text": "No ARC adapter; ARC writes no hooks for this vendor."
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "pi"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Command Code",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "no_adapter",
+                "text": "No ARC adapter; ARC writes no hooks for this vendor."
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "command-code"
+          },
+          "detections": [
+            {
+              "scope": "global",
+              "state": "not_installed"
+            },
+            {
+              "location": "/fixture/home/.local/bin/tool",
+              "scope": "user",
+              "state": "installed",
+              "version": "1.2.3"
+            },
+            {
+              "reason": "project_scope_not_requested",
+              "scope": "project",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "OpenCode",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "info": {
+              "arc_tested_os": [],
+              "call_to_action": {
+                "kind": "no_adapter",
+                "text": "No ARC adapter; ARC writes no hooks for this vendor."
+              },
+              "permission_description": "Fixture permission description.",
+              "summary": "Fixture summary.",
+              "vendor_os": ["macos", "linux"]
+            },
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "opencode"
+          },
+          "detections": [
+            {
+              "reason": "timeout",
+              "scope": "user",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        }
+      ]
+    }
+  ],
+  "infoRequests": [
+    {
+      "catalogue_info": true,
+      "project_root": null
+    }
+  ],
+  "operation": "plugins.catalogue.v1.list",
+  "reports": [
+    {
+      "schema_version": 1,
+      "vendors": [
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Claude Code",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "claude-code"
+          },
+          "detections": [
+            {
+              "scope": "global",
+              "state": "not_installed"
+            },
+            {
+              "location": "/fixture/home/.local/bin/tool",
+              "scope": "user",
+              "state": "installed",
+              "version": "1.2.3"
+            },
+            {
+              "reason": "project_scope_not_requested",
+              "scope": "project",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Codex",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "codex"
+          },
+          "detections": [
+            {
+              "reason": "timeout",
+              "scope": "user",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Cursor",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "cursor"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Antigravity",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "antigravity"
+          },
+          "detections": [
+            {
+              "scope": "global",
+              "state": "not_installed"
+            },
+            {
+              "location": "/fixture/home/.local/bin/tool",
+              "scope": "user",
+              "state": "installed",
+              "version": "1.2.3"
+            },
+            {
+              "reason": "project_scope_not_requested",
+              "scope": "project",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Grok Build",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "grok-build"
+          },
+          "detections": [
+            {
+              "reason": "timeout",
+              "scope": "user",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Kiro",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "kiro"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Qwen Code",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "qwen-code"
+          },
+          "detections": [
+            {
+              "scope": "global",
+              "state": "not_installed"
+            },
+            {
+              "location": "/fixture/home/.local/bin/tool",
+              "scope": "user",
+              "state": "installed",
+              "version": "1.2.3"
+            },
+            {
+              "reason": "project_scope_not_requested",
+              "scope": "project",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "DeepSeek Harness",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "deepseek-harness"
+          },
+          "detections": [
+            {
+              "reason": "timeout",
+              "scope": "user",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Pi",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "pi"
+          },
+          "detections": [],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "Command Code",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "command-code"
+          },
+          "detections": [
+            {
+              "scope": "global",
+              "state": "not_installed"
+            },
+            {
+              "location": "/fixture/home/.local/bin/tool",
+              "scope": "user",
+              "state": "installed",
+              "version": "1.2.3"
+            },
+            {
+              "reason": "project_scope_not_requested",
+              "scope": "project",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        },
+        {
+          "connected": {
+            "availability": "observed",
+            "value": false
+          },
+          "descriptor": {
+            "adapter_version": null,
+            "capabilities": [
+              {
+                "name": "tool.pre",
+                "status": "documented"
+              }
+            ],
+            "display_name": "OpenCode",
+            "event_paths": [
+              {
+                "enforcement": "unsupported",
+                "event": "PreToolUse"
+              }
+            ],
+            "marketplace_link": null,
+            "minimum_protocol_version": 1,
+            "supported_host_versions": null,
+            "surface": "cli",
+            "vendor_id": "opencode"
+          },
+          "detections": [
+            {
+              "reason": "timeout",
+              "scope": "user",
+              "state": "unavailable"
+            }
+          ],
+          "enabled": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "local_hook_supported": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          },
+          "mode": "observe",
+          "mode_reason": "ARC has no adapter for this vendor",
+          "policy_coverage": {
+            "availability": "unavailable",
+            "reason": "not observed by ARC"
+          }
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "project_root": null
+    },
+    {
+      "project_root": "/fixture/project"
+    }
+  ],
+  "switch": {
+    "mutations": [
+      {
+        "after": false,
+        "before": true,
+        "changed": true,
+        "switch": {
+          "enabled": false,
+          "revision": 1,
+          "updated_at_ms": 1000,
+          "vendor": "cursor"
+        },
+        "vendor": "cursor"
+      },
+      {
+        "after": false,
+        "before": false,
+        "changed": false,
+        "switch": {
+          "enabled": false,
+          "revision": 1,
+          "updated_at_ms": 1000,
+          "vendor": "cursor"
+        },
+        "vendor": "cursor"
+      }
+    ],
+    "requests": [
+      {
+        "enabled": false,
+        "vendor": "cursor"
+      }
+    ],
+    "states": [
+      {
+        "enabled": true,
+        "revision": 0,
+        "vendor": "claude-code"
+      },
+      {
+        "enabled": false,
+        "revision": 1,
+        "updated_at_ms": 1000,
+        "vendor": "cursor"
+      }
+    ]
+  },
+  "switchCapability": "plugins.switch.v1",
+  "switchable": [
+    "claude-code",
+    "codex",
+    "cursor",
+    "antigravity",
+    "grok-build",
+    "kiro",
+    "qwen-code",
+    "deepseek-harness",
+    "pi",
+    "command-code",
+    "opencode"
+  ],
+  "vendorIds": [
+    "claude-code",
+    "codex",
+    "cursor",
+    "antigravity",
+    "grok-build",
+    "kiro",
+    "qwen-code",
+    "deepseek-harness",
+    "pi",
+    "command-code",
+    "opencode"
+  ]
+}

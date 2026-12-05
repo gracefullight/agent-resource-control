@@ -255,7 +255,7 @@ fn reclaimed_requires_a_recorded_outcome_and_every_decision_is_audited() {
         ]
     );
     let audits: Vec<(String, String, String, i64)> = c
-        .prepare("SELECT severity,event_type,payload_redacted_json,created_at FROM audit_events ORDER BY rowid")
+        .prepare("SELECT severity,event_type,payload_redacted_json,created_at FROM audit_events WHERE event_type='reaper.decision' ORDER BY rowid")
         .unwrap()
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
         .unwrap()
@@ -273,6 +273,24 @@ fn reclaimed_requires_a_recorded_outcome_and_every_decision_is_audited() {
             "reason": "TERMINATION_CONFIRMED", "observed_at_ms": 950, "ownership_level": "PROVEN"})
     );
     assert_eq!(audits[2].3, 950);
+    let classes: Vec<String> = c
+        .prepare("SELECT event_type FROM audit_events WHERE event_type LIKE 'gc.%' ORDER BY rowid")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        classes,
+        [
+            "gc.candidate.found",
+            "gc.candidate.protected",
+            "gc.candidate.found",
+            "gc.delete.started",
+            "gc.candidate.found",
+            "gc.delete.completed"
+        ]
+    );
     let (ended, evidence): (i64, String) = c
         .query_row(
             "SELECT ended_at,ownership_evidence FROM gc_operations WHERE state='RECLAIMED'",
@@ -377,4 +395,64 @@ fn a_claim_that_sent_no_signal_is_withdrawn_and_no_other_state_is() {
     assert!(decide(&mut c, &refused("WRAPPER_FOREGROUND", 960)).unwrap());
     assert_eq!(state(&c), "RELEASED");
     assert!(inventory(&c, 970, 8).unwrap().is_empty());
+}
+
+#[test]
+fn rejected_gc_audit_rolls_back_claim_and_refusal_records_failed_attempt() {
+    let database = Database::new();
+    let mut c = database.open();
+    running(&mut c, 1);
+    register(&mut c, &registration(1), 200).unwrap();
+    end_session(&mut c, &id(1), 350).unwrap();
+    c.execute_batch("CREATE TRIGGER reject_gc_audit BEFORE INSERT ON audit_events WHEN NEW.event_type='gc.delete.started' BEGIN SELECT RAISE(ABORT,'audit failure'); END;").unwrap();
+    let claim = decision(1, DecisionState::Terminating, "SIGTERM_REQUESTED", 400);
+    assert!(decide(&mut c, &claim).is_err());
+    assert!(states(&c).is_empty());
+    let state: String = c
+        .query_row("SELECT state FROM resource_objects", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(state, STATE_TRACKED);
+    let count: i64 = c
+        .query_row("SELECT count(*) FROM audit_events WHERE event_type='reaper.decision' OR event_type LIKE 'gc.%'", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 0);
+    c.execute_batch("DROP TRIGGER reject_gc_audit").unwrap();
+    assert!(decide(&mut c, &claim).unwrap());
+    let rows_before_retry: i64 = c
+        .query_row(
+            "SELECT count(*) FROM audit_events WHERE event_type LIKE 'gc.%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!decide(&mut c, &claim).unwrap());
+    let rows_after_retry: i64 = c
+        .query_row(
+            "SELECT count(*) FROM audit_events WHERE event_type LIKE 'gc.%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows_after_retry, rows_before_retry);
+    let mut refused = decision(1, DecisionState::Blocked, "WRAPPER_IDENTITY_MISMATCH", 401);
+    refused.tracking = Tracking::Withdraw;
+    assert!(decide(&mut c, &refused).unwrap());
+    let events: Vec<(String, String)> = c.prepare("SELECT event_type,payload_redacted_json FROM audit_events WHERE event_type LIKE 'gc.%' ORDER BY rowid").unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().map(Result::unwrap).collect();
+    assert_eq!(
+        events.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
+        [
+            "gc.candidate.found",
+            "gc.delete.started",
+            "gc.candidate.found",
+            "gc.delete.failed"
+        ]
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&events[3].1).unwrap()["reason"],
+        "WRAPPER_IDENTITY_MISMATCH"
+    );
+    assert!(events
+        .iter()
+        .all(|row| !row.1.contains("secret-name") && !row.1.contains("reclaimed_bytes")));
 }

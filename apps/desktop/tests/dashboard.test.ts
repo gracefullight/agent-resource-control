@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { RootEntry, RootsRequest } from "@/bridge/sweep.types";
+import { createSweepClient, type SweepInvoke } from "@/bridge/sweep-client";
 import type { JobDetail } from "@/bridge/types";
 import { STALE_AFTER_MS } from "@/dashboard/desktop-refresh-controller";
+import { DesktopApplication } from "@/desktop-application";
 import {
   A,
   act,
@@ -8,18 +11,29 @@ import {
   B,
   cleanup,
   clone,
+  createElement,
   deferred,
+  FakeClock,
+  FakeVisibility,
+  fireEvent,
   found,
   golden,
   mountDesktop,
   NativeFixture,
   page,
+  render,
   settle,
   T,
   within,
 } from "./fixtures/desktop-test-harness";
 import { registerJobMeterInteractionCases } from "./fixtures/job-meter-interaction-cases";
+import { registerPluginsViewCases } from "./fixtures/plugins-cases";
+import { registerPluginsCatalogueInfoViewCases } from "./fixtures/plugins-catalogue-info-cases";
+import { registerPluginsSwitchViewCases } from "./fixtures/plugins-switch-cases";
 import { registerPolicyInteractionCases } from "./fixtures/policy-interaction-cases";
+
+// After the harness install: one shared DOM exists before user-event loads.
+const { default: userEvent } = await import("@testing-library/user-event");
 
 afterEach(cleanup);
 
@@ -32,6 +46,9 @@ const detailA = () => clone(golden.exit_zero.data.job) as JobDetail;
 describe("production Dashboard and typed bridge", () => {
   registerJobMeterInteractionCases();
   registerPolicyInteractionCases();
+  registerPluginsViewCases();
+  registerPluginsSwitchViewCases();
+  registerPluginsCatalogueInfoViewCases();
   test("initial loading exposes Unknown metrics without invented totals or outcomes", async () => {
     const native = new NativeFixture();
     const pending = deferred<unknown>();
@@ -247,6 +264,8 @@ describe("production Dashboard and typed bridge", () => {
           "daemon_health",
           "meter_snapshot",
           "meter_summary",
+          "meter_vendor_resources",
+          "meter_savings",
           "policy_current",
           "policy_job",
           "traffic_job_diagnostics",
@@ -758,5 +777,349 @@ describe("production Dashboard and typed bridge", () => {
     expect(view.visibility.count).toBe(0);
     await advance(view.clock, 300_000);
     expect(native.count("daemon_health")).toBe(expected);
+  });
+});
+
+describe("Sweeper & Privacy project folder settings (SWP-026 item 7)", () => {
+  const registered = (
+    path: string,
+    state: "active" | "paused" = "active",
+  ): RootEntry => ({
+    path,
+    state,
+    registered_at_ms: T - 60_000,
+  });
+
+  class SweepFixture {
+    calls: { command: string; args: unknown }[] = [];
+    roots: RootEntry[] = [registered("/Users/fixture/projects")];
+    dependencyDirs = false;
+    failNext: { code: string; retryable: boolean } | null = null;
+    // The daemon committed the add before the reply was lost.
+    commitBeforeFailing = false;
+    failNextList: { code: string; retryable: boolean } | null = null;
+    invoke: SweepInvoke = async (command, args) => {
+      this.calls.push({ command, args });
+      if (command === "sweep_switch_get")
+        return {
+          data: {
+            switch: {
+              key: "sweeper.dependency_dirs",
+              enabled: this.dependencyDirs,
+              revision: 0,
+            },
+          },
+          received_at_ms: T,
+        };
+      if (command === "sweep_history")
+        return {
+          data: {
+            entries: [
+              {
+                kind: "project",
+                resource_type: "project_build_output",
+                catalogue_class: "build_output",
+                masked_path: "~/…/app/target",
+                state: "VERIFIED",
+                estimated: false,
+                last_activity_evidence: "tree mtime 31 days ago",
+                reclaimed_bytes: 4096,
+                attempt_count: 0,
+                updated_at_ms: T,
+              },
+            ],
+          },
+          received_at_ms: T,
+        };
+      if (command !== "sweep_roots")
+        throw { code: "unsupported", retryable: false };
+      const { request } = args as { request: RootsRequest };
+      if (this.failNext && request.action === "add") {
+        const error = this.failNext;
+        this.failNext = null;
+        if (this.commitBeforeFailing) this.roots.push(registered(request.path));
+        throw error;
+      }
+      if (this.failNextList && request.action === "list") {
+        const error = this.failNextList;
+        this.failNextList = null;
+        throw error;
+      }
+      let changed = false;
+      if (request.action === "add") {
+        if (!this.roots.some((root) => root.path === request.path)) {
+          this.roots.push(registered(request.path));
+          changed = true;
+        }
+      } else if (request.action === "remove") {
+        const before = this.roots.length;
+        this.roots = this.roots.filter((root) => root.path !== request.path);
+        changed = this.roots.length !== before;
+      } else if (request.action === "pause" || request.action === "resume") {
+        const state = request.action === "pause" ? "paused" : "active";
+        this.roots = this.roots.map((root) => {
+          if (root.path !== request.path) return root;
+          changed = root.state !== state;
+          return { ...root, state };
+        });
+      }
+      return {
+        data: {
+          roots: clone(this.roots),
+          project_roots_enabled: this.roots.length > 0,
+          changed,
+        },
+        received_at_ms: T,
+      };
+    };
+    count(action: string) {
+      return this.calls.filter(
+        (call) =>
+          call.command === "sweep_roots" &&
+          (call.args as { request: RootsRequest }).request.action === action,
+      ).length;
+    }
+  }
+
+  function mountSweeper(fixture: SweepFixture) {
+    const native = new NativeFixture();
+    const view = render(
+      createElement(DesktopApplication, {
+        client: native.client,
+        sweep: createSweepClient(fixture.invoke),
+        clock: new FakeClock(),
+        visibility: new FakeVisibility(),
+        locale: "en-US",
+        timeZone: "UTC",
+      }),
+    );
+    return {
+      ...view,
+      fixture,
+      user: userEvent.setup({ document, delay: null }),
+    };
+  }
+
+  const openSweeper = async (view: ReturnType<typeof mountSweeper>) => {
+    fireEvent.click(view.getByRole("button", { name: "Sweeper & Privacy" }));
+    await settle();
+    return within(
+      view.getByRole("region", { name: "Sweep My Project Folders" }),
+    );
+  };
+
+  test("list, add, pause, resume and remove go through the registered sweep_roots command with the notice before the write", async () => {
+    const fixture = new SweepFixture();
+    const view = mountSweeper(fixture);
+    const settings = await openSweeper(view);
+    expect(settings.getByText("/Users/fixture/projects")).toBeDefined();
+    expect(settings.getByText(/Active · last scan/)).toBeDefined();
+    expect(settings.getByText("Sweep My Project Folders is on.")).toBeDefined();
+    expect(fixture.count("list")).toBe(1);
+    expect(fixture.count("add")).toBe(0);
+
+    // The scope and permanent-deletion notice appears before any add write.
+    await view.user.type(
+      settings.getByLabelText("Folder path"),
+      "/Users/fixture/other",
+    );
+    const notice = settings.getByRole("group", {
+      name: "Before you register this folder",
+    });
+    expect(notice.textContent).toContain("/Users/fixture/other");
+    expect(notice.textContent).toContain("30 days");
+    expect(notice.textContent).toContain("90 days");
+    expect(notice.textContent).toContain("currently OFF");
+    expect(notice.textContent).toContain(".env");
+    expect(notice.textContent).toContain("Permanent removal");
+    expect(fixture.count("add")).toBe(0);
+
+    fireEvent.click(settings.getByRole("button", { name: "Add folder" }));
+    await settle();
+    expect(fixture.calls).toContainEqual({
+      command: "sweep_roots",
+      args: { request: { action: "add", path: "/Users/fixture/other" } },
+    });
+    expect(
+      settings.getByText("Registered: /Users/fixture/other"),
+    ).toBeDefined();
+    expect(settings.getByText("/Users/fixture/other")).toBeDefined();
+    // Once: the cleared input hides the notice again.
+    expect(
+      settings.queryByRole("group", {
+        name: "Before you register this folder",
+      }),
+    ).toBeNull();
+
+    const rootRow = (path: string) => {
+      const list = within(
+        settings.getByRole("list", { name: "Sweep My Project Folders" }),
+      );
+      const row = list.getByText(path).closest("li");
+      if (!row) throw new Error(`Missing project folder row for ${path}`);
+      return within(row);
+    };
+    const projectsPath = "/Users/fixture/projects";
+    const otherPath = "/Users/fixture/other";
+    fireEvent.click(
+      rootRow(projectsPath).getByRole("button", { name: "Pause" }),
+    );
+    await settle();
+    expect(fixture.count("pause")).toBe(1);
+    expect(settings.getByText("Paused: /Users/fixture/projects")).toBeDefined();
+    expect(settings.getByText(/Paused · last scan/)).toBeDefined();
+    fireEvent.click(
+      rootRow(projectsPath).getByRole("button", { name: "Resume" }),
+    );
+    await settle();
+    expect(fixture.count("resume")).toBe(1);
+    expect(
+      settings.getByText("Resumed: /Users/fixture/projects"),
+    ).toBeDefined();
+
+    fireEvent.click(rootRow(otherPath).getByRole("button", { name: "Remove" }));
+    await settle();
+    expect(fixture.count("remove")).toBe(1);
+    expect(settings.queryByText("/Users/fixture/other")).toBeNull();
+    fireEvent.click(
+      rootRow(projectsPath).getByRole("button", { name: "Remove" }),
+    );
+    await settle();
+    expect(
+      settings.getByText(
+        "No project folders registered. Sweep My Project Folders is off.",
+      ),
+    ).toBeDefined();
+    fireEvent.click(settings.getByRole("button", { name: "Load activity" }));
+    await settle();
+    expect(fixture.calls).toContainEqual({
+      command: "sweep_history",
+      args: { request: { kind: "project" } },
+    });
+    const activity = within(
+      settings.getByRole("list", { name: "Recent Project Sweep activity" }),
+    );
+    expect(activity.getByText("~/…/app/target")).toBeDefined();
+    expect(activity.getByText("Build output")).toBeDefined();
+    expect(activity.getByText("tree mtime 31 days ago")).toBeDefined();
+    expect(activity.getByText("Reclaimed 4096 bytes")).toBeDefined();
+    view.unmount();
+  });
+
+  test("each registered folder shows its state, readable scan times, candidate and protected counts with the top reason, and reclaimed size", async () => {
+    const fixture = new SweepFixture();
+    const lastScan = Date.UTC(2026, 0, 2, 3, 4, 5);
+    const nextScan = Date.UTC(2026, 0, 3, 3, 4, 5);
+    fixture.roots = [
+      {
+        ...registered("/Users/fixture/alpha"),
+        last_scan_at_ms: lastScan,
+        next_scan_at_ms: nextScan,
+        candidate_count: 7,
+        protected_count: 3,
+        top_protection_reason: "open file",
+        reclaimed_bytes: 3 * 1024 * 1024,
+      },
+      registered("/Users/fixture/beta", "paused"),
+    ];
+    const view = mountSweeper(fixture);
+    const settings = await openSweeper(view);
+    const row = (path: string) => {
+      const item = settings.getByText(path).closest("li");
+      if (!item) throw new Error(`Missing project folder row for ${path}`);
+      return item;
+    };
+    const alpha = row("/Users/fixture/alpha");
+    const beta = row("/Users/fixture/beta");
+    expect(alpha).not.toBe(beta);
+    const alphaText = alpha.textContent ?? "";
+    expect(alphaText).toContain("Active · last scan");
+    expect(alphaText).toMatch(/Jan 2, 2026.*3:04:05/);
+    expect(alphaText).toMatch(/next scan.*Jan 3, 2026.*3:04:05/);
+    expect(alphaText).not.toContain(String(lastScan));
+    expect(alphaText).not.toContain(String(nextScan));
+    expect(alphaText).toContain(
+      "7 candidates · 3 protected (open file) · 3.0 MiB reclaimed",
+    );
+    const betaText = beta.textContent ?? "";
+    expect(betaText).toContain(
+      "Paused · last scan not yet · next scan not yet",
+    );
+    expect(betaText).toContain("0 candidates · 0 protected · 0 B reclaimed");
+    expect(betaText).not.toContain("open file");
+    view.unmount();
+  });
+
+  test("a refused add shows the daemon's reason and registers nothing", async () => {
+    const fixture = new SweepFixture();
+    fixture.failNext = { code: "rejected", retryable: false };
+    const view = mountSweeper(fixture);
+    const settings = await openSweeper(view);
+    await view.user.type(
+      settings.getByLabelText("Folder path"),
+      "/Users/fixture/projects/inner",
+    );
+    fireEvent.click(settings.getByRole("button", { name: "Add folder" }));
+    await settle();
+    expect(
+      settings.getByText(
+        "The daemon refused the change. Check that the folder exists and is not inside, or containing, another registered folder.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(
+        settings.getByRole("list", { name: "Sweep My Project Folders" }),
+      ).getAllByRole("listitem"),
+    ).toHaveLength(1);
+    expect(fixture.count("add")).toBe(1);
+    view.unmount();
+  });
+
+  // The registered bridge reports a sent add whose reply is lost, or is a
+  // daemon refusal, as `uncertain`. The control reads the list again and
+  // shows the observed state instead of claiming the daemon is unreachable.
+  test("an add with an uncertain outcome reads the folder list again and shows the daemon's observed state", async () => {
+    const uncertain = { code: "uncertain", retryable: false };
+    const uncertainText =
+      "ARC could not confirm the change. The folder list below was read again from the daemon; if the change is missing, check that the folder exists and is not inside, or containing, another registered folder.";
+    const staleText =
+      "The folder list could not be read again and may be out of date.";
+    const cases = [
+      { label: "refused", committed: false, listFails: false, rows: 1 },
+      { label: "committed", committed: true, listFails: false, rows: 2 },
+      { label: "list fails", committed: true, listFails: true, rows: 1 },
+    ];
+    for (const { label, committed, listFails, rows } of cases) {
+      const fixture = new SweepFixture();
+      const view = mountSweeper(fixture);
+      const settings = await openSweeper(view);
+      expect(fixture.count("list"), label).toBe(1);
+      fixture.failNext = uncertain;
+      fixture.commitBeforeFailing = committed;
+      if (listFails)
+        fixture.failNextList = { code: "unavailable", retryable: true };
+      const added = "/Users/fixture/elsewhere";
+      await view.user.type(settings.getByLabelText("Folder path"), added);
+      fireEvent.click(settings.getByRole("button", { name: "Add folder" }));
+      await settle();
+      expect(fixture.count("add"), label).toBe(1);
+      expect(fixture.count("list"), label).toBe(2);
+      expect(settings.getByText(uncertainText), label).toBeDefined();
+      expect(
+        settings.queryByText(
+          "The daemon is not reachable. Try again once it is running.",
+        ),
+        label,
+      ).toBeNull();
+      expect(settings.queryByText(staleText) !== null, label).toBe(listFails);
+      const list = within(
+        settings.getByRole("list", { name: "Sweep My Project Folders" }),
+      );
+      expect(list.getAllByRole("listitem"), label).toHaveLength(rows);
+      expect(list.queryByText(added) !== null, label).toBe(
+        committed && !listFails,
+      );
+      view.unmount();
+    }
   });
 });

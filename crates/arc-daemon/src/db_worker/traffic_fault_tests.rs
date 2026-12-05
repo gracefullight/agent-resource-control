@@ -90,7 +90,14 @@ async fn exercise(program: &'static str, boundary: Boundary, after_commit: bool)
                 Err(error) => panic!("fixture accept: {error}"),
             };
             stream.set_nonblocking(false).unwrap();
-            let peer = crate::platform::peer_pid(&stream).unwrap();
+            // The CLI bounds each attempt to 600 ms and retries on a new
+            // connection; on a loaded host this one thread may accept the
+            // abandoned one only after its peer closed. Serve the retry.
+            let peer = match crate::platform::peer_pid(&stream) {
+                Ok(peer) => peer,
+                Err(error) if error.kind() == std::io::ErrorKind::NotConnected => continue,
+                Err(error) => panic!("fixture peer: {error}"),
+            };
             let request: Request = arc_ipc::read_message(&mut stream).unwrap();
             if request.operation == arc_ipc::governor::OPERATION_CAPABILITIES {
                 arc_ipc::write_response(
@@ -127,9 +134,14 @@ async fn exercise(program: &'static str, boundary: Boundary, after_commit: bool)
                 .unwrap();
                 continue;
             }
-            // This frozen Traffic peer predates the additive Meter operation.
-            // Keep all dropped-reply/one-execution assertions below intact.
-            if matches!(request.operation.as_str(), "meter.report" | "meter.summary") {
+            // This frozen Traffic peer predates the additive Meter operation
+            // and the Sweeper birth report (`arcctl exec cargo` now sends a
+            // cache `sweep.birth`). Keep all dropped-reply/one-execution
+            // assertions below intact.
+            if matches!(
+                request.operation.as_str(),
+                "meter.report" | "meter.summary" | arc_ipc::sweep::birth::OPERATION_BIRTH
+            ) {
                 arc_ipc::write_response(
                     &mut stream,
                     &Response::error(request.request_id, arc_ipc::ERROR_UNSUPPORTED_CAPABILITY),
@@ -298,7 +310,14 @@ async fn cancel_after_lost_grant(program: &'static str) {
                 Err(error) => panic!("grant fixture accept: {error}"),
             };
             stream.set_nonblocking(false).unwrap();
-            let peer = crate::platform::peer_pid(&stream).unwrap();
+            // The CLI bounds each attempt to 600 ms and retries on a new
+            // connection; on a loaded host this one thread may accept the
+            // abandoned one only after its peer closed. Serve the retry.
+            let peer = match crate::platform::peer_pid(&stream) {
+                Ok(peer) => peer,
+                Err(error) if error.kind() == std::io::ErrorKind::NotConnected => continue,
+                Err(error) => panic!("fixture peer: {error}"),
+            };
             let request: Request = arc_ipc::read_message(&mut stream).unwrap();
             if request.operation == arc_ipc::governor::OPERATION_CAPABILITIES {
                 arc_ipc::write_response(

@@ -140,14 +140,21 @@ fn managed_route_tracks_owned_child() {
     wrapper.completed = true;
     assert_eq!(status.code(), Some(17));
     assert_eq!(probe(&child), IdentityStatus::Missing);
-    // The resident daemon runs no Reaper unless it is explicitly configured:
-    // it accepts no registration and records no ownership or GC row.
+    // With ARC_REAPER unset the always-installed registry (sweeper.processes)
+    // records the wrapper-registered child: one Proven row bound through its
+    // job to this PID and start time, plus its owner-session lease. The child
+    // exited with 17 unsignalled, so no GC row and no Reaper decision exist.
     let database = rusqlite::Connection::open(&f.database).unwrap();
-    for table in ["resource_objects", "resource_leases", "gc_operations"] {
-        let count = format!("SELECT count(*) FROM {table}");
-        let rows: i64 = database.query_row(&count, [], |row| row.get(0)).unwrap();
-        assert_eq!(rows, 0, "{table}");
-    }
+    let all = |sql: &str| -> String { database.query_row(sql, [], |row| row.get(0)).unwrap() };
+    let (job_id, pid, start) = (job.job_id.as_str(), child.pid, &child.start_token);
+    let resource = format!("process:{job_id}");
+    let objects = "SELECT coalesce(group_concat(o.id||' '||o.resource_type||' '||o.ownership_level||' '||o.state||' '||j.child_pid||' '||j.child_start_token,';'),'') FROM resource_objects o LEFT JOIN job_lifecycle j ON j.job_id=o.resource_identity";
+    let tracked = format!("{resource} MANAGED_PROCESS PROVEN TRACKED {pid} {start}");
+    assert_eq!(all(objects), tracked);
+    let leases = "SELECT coalesce(group_concat(id||' '||resource_id||' '||state,';'),'') FROM resource_leases";
+    assert_eq!(all(leases), format!("session:{job_id} {resource} ACTIVE"));
+    let none = "SELECT (SELECT count(*) FROM gc_operations)||' '||(SELECT count(*) FROM audit_events WHERE event_type='reaper.decision')";
+    assert_eq!(all(none), "0 0");
     drop(database);
     daemon.stop(libc::SIGTERM);
     f.report();

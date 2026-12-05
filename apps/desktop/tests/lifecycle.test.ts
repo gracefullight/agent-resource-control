@@ -1,20 +1,33 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { SweepInvoke } from "@/bridge/sweep-client";
 import { desktopVisibility } from "@/shell/desktop-visibility";
 import {
   A,
   act,
   advance,
   cleanup,
+  createElement,
   deferred,
   golden,
   mountDesktop,
   NativeFixture,
+  render,
   settle,
   T,
   within,
 } from "./fixtures/desktop-test-harness";
 import { meterFixture, meterReply, nextMeter } from "./fixtures/meter-fixture";
 import { registerPolicyLifecycleCases } from "./fixtures/policy-interaction-cases";
+import { registerTelemetryStartupCases } from "./fixtures/telemetry-startup-cases";
+
+// Loaded after the harness installs the shared DOM, like the application.
+const { createSweepClient } = await import("@/bridge/sweep-client");
+const { TelemetryFirstRunPanel } = await import(
+  "@/sweeper/telemetry-first-run-panel"
+);
+const { SweeperSwitchesPanel } = await import(
+  "@/sweeper/sweeper-switches-panel"
+);
 
 afterEach(cleanup);
 
@@ -163,6 +176,8 @@ describe("production desktop component lifecycle", () => {
           "daemon_health",
           "meter_snapshot",
           "meter_summary",
+          "meter_vendor_resources",
+          "meter_savings",
           "policy_current",
           "policy_job",
           "traffic_job_diagnostics",
@@ -282,5 +297,459 @@ describe("production desktop component lifecycle", () => {
     expect(shown).toBe(1);
     if (before) Object.defineProperty(document, "hidden", before);
     else Reflect.deleteProperty(document, "hidden");
+  });
+});
+
+// SRS 17.5 / DEC-027: the first-run panel lists every collected item and
+// offers OFF with the same prominence as keeping it; OFF goes only through
+// the registered switch command, and the WebView never sends.
+describe("usage-statistics first-run panel", () => {
+  const COLLECTED = [
+    "App and daemon version",
+    "OS type and architecture",
+    "Switch states",
+    "Sweep counts and reclaimed size (ranges)",
+    "Command classification counts",
+    "Error codes",
+    "A random install ID that resets when you reinstall",
+  ];
+  const NEVER = [
+    "paths",
+    "file names",
+    "argv",
+    "project names",
+    "user names",
+    "PIDs",
+    "chat text",
+    "environment variables",
+    "IP addresses",
+  ];
+
+  test("lists every collected item and turns telemetry OFF through the registered command only", async () => {
+    const calls: { command: string; args: unknown }[] = [];
+    let revision = 0;
+    let enabled = true;
+    const invoke: SweepInvoke = async (command, args) => {
+      calls.push({ command, args });
+      const at = T + calls.length;
+      if (command === "sweep_switch_get")
+        return {
+          data: { switch: { key: "telemetry.enabled", enabled, revision } },
+          received_at_ms: at,
+        };
+      if (command === "sweep_switch_set" && args && "request" in args) {
+        const request = args.request as {
+          enabled: boolean;
+          mutation_id: string;
+        };
+        const changed = request.enabled !== enabled;
+        enabled = request.enabled;
+        if (changed) revision += 1;
+        return {
+          data: {
+            status: "COMMITTED",
+            mutation_id: request.mutation_id,
+            switch: {
+              key: "telemetry.enabled",
+              enabled,
+              revision,
+              updated_at_ms: at,
+            },
+            changed,
+            replayed: false,
+          },
+          received_at_ms: at,
+        };
+      }
+      throw new Error(`unexpected ${command}`);
+    };
+    const realFetch = globalThis.fetch;
+    let fetched = 0;
+    globalThis.fetch = (() => {
+      fetched++;
+      throw new Error("the WebView never sends");
+    }) as unknown as typeof fetch;
+    try {
+      const view = render(
+        createElement(TelemetryFirstRunPanel, {
+          sweep: createSweepClient(invoke),
+          open: true,
+        }),
+      );
+      await settle();
+      const panel = within(
+        view.getByRole("region", { name: "Share Anonymous Usage Statistics" }),
+      );
+      const collected = within(panel.getByRole("list", { name: "Collected" }));
+      expect(
+        collected.getAllByRole("listitem").map((item) => item.textContent),
+      ).toEqual(COLLECTED);
+      const never = within(
+        panel.getByRole("list", { name: "Never collected" }),
+      );
+      expect(
+        never.getAllByRole("listitem").map((item) => item.textContent),
+      ).toEqual(NEVER);
+      expect(panel.getByText("Permanent removal, no Trash.")).toBeTruthy();
+      expect(panel.getByRole("status").textContent).toBe(
+        "Anonymous usage statistics are on.",
+      );
+      const keep = panel.getByRole("button", { name: "Keep sharing" });
+      const off = panel.getByRole("button", { name: "Turn off sharing" });
+      for (const button of [keep, off]) {
+        expect(button.hasAttribute("hidden")).toBe(false);
+        expect(button.hasAttribute("disabled")).toBe(false);
+      }
+      expect(off.className).toBe(keep.className);
+      await act(async () => {
+        off.click();
+      });
+      await settle();
+      expect(panel.getByRole("status").textContent).toBe(
+        "Anonymous usage statistics are off. Unsent events were discarded.",
+      );
+      expect(calls.map((call) => call.command)).toEqual([
+        "sweep_switch_get",
+        "sweep_switch_set",
+      ]);
+      const sent = calls[1]?.args as {
+        request: {
+          key: string;
+          enabled: boolean;
+          expected_revision: number;
+          mutation_id: string;
+        };
+      };
+      expect(sent.request.key).toBe("telemetry.enabled");
+      expect(sent.request.enabled).toBe(false);
+      expect(sent.request.expected_revision).toBe(0);
+      expect(sent.request.mutation_id).toMatch(/^0-[0-9a-f]{32}$/);
+      expect(off.getAttribute("aria-pressed")).toBe("true");
+      expect(fetched).toBe(0);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test("a closed panel reads nothing", async () => {
+    let calls = 0;
+    render(
+      createElement(TelemetryFirstRunPanel, {
+        sweep: createSweepClient(async () => {
+          calls++;
+          throw new Error("closed");
+        }),
+        open: false,
+      }),
+    );
+    await settle();
+    expect(calls).toBe(0);
+  });
+});
+
+describe("first-run usage-statistics panel at application startup", () => {
+  registerTelemetryStartupCases();
+});
+
+// AT-GUI-03 item 1 (phase-3-closeout Lane C): the Sweeper switch panel
+// shows only the value the daemon confirmed. A daemon refusal restores the
+// previous state, shows the daemon's reason beside the switch and is never
+// re-sent automatically; a lost acknowledgement is an unknown outcome
+// followed by one read-back.
+describe("Sweeper switch panel rollback (AT-GUI-03)", () => {
+  const DOCKER = "Sweep Unused Docker Resources";
+  const MAX_REVISION = Number.MAX_SAFE_INTEGER;
+  type Setting = { enabled: boolean; revision: number };
+  type SetRequest = {
+    key: string;
+    enabled: boolean;
+    expected_revision: number;
+    mutation_id: string;
+  };
+
+  // A daemon whose sweeper.docker setting is seeded; every other key reads
+  // its default. `reply` answers the one sweep_switch_set call.
+  function daemon(
+    docker: Setting,
+    reply: (request: SetRequest) => Promise<unknown>,
+  ) {
+    const calls: { command: string; args: unknown }[] = [];
+    const settings = new Map<string, Setting>([["sweeper.docker", docker]]);
+    const state = (key: string) => {
+      const value = settings.get(key);
+      return value
+        ? { key, ...value, updated_at_ms: T }
+        : { key, enabled: !DEFAULT_OFF.has(key), revision: 0 };
+    };
+    const invoke: SweepInvoke = async (command, args) => {
+      calls.push({ command, args });
+      if (command === "sweep_switch_get" && args && "key" in args)
+        return { data: { switch: state(args.key) }, received_at_ms: T };
+      if (command === "sweep_switch_set" && args && "request" in args)
+        return reply(args.request as SetRequest);
+      throw { code: "unsupported", retryable: false };
+    };
+    return {
+      calls,
+      settings,
+      state,
+      invoke,
+      sets: () => calls.filter((call) => call.command === "sweep_switch_set"),
+      gets: (key: string) =>
+        calls.filter(
+          (call) =>
+            call.command === "sweep_switch_get" &&
+            (call.args as { key: string }).key === key,
+        ).length,
+    };
+  }
+  const firstSet = (fake: ReturnType<typeof daemon>) => {
+    const call = fake.sets()[0];
+    if (!call) throw new Error("no sweep_switch_set call");
+    return (call.args as { request: SetRequest }).request;
+  };
+  const DEFAULT_OFF = new Set([
+    "sweeper.scan_only",
+    "sweeper.project_roots",
+    "sweeper.dependency_dirs",
+    "sweeper.docker_named_volumes",
+    "sweeper.shared_cache",
+  ]);
+  // The first-run notice was already answered, so OFF and ON write at once.
+  const acknowledged = () => {
+    const values = new Map([["arc.firstRun.v1", "acknowledged"]]);
+    return {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+    };
+  };
+  async function mount(fake: ReturnType<typeof daemon>) {
+    const view = render(
+      createElement(SweeperSwitchesPanel, {
+        sweep: createSweepClient(fake.invoke),
+        open: true,
+        firstRunStorage: acknowledged(),
+      }),
+    );
+    await settle();
+    const panel = within(
+      view.getByRole("region", { name: "Sweeper Switches" }),
+    );
+    const control = panel.getByRole("switch", { name: DOCKER });
+    const status = () => {
+      const id = control.getAttribute("aria-describedby") ?? "";
+      const element = document.getElementById(id);
+      expect(element?.getAttribute("role")).toBe("status");
+      return element?.textContent;
+    };
+    return { view, panel, control, status };
+  }
+  const refusal = (
+    request: SetRequest,
+    status: "CONFLICT" | "REJECTED",
+    reason: string,
+    current: { key: string; enabled: boolean; revision: number },
+  ) => ({
+    data: {
+      status,
+      mutation_id: request.mutation_id,
+      switch: { ...current, updated_at_ms: T },
+      reason,
+    },
+    received_at_ms: T,
+  });
+
+  test("REVISION_EXHAUSTED rolls the switch back to the daemon's value, shows the cause and never re-writes", async () => {
+    const answer = deferred<unknown>();
+    const fake = daemon(
+      { enabled: true, revision: MAX_REVISION },
+      () => answer.promise,
+    );
+    const { panel, control, status } = await mount(fake);
+    // Starting value: the daemon's confirmed ON.
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(control.getAttribute("aria-disabled")).toBe("false");
+    expect(status()).toBe("On");
+    // Every control is a switch: no numeric input exists (DEC-020).
+    expect(panel.queryAllByRole("spinbutton")).toHaveLength(0);
+    expect(panel.queryAllByRole("textbox")).toHaveLength(0);
+
+    await act(async () => {
+      control.click();
+    });
+    await settle();
+    // Pending: only this switch is applying, and it still shows ON.
+    expect(status()).toBe("Applying…");
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(control.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      panel
+        .getByRole("switch", { name: "Delete Abandoned Worktrees" })
+        .getAttribute("aria-disabled"),
+    ).toBe("false");
+    expect(fake.sets()).toHaveLength(1);
+    const sent = firstSet(fake);
+    expect(sent.key).toBe("sweeper.docker");
+    expect(sent.enabled).toBe(false);
+    expect(sent.expected_revision).toBe(MAX_REVISION);
+
+    await act(async () => {
+      answer.resolve(
+        refusal(
+          sent,
+          "REJECTED",
+          "REVISION_EXHAUSTED",
+          fake.state("sweeper.docker"),
+        ),
+      );
+    });
+    await settle();
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(status()).toBe(
+      "Not changed: ARC can no longer record changes to this switch. Nothing was changed.",
+    );
+    // A retry cannot succeed, so none is offered and nothing is re-sent.
+    expect(control.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      control.click();
+    });
+    await settle();
+    await settle();
+    expect(fake.sets()).toHaveLength(1);
+    expect(control.getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("REVISION_CONFLICT shows the setting changed elsewhere and keeps the switch usable", async () => {
+    const answer = deferred<unknown>();
+    const fake = daemon({ enabled: false, revision: 3 }, () => answer.promise);
+    const { control, status } = await mount(fake);
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    await act(async () => {
+      control.click();
+    });
+    await settle();
+    expect(status()).toBe("Applying…");
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    const sent = firstSet(fake);
+    expect(sent.enabled).toBe(true);
+    expect(sent.expected_revision).toBe(3);
+    // arcctl turned it ON and then OFF in between: revision 5, OFF.
+    fake.settings.set("sweeper.docker", { enabled: false, revision: 5 });
+    await act(async () => {
+      answer.resolve(
+        refusal(
+          sent,
+          "CONFLICT",
+          "REVISION_CONFLICT",
+          fake.state("sweeper.docker"),
+        ),
+      );
+    });
+    await settle();
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    expect(status()).toBe(
+      "Not changed: this switch was changed elsewhere (for example arcctl). Showing the current setting.",
+    );
+    expect(control.getAttribute("aria-disabled")).toBe("false");
+    await settle();
+    expect(fake.sets()).toHaveLength(1);
+  });
+
+  test("a lost acknowledgement is shown as an unknown outcome and the switch is read again", async () => {
+    const answer = deferred<unknown>();
+    const fake = daemon({ enabled: true, revision: 7 }, () => answer.promise);
+    const { control, status } = await mount(fake);
+    expect(fake.gets("sweeper.docker")).toBe(1);
+    await act(async () => {
+      control.click();
+    });
+    await settle();
+    expect(status()).toBe("Applying…");
+    // The daemon committed OFF, but the reply was lost on the way back.
+    fake.settings.set("sweeper.docker", { enabled: false, revision: 8 });
+    await act(async () => {
+      answer.reject({ code: "uncertain", retryable: false });
+    });
+    await settle();
+    expect(fake.gets("sweeper.docker")).toBe(2);
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    expect(status()).toBe(
+      "Outcome unknown: ARC could not confirm the change. Showing the setting read again from ARC.",
+    );
+    expect(fake.sets()).toHaveLength(1);
+  });
+
+  test("the first ON of a destructive switch shows the first-run notice once before writing", async () => {
+    const fake = daemon({ enabled: false, revision: 2 }, async (request) => ({
+      data: {
+        status: "COMMITTED",
+        mutation_id: request.mutation_id,
+        switch: {
+          key: request.key,
+          enabled: request.enabled,
+          revision: request.expected_revision + 1,
+          updated_at_ms: T,
+        },
+        changed: true,
+        replayed: false,
+      },
+      received_at_ms: T,
+    }));
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+    };
+    const view = render(
+      createElement(SweeperSwitchesPanel, {
+        sweep: createSweepClient(fake.invoke),
+        open: true,
+        firstRunStorage: storage,
+      }),
+    );
+    await settle();
+    const panel = within(
+      view.getByRole("region", { name: "Sweeper Switches" }),
+    );
+    const control = panel.getByRole("switch", { name: DOCKER });
+    await act(async () => {
+      control.click();
+    });
+    await settle();
+    const notice = panel.getByRole("group", {
+      name: "Before you turn on automatic deletion",
+    });
+    expect(notice.textContent).toContain("Permanent removal, no Trash.");
+    expect(fake.sets()).toHaveLength(0);
+    const confirm = within(notice).getByRole("button", { name: "Turn on" });
+    const cancel = within(notice).getByRole("button", { name: "Keep off" });
+    expect(confirm.className).toBe(cancel.className);
+    await act(async () => {
+      confirm.click();
+    });
+    await settle();
+    expect(fake.sets()).toHaveLength(1);
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(values.get("arc.firstRun.v1")).toBe("acknowledged");
+    expect(
+      panel.queryByRole("group", {
+        name: "Before you turn on automatic deletion",
+      }),
+    ).toBeNull();
+  });
+
+  test("a closed panel reads nothing", async () => {
+    let calls = 0;
+    render(
+      createElement(SweeperSwitchesPanel, {
+        sweep: createSweepClient(async () => {
+          calls++;
+          throw new Error("closed");
+        }),
+        open: false,
+      }),
+    );
+    await settle();
+    expect(calls).toBe(0);
   });
 });

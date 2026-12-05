@@ -63,6 +63,7 @@ fn inspect(socket: &Path, job: &JobId) -> Result<Inspected, Failure> {
     };
     use arc_ipc::traffic::native;
     let mut selected = None;
+    use arc_ipc::traffic::catalogue;
     for (cap_operation, operation, capability) in [
         (
             native::OPERATION_DIAGNOSTICS_CAPABILITIES,
@@ -100,7 +101,33 @@ fn inspect(socket: &Path, job: &JobId) -> Result<Inspected, Failure> {
     let continuity = arc_ipc::client::Continuity::default();
     let mut session = Session::connect_until(socket, deadline, &|| false, Some(&continuity))?;
     let value = session.exchange(&query, &|| false)?;
-    let result = decode_result(&value, job).map_err(|_| Failure::InvalidReply)?;
+    let mut result = decode_result(&value, job).map_err(|_| Failure::InvalidReply)?;
+    // A native v1 reply may be the projection of a catalogue record; a daemon
+    // advertising the v2 diagnostics capability names its exact reason.
+    if operation == native::OPERATION_DIAGNOSTICS_JOB
+        && result
+            .classification
+            .is_some_and(|c| c.reason == arc_ipc::Reason::CompoundLocal)
+        && probe(catalogue::OPERATION_DIAGNOSTICS_CAPABILITIES)
+            .ok()
+            .and_then(|value| serde_json::from_value::<Capabilities>(value).ok())
+            .is_some_and(|caps| caps.capability == catalogue::DIAGNOSTICS_CAPABILITY)
+    {
+        let mut exact = Request::new(crate::request_id(), catalogue::OPERATION_DIAGNOSTICS_JOB);
+        exact.payload = query.payload.clone();
+        if let Some(read) = session
+            .exchange(&exact, &|| false)
+            .ok()
+            .and_then(|value| decode_result(&value, job).ok())
+            .filter(|read| read.clone().before_catalogue().classification == result.classification)
+        {
+            result = read;
+        }
+    }
+    // A projected DEV_SERVER or WATCH record is re-read exactly (TRF-019).
+    if let Some(read) = long_lease::exact(probe, &mut session, &query.payload, job, &result) {
+        result = read;
+    }
     if result.classification.is_some_and(|c| {
         (operation != native::OPERATION_DIAGNOSTICS_JOB && c.is_native_tool())
             || (operation == OPERATION_JOB && c.is_python_test())
@@ -117,6 +144,8 @@ fn inspect(socket: &Path, job: &JobId) -> Result<Inspected, Failure> {
 mod decision;
 #[path = "diagnostics/history.rs"]
 mod history;
+#[path = "diagnostics/long_lease.rs"]
+mod long_lease;
 
 #[cfg(test)]
 #[path = "diagnostics/tests.rs"]

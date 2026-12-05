@@ -198,8 +198,21 @@ func TestSeed(t *testing.T) {}
 
 fn snapshot_build(source: &Path, destination: &Path) {
     assert!(!destination.exists(), "case build cache must be new");
-    // Darwin cp clones files on APFS and falls back to a regular copy on
-    // filesystems without clone support. Neither path shares writable inodes.
+    // Clone the entire immutable tree in one APFS operation. The new tree
+    // has private inodes and keeps compiler mtimes. Other filesystems use cp.
+    let src = std::ffi::CString::new(source.as_os_str().as_bytes()).unwrap();
+    let dst = std::ffi::CString::new(destination.as_os_str().as_bytes()).unwrap();
+    if unsafe { libc::clonefile(src.as_ptr(), dst.as_ptr(), 0) } == 0 {
+        return;
+    }
+    let error = std::io::Error::last_os_error();
+    assert!(
+        matches!(
+            error.raw_os_error(),
+            Some(libc::ENOTSUP | libc::EXDEV | libc::ENOSYS)
+        ),
+        "clone Go fixture: {error}"
+    );
     let mut command = Command::new("/bin/cp");
     command.arg("-cR").arg(source).arg(destination);
     let result = super::owned::fixture_output(&mut command).unwrap();
@@ -388,7 +401,11 @@ pub fn direct(project: &Path, executable: &Path, argv: &[String], input: &[u8]) 
         .stderr(Stdio::piped());
     configure(project, &mut command);
     let mut child = super::owned::GoChild::spawn(&mut command).unwrap();
-    child.child.stdin.take().unwrap().write_all(input).unwrap();
+    // Go never reads stdin; a fast failing build can exit before this write.
+    match child.child.stdin.take().unwrap().write_all(input) {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => panic!("{error}"),
+        _ => (),
+    }
     child.wait_with_output().unwrap()
 }
 
@@ -396,7 +413,7 @@ pub fn direct(project: &Path, executable: &Path, argv: &[String], input: &[u8]) 
 mod cache_tests {
     use super::*;
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn go_failed_tool_discards_build_cache_and_preserves_observer_evidence() {
         let root = std::env::temp_dir().join(format!(
             "arc-go-failed-cache-{}",
@@ -428,7 +445,7 @@ mod cache_tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn go_cache_seed_is_independent_of_case_writes() {
         let root = std::env::temp_dir().join(format!(
             "arc-go-cache-{}",
@@ -449,7 +466,7 @@ mod cache_tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn go_native_seed_is_prepared_once_and_case_build_caches_are_isolated() {
         let barrier = std::sync::Barrier::new(2);
         let (first, second) = std::thread::scope(|scope| {

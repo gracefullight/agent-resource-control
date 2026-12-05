@@ -64,11 +64,30 @@ fn dead_owner_unknown_child_is_retained_then_released_once_after_durable_grace()
         .map(Result::unwrap)
         .collect();
     assert_eq!(
-        events,
+        events
+            .iter()
+            .filter(|(name, _)| name.starts_with("TRAFFIC_"))
+            .cloned()
+            .collect::<Vec<_>>(),
         vec![
             ("TRAFFIC_UNKNOWN_OWNER".into(), 20),
             ("TRAFFIC_POLICY_TERMINAL".into(), 120),
-            ("TRAFFIC_GRACE_EXPIRED".into(), 120)
+            ("TRAFFIC_GRACE_EXPIRED".into(), 120),
+        ]
+    );
+    let mut job_events: Vec<_> = events
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("job."))
+        .collect();
+    job_events.sort();
+    assert_eq!(
+        job_events,
+        vec![
+            ("job.admitted".into(), 10),
+            ("job.classified".into(), 10),
+            ("job.classified".into(), 11),
+            ("job.queued".into(), 10),
+            ("job.queued".into(), 11),
         ]
     );
     assert_eq!(generation(&poll_job(&mut c, 2, 121, &policy)), 2);

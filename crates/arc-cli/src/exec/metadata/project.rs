@@ -35,7 +35,7 @@ mod remote;
 #[path = "root.rs"]
 mod root;
 #[path = "store.rs"]
-mod store;
+pub(crate) mod store;
 #[path = "validate.rs"]
 mod validate;
 

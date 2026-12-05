@@ -18,12 +18,25 @@
 //! runaway agent's start storm is bounded to two starts per second per class
 //! after its first burst. The burst is far above the window, so ordinary use
 //! and every existing queue (up to 101 waiters) never meets the bucket.
+//!
+//! WATCH long-lease starts (TRF-019, `crate::long_lease`) are limited by the
+//! same bucket under the class name `watch` (`watch=2`), with their own
+//! default of [`DEFAULT_WATCH_BURST`] starts and then
+//! [`DEFAULT_WATCH_TOKENS_PER_MINUTE`] per minute: an agent that restarts a
+//! watcher in a loop is held, an ordinary session never is. A uniform value
+//! applies to `watch` too. The WATCH burst is not tied to a short-job window,
+//! so it may be smaller than the long-lease window; DEV_SERVER starts are
+//! never rate limited. The decision reason of a held WATCH start is the
+//! existing `start_rate` reason.
 use std::ffi::OsStr;
 
 pub const DEFAULT_TOKENS_PER_MINUTE: u32 = 120;
 pub const DEFAULT_BURST: u32 = 120;
 pub const MAX_TOKENS_PER_MINUTE: u32 = 60_000;
 pub const MAX_BURST: u32 = 10_000;
+/// WATCH lease starts (TRF-019): four at once, then one every five seconds.
+pub const DEFAULT_WATCH_TOKENS_PER_MINUTE: u32 = 12;
+pub const DEFAULT_WATCH_BURST: u32 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StartRate {
@@ -71,15 +84,32 @@ impl StartRate {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StartRatePolicy {
     pub build: StartRate,
     pub test: StartRate,
     pub lint: StartRate,
     pub typecheck: StartRate,
+    /// WATCH long-lease starts (TRF-019).
+    pub watch: StartRate,
 }
 
-/// Every class, in the order of `Policy`.
+impl Default for StartRatePolicy {
+    fn default() -> Self {
+        Self {
+            build: StartRate::default(),
+            test: StartRate::default(),
+            lint: StartRate::default(),
+            typecheck: StartRate::default(),
+            watch: StartRate {
+                tokens_per_minute: Some(DEFAULT_WATCH_TOKENS_PER_MINUTE),
+                burst: Some(DEFAULT_WATCH_BURST),
+            },
+        }
+    }
+}
+
+/// Every short-job class, in the order of `Policy`; each has a window.
 pub const CLASSES: [crate::TrafficClass; 4] = [
     crate::TrafficClass::Build,
     crate::TrafficClass::Test,
@@ -94,13 +124,13 @@ impl StartRatePolicy {
     pub fn parse(rate: Option<&OsStr>, burst: Option<&OsStr>) -> Result<Self, &'static str> {
         let mut policy = Self::default();
         if let Some(rate) = rate {
-            for (class, value) in entries(rate, MAX_TOKENS_PER_MINUTE)? {
-                policy.class_mut(class).tokens_per_minute = Some(value);
+            for (bucket, value) in entries(rate, MAX_TOKENS_PER_MINUTE)? {
+                policy.bucket_mut(bucket).tokens_per_minute = Some(value);
             }
         }
         if let Some(burst) = burst {
-            for (class, value) in entries(burst, MAX_BURST)? {
-                policy.class_mut(class).burst = Some(value);
+            for (bucket, value) in entries(burst, MAX_BURST)? {
+                policy.bucket_mut(bucket).burst = Some(value);
             }
         }
         Ok(policy)
@@ -130,6 +160,24 @@ impl StartRatePolicy {
         }
     }
 
+    /// The WATCH long-lease bucket (TRF-019); DEV_SERVER starts are unlimited.
+    pub fn lease(&self, class: crate::long_lease::LeaseClass) -> StartRate {
+        match class {
+            crate::long_lease::LeaseClass::Watch => self.watch,
+            crate::long_lease::LeaseClass::DevServer => StartRate {
+                tokens_per_minute: None,
+                burst: None,
+            },
+        }
+    }
+
+    fn bucket_mut(&mut self, bucket: Bucket) -> &mut StartRate {
+        match bucket {
+            Bucket::Class(class) => self.class_mut(class),
+            Bucket::Watch => &mut self.watch,
+        }
+    }
+
     fn class_mut(&mut self, class: crate::TrafficClass) -> &mut StartRate {
         match class {
             crate::TrafficClass::Build => &mut self.build,
@@ -150,20 +198,30 @@ fn decimal(text: &str, max: u32) -> Result<u32, &'static str> {
         .ok_or(INVALID)
 }
 
-fn entries(value: &OsStr, max: u32) -> Result<Vec<(crate::TrafficClass, u32)>, &'static str> {
+/// One configured bucket: a short-job class or the WATCH long lease.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bucket {
+    Class(crate::TrafficClass),
+    Watch,
+}
+
+fn entries(value: &OsStr, max: u32) -> Result<Vec<(Bucket, u32)>, &'static str> {
     let text = value.to_str().ok_or(INVALID)?;
     if !text.contains('=') {
         let value = decimal(text, max)?;
-        return Ok(CLASSES.map(|c| (c, value)).to_vec());
+        let mut all = CLASSES.map(|c| (Bucket::Class(c), value)).to_vec();
+        all.push((Bucket::Watch, value));
+        return Ok(all);
     }
     let mut seen = Vec::new();
     for item in text.split(',') {
         let (name, number) = item.split_once('=').ok_or(INVALID)?;
         let class = match name {
-            "build" => crate::TrafficClass::Build,
-            "test" => crate::TrafficClass::Test,
-            "lint" => crate::TrafficClass::Lint,
-            "typecheck" => crate::TrafficClass::Typecheck,
+            "build" => Bucket::Class(crate::TrafficClass::Build),
+            "test" => Bucket::Class(crate::TrafficClass::Test),
+            "lint" => Bucket::Class(crate::TrafficClass::Lint),
+            "typecheck" => Bucket::Class(crate::TrafficClass::Typecheck),
+            "watch" => Bucket::Watch,
             _ => return Err(INVALID),
         };
         if seen.iter().any(|(c, _)| *c == class) {
@@ -236,6 +294,43 @@ mod tests {
                 .validate(&wide),
             Err(INVALID)
         );
+    }
+
+    #[test]
+    fn watch_has_its_own_named_bucket_and_dev_server_is_never_rate_limited() {
+        let default = StartRatePolicy::default();
+        assert_eq!(
+            default.lease(crate::long_lease::LeaseClass::Watch),
+            StartRate {
+                tokens_per_minute: Some(DEFAULT_WATCH_TOKENS_PER_MINUTE),
+                burst: Some(DEFAULT_WATCH_BURST),
+            }
+        );
+        let dev = default.lease(crate::long_lease::LeaseClass::DevServer);
+        assert_eq!(dev.next_token_ms(&[1, 1, 1, 1], 1), None);
+        let named = StartRatePolicy::parse(os("watch=30"), os("watch=1")).unwrap();
+        assert_eq!(
+            named.watch,
+            StartRate {
+                tokens_per_minute: Some(30),
+                burst: Some(1)
+            }
+        );
+        assert_eq!(named.build, StartRate::default());
+        // The WATCH burst is not bound to a window.
+        assert_eq!(named.validate(&Policy::default()), Ok(()));
+        let uniform = StartRatePolicy::parse(os("6"), None).unwrap();
+        assert_eq!(uniform.watch.tokens_per_minute, Some(6));
+        assert_eq!(uniform.watch.burst, Some(DEFAULT_WATCH_BURST));
+        for bad in ["dev_server=1", "watch=0", "watch=1,watch=2", "WATCH=1"] {
+            assert_eq!(StartRatePolicy::parse(os(bad), None), Err(INVALID), "{bad}");
+        }
+        // One start inside the burst of one holds the next for one interval.
+        let watch = named.watch;
+        assert_eq!(watch.interval_ms(), Some(2_000));
+        assert!(watch.next_token_ms(&[], 10_000).unwrap() <= 10_000);
+        assert_eq!(watch.next_token_ms(&[10_000], 10_500), Some(12_000));
+        assert!(watch.next_token_ms(&[10_000], 12_000).unwrap() <= 12_000);
     }
 
     #[test]

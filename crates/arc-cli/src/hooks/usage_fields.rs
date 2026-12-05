@@ -19,11 +19,13 @@
 //! While the daemon also holds `arc_ipc::meter::usage::ADVERTISEMENT_V2`, the
 //! session digest of `super::session_key::digest` (lane B) follows as
 //! `--arc-session <64 hex>` after the overhead. The raw session id is read
-//! only there and never leaves this process.
-use super::{event_key, Vendor};
+//! only there and never leaves this process. With a session, the record
+//! path of `super::record_path::observed` (Lane A) follows as
+//! `--arc-record <path>` (conversation-cache contract).
+use super::Vendor;
 use arc_ipc::{
     jobs::usage,
-    meter::usage::{ADVERTISEMENT, ADVERTISEMENT_V2, CODEX_ADVERTISEMENT},
+    meter::usage::{ADVERTISEMENT, ADVERTISEMENT_V2},
 };
 use serde_json::Value;
 use std::time::Instant;
@@ -42,43 +44,53 @@ pub(super) fn annotate(vendor: Vendor, event: &Value, started: Instant, response
     let Some(daemon) = advertiser::holder(&socket, ADVERTISEMENT) else {
         return response;
     };
-    if matches!(vendor, Vendor::Codex)
-        && advertiser::holder(&socket, CODEX_ADVERTISEMENT) != Some(daemon)
+    if vendor
+        .adapter()
+        .usage_capability()
+        .is_some_and(|capability| advertiser::holder(&socket, capability) != Some(daemon))
     {
         return response;
     }
     let session = (advertiser::holder(&socket, ADVERTISEMENT_V2) == Some(daemon))
         .then(|| super::session_key::digest(vendor, event))
         .flatten();
-    annotated(vendor, started, session.as_ref(), response)
+    let record = session
+        .as_ref()
+        .and_then(|_| super::record_path::observed(vendor, event));
+    annotated(
+        vendor,
+        started,
+        (session.as_ref(), record.as_deref()),
+        response,
+    )
 }
 
 fn annotated(
     vendor: Vendor,
     started: Instant,
-    session: Option<&usage::SessionKey>,
+    (session, record): (Option<&usage::SessionKey>, Option<&str>),
     mut response: Value,
 ) -> Value {
-    let adapter = match vendor {
-        Vendor::Claude => event_key::CLAUDE,
-        Vendor::Codex => event_key::CODEX,
-        Vendor::Cursor => event_key::CURSOR,
-    };
-    let Some(stored) = usage::Vendor::from_adapter(adapter) else {
+    let adapter = vendor.adapter();
+    let Some(stored) = usage::Vendor::from_adapter(adapter.identity_tag()) else {
         return response;
     };
-    let slot = match vendor {
-        Vendor::Claude | Vendor::Codex => response
-            .get_mut("hookSpecificOutput")
-            .and_then(|v| v.get_mut("updatedInput")),
-        Vendor::Cursor => response.get_mut("updated_input"),
-    }
-    .and_then(|input| input.get_mut("command"));
+    let slot = adapter
+        .rewritten_command_pointer()
+        .and_then(|pointer| response.pointer_mut(pointer));
     let Some(Value::String(command)) = slot else {
         return response;
     };
     let overhead = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    if let Some(annotated) = with_fields(command, stored, overhead, session) {
+    if let Some(mut annotated) = with_fields(command, stored, overhead, session) {
+        if let Some(record) = record.filter(|_| session.is_some()) {
+            // The separator after this run's own options, not one inside
+            // the managed command.
+            let base = annotated.rfind(KEYED).unwrap_or(0);
+            if let Some(at) = annotated[base..].find(" -- ") {
+                annotated.insert_str(base + at, &super::record_path::option(record));
+            }
+        }
         *command = annotated;
     }
     response
@@ -164,7 +176,7 @@ mod tests {
         let command = format!("'/a' hook-exec --arc-event {KEY} -- cargo test");
         let claude = json!({"hookSpecificOutput":{"hookEventName":"PreToolUse",
             "updatedInput":{"command":command,"description":"d"}}});
-        let out = annotated(Vendor::Claude, started, None, claude.clone());
+        let out = annotated(Vendor::Claude, started, (None, None), claude.clone());
         let mut restored = out.clone();
         restored["hookSpecificOutput"]["updatedInput"]["command"] = json!(command);
         assert_eq!(restored, claude);
@@ -179,7 +191,7 @@ mod tests {
             .unwrap();
         assert!(options.parse::<u64>().is_ok(), "{rewritten}");
         let cursor = json!({"updated_input":{"command":command}});
-        let out = annotated(Vendor::Cursor, started, None, cursor);
+        let out = annotated(Vendor::Cursor, started, (None, None), cursor);
         assert!(out["updated_input"]["command"]
             .as_str()
             .unwrap()
@@ -187,12 +199,12 @@ mod tests {
         // A response without a keyed command, or another shape, is untouched.
         let plain = json!({"updated_input":{"command":"'/a' hook-exec -- cargo build"}});
         assert_eq!(
-            annotated(Vendor::Cursor, started, None, plain.clone()),
+            annotated(Vendor::Cursor, started, (None, None), plain.clone()),
             plain
         );
         let other = json!({"permission":"allow"});
         assert_eq!(
-            annotated(Vendor::Claude, started, None, other.clone()),
+            annotated(Vendor::Claude, started, (None, None), other.clone()),
             other
         );
     }

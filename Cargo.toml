@@ -33,7 +33,16 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
 sha2 = "0.11"
+# VND-016: detached Ed25519 package signatures, verification only in
+# production (default features off: no precomputed tables, no rand).
+ed25519-dalek = { version = "3.0", default-features = false }
 tokio = { version = "1", default-features = false, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+# Lane C (ADR-017): TLS for the daemon's usage-statistics sender. ring is
+# the only provider (no aws-lc-rs, no reqwest TLS features); certificates
+# come from explicit configuration or committed fixture PEMs (no rcgen).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls-pki-types = { version = "1", features = ["std"] }
 # Used only by contract tests/export; never linked into a production crate.
 ts-rs = { version = "=12.0.1", default-features = false, features = ["serde-compat"] }
 

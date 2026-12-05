@@ -218,6 +218,7 @@ async fn governor_enqueue_refreshes_lineage_after_anchor_attaches() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let attachment = JobRequest::Attach {
         job_id: f.id(1),
@@ -325,6 +326,7 @@ async fn governor_poll_refreshes_lineage_after_root_permit_releases() {
                 project: None,
                 event: None,
                 usage: None,
+                scheduling: None,
             },
             &repository::OwnerEvidence::gather(&nested_owner),
             &arc_traffic::Policy::default(),

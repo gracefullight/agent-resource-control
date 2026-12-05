@@ -6,10 +6,8 @@ import {
   REASONS,
 } from "@/bridge/desktop-contract.constants";
 import type {
-  GetGovernorSwitchRequest,
   GovernorMutationResult,
   GovernorSwitchReadResult,
-  SetGovernorSwitchRequest,
 } from "@/bridge/governor.generated";
 import {
   boundedGovernorValue,
@@ -22,15 +20,25 @@ import type { JobMeterSummary } from "@/bridge/job-meter.types";
 import { isJobMeterSummary } from "@/bridge/job-meter-contract";
 import type { MeterSnapshot } from "@/bridge/meter.types";
 import { isMeterSnapshot } from "@/bridge/meter-contract";
+import { pluginSwitchReplyGuard } from "@/bridge/plugin-switch-contract";
+import type {
+  PluginCatalogueReport,
+  PluginSwitchMutation,
+} from "@/bridge/plugins.generated";
+import { isPluginCatalogueReport } from "@/bridge/plugins-contract";
 import type { EffectivePolicy, JobPolicyResult } from "@/bridge/policy.types";
 import { isEffectivePolicy, isJobPolicyResult } from "@/bridge/policy-contract";
+import type { SavingsReport } from "@/bridge/savings.types";
+import { isSavingsReport } from "@/bridge/savings-contract";
 import type { DiagnosticResult } from "@/bridge/traffic-scripts.generated";
 import { isTrafficDiagnosticResult } from "@/bridge/traffic-scripts-contract";
 import type {
   CreditLink,
   DaemonHealth,
   DesktopClient,
+  DesktopCommand,
   DesktopError,
+  DesktopInvoke,
   DesktopMetadata,
   IdentityObservation,
   JobDetail,
@@ -41,33 +49,10 @@ import type {
   Received,
   RecentJobs,
 } from "@/bridge/types";
+import type { VendorResources } from "@/bridge/vendor-resources.types";
+import { isVendorResources } from "@/bridge/vendor-resources-contract";
 
-export type DesktopCommand =
-  | "traffic_job_diagnostics"
-  | "governor_get_switch"
-  | "governor_set_switch"
-  | "policy_current"
-  | "policy_job"
-  | "daemon_health"
-  | "meter_snapshot"
-  | "meter_summary"
-  | "recent_jobs"
-  | "job_by_id"
-  | "desktop_metadata"
-  | "open_credit_link"
-  | "open_dashboard"
-  | "hide_dashboard"
-  | "quit_desktop";
-
-// Injection seam for deterministic tests; consumers get only the fixed methods.
-export type DesktopInvoke = (
-  command: DesktopCommand,
-  args?:
-    | { job_id: JobId }
-    | { link: CreditLink }
-    | { query: GetGovernorSwitchRequest }
-    | { request: SetGovernorSwitchRequest },
-) => Promise<unknown>;
+export type { DesktopCommand, DesktopInvoke } from "@/bridge/types";
 
 function exactObject(
   value: unknown,
@@ -128,7 +113,7 @@ export function isDaemonHealth(value: unknown): value is DaemonHealth {
     exactObject(value, ["daemon", "protocol_version", "sweeper"]) &&
     value.daemon === "running" &&
     value.protocol_version === 1 &&
-    value.sweeper === "off"
+    member(value.sweeper, ["off", "on", "scan_only"] as const)
   );
 }
 export function isReceived<T>(
@@ -357,10 +342,7 @@ export function createDesktopClient(
   async function read<T>(
     command: DesktopCommand,
     validate: (value: unknown) => value is T,
-    args?:
-      | { job_id: JobId }
-      | { query: GetGovernorSwitchRequest }
-      | { request: SetGovernorSwitchRequest },
+    args?: Parameters<DesktopInvoke>[1],
   ): Promise<T> {
     try {
       const reply = await nativeInvoke(command, args);
@@ -458,6 +440,33 @@ export function createDesktopClient(
       read("meter_snapshot", (value): value is Received<MeterSnapshot> =>
         isReceived(value, isMeterSnapshot),
       ),
+    meterVendorResources: () =>
+      read(
+        "meter_vendor_resources",
+        (value): value is Received<VendorResources> =>
+          isReceived(value, isVendorResources),
+      ),
+    meterSavings: () =>
+      read("meter_savings", (value): value is Received<SavingsReport> =>
+        isReceived(value, isSavingsReport),
+      ),
+    pluginsList: (options) =>
+      read(
+        "plugins_list",
+        (value): value is Received<PluginCatalogueReport> =>
+          isReceived(value, isPluginCatalogueReport),
+        options?.catalogueInfo ? { catalogue_info: true } : undefined,
+      ),
+    pluginsSwitchSet: async (request) => {
+      const ok = pluginSwitchReplyGuard(request);
+      if (!ok) throw invalidRequest();
+      return read(
+        "plugins_switch_set",
+        (value): value is Received<PluginSwitchMutation> =>
+          isReceived(value, ok),
+        { request },
+      );
+    },
     daemonHealth: () =>
       read("daemon_health", (value): value is Received<DaemonHealth> =>
         isReceived(value, isDaemonHealth),

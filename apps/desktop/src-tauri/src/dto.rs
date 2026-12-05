@@ -21,17 +21,12 @@ pub enum DaemonRunning {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SweeperOff {
-    Off,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DaemonHealth {
     pub daemon: DaemonRunning,
     pub protocol_version: u32,
-    pub sweeper: SweeperOff,
+    /// Derived by the daemon: `off`, `on` or `scan_only`.
+    pub sweeper: arc_ipc::sweep::SweeperHealth,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -4,6 +4,7 @@
 //! JSON object. The protocol version is 1 and a frame may not exceed 1 MiB.
 //! Classification command text is transient and never sent to storage or logs.
 
+pub mod audit;
 #[cfg(unix)]
 pub mod client;
 pub mod coalescing;
@@ -12,10 +13,12 @@ pub mod governor;
 pub mod jobs;
 pub mod locality;
 pub mod meter;
+pub mod plugins;
 pub mod policy;
 pub mod reaper;
 pub mod request;
 mod schema;
+pub mod sweep;
 pub mod traffic;
 pub mod workspace_cache;
 pub mod workspace_compound;
@@ -363,6 +366,18 @@ pub fn dispatch<F>(request: &Request, doctor: F) -> Response
 where
     F: FnOnce() -> Result<DoctorReport, String>,
 {
+    dispatch_with_sweeper(request, doctor, sweep::SweeperHealth::Off)
+}
+
+/// [`dispatch`] reporting the daemon's derived `sweeper` health.
+pub fn dispatch_with_sweeper<F>(
+    request: &Request,
+    doctor: F,
+    sweeper: sweep::SweeperHealth,
+) -> Response
+where
+    F: FnOnce() -> Result<DoctorReport, String>,
+{
     if request.protocol_version != PROTOCOL_VERSION {
         return Response::error(&request.request_id, ERROR_PROTOCOL_INCOMPATIBLE);
     }
@@ -377,7 +392,7 @@ where
             json!({
                 "daemon": "running",
                 "protocol_version": PROTOCOL_VERSION,
-                "sweeper": "off",
+                "sweeper": sweeper.as_str(),
             }),
         ),
         OPERATION_HEALTH => Response::ok(
@@ -385,11 +400,11 @@ where
             json!({
                 "daemon": "running",
                 "protocol_version": PROTOCOL_VERSION,
-                "sweeper": "off",
+                "sweeper": sweeper.as_str(),
             }),
         ),
         OPERATION_DOCTOR => match doctor() {
-            Ok(report) => schema::doctor_response(request, report),
+            Ok(report) => schema::doctor_response(request, report, sweeper),
             Err(_) => Response::error(&request.request_id, ERROR_INTEGRITY_FAILED),
         },
         _ => Response::error(&request.request_id, ERROR_UNSUPPORTED_CAPABILITY),

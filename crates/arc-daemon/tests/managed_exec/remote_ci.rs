@@ -139,6 +139,7 @@ fn derived_hooks_and_real_daemon_bypass_a_held_build_permit_with_one_offline_gh_
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let JobResult::Granted {
         permit_generation, ..
@@ -246,6 +247,7 @@ fn derived_hooks_and_real_daemon_bypass_a_held_build_permit_with_one_offline_gh_
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     assert!(matches!(
         traffic(&fixture, &remote),

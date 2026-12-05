@@ -49,10 +49,19 @@ pub(crate) fn execute(
             Ok(Value::Get(result))
         }
         Operation::Set(request) => {
+            // SAFE-013: no destructive start runs between this commit and the
+            // publication of its master switch, and none is still starting.
+            // Rejected and conflicting writes publish the unchanged state.
+            let starts = crate::sweep::start_guard::exclusive();
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let _control = provider.try_control().ok_or(E::Busy)?;
             let result = state::set_switch(&tx, &request, jobs::now())?;
+            let master = arc_storage::governor::get_switch(&tx)?.enabled;
             tx.commit()?;
+            starts.publish(master);
+            drop(starts);
+            crate::sweep::refresh_health(connection);
+            crate::sweep::telemetry::after_switch_commit(connection);
             Ok(Value::Set(result))
         }
         Operation::Enqueue {
@@ -138,8 +147,7 @@ pub(crate) fn execute(
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let control = reader
                 .map(|r| r.control_fence(end))
-                .unwrap_or_else(|| Some((end, Box::new(()) as Box<dyn Send>)))
-                .ok_or(E::Busy)?;
+                .unwrap_or_else(|| Some((end, Box::new(()) as Box<dyn Send>)));
             if now() >= end {
                 return Err(E::Busy);
             }
@@ -169,6 +177,22 @@ pub(crate) fn execute(
                     fence: None,
                 });
             }
+            let Some(control) = control else {
+                // The competing READY owns the lease. This request did not
+                // change the job. Check for a prior release before inviting a
+                // fresh poll, and let the caller wait outside the writer.
+                let recorded = reserved_release_recorded(&tx, request.job_id())?
+                    || execution::disposition(&tx, request.job_id())?
+                        .is_some_and(|mode| mode.release_id.is_some());
+                return Ok(Value::Launch {
+                    result: if recorded {
+                        GovernorLaunchResult::Unconfirmed {}
+                    } else {
+                        GovernorLaunchResult::Retry {}
+                    },
+                    fence: None,
+                });
+            };
             if execution::prepare(&tx, request.job_id(), jobs::now())? {
                 if let GovernorLaunchRequest::Reserved { request: reserved } = &request {
                     if execution::disposition(&tx, request.job_id())?
@@ -216,8 +240,7 @@ pub(crate) fn execute(
                     fence: None,
                 });
             };
-            let delivered:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM audit_events WHERE id=?1 AND event_type='TRAFFIC_LAUNCH_FENCE')",[format!("traffic-launch-{}",request.job_id.as_str())],|r|r.get(0))?;
-            if delivered {
+            if reserved_release_recorded(&tx, &request.job_id)? {
                 return Ok(Value::Launch {
                     result: GovernorLaunchResult::Unconfirmed {},
                     fence: None,
@@ -304,4 +327,15 @@ pub(crate) fn execute(
         }
         _ => Err(E::InvalidRequest),
     }
+}
+
+fn reserved_release_recorded(
+    connection: &Connection,
+    job: &arc_ipc::jobs::JobId,
+) -> Result<bool, E> {
+    Ok(connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM audit_events WHERE id=?1 AND event_type='TRAFFIC_LAUNCH_FENCE')",
+        [format!("traffic-launch-{}", job.as_str())],
+        |row| row.get(0),
+    )?)
 }

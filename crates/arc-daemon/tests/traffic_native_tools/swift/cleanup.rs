@@ -222,7 +222,7 @@ mod tests {
         fs::write(project.join("direct-stderr"), b"tool diagnostic").unwrap();
     }
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn swift_failed_evidence_preservation_keeps_original_build_tree() {
         let root = fixture();
         let project = root.join("case");
@@ -239,7 +239,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn swift_owned_projects_remove_successful_siblings_on_failure() {
         let root = fixture();
         let tools = root.join("tools");
@@ -266,7 +266,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn swift_owned_projects_remove_success_and_compact_failure_evidence() {
         let root = fixture();
         let unrelated = root.join("unrelated");

@@ -8,6 +8,8 @@ use arc_ipc::{Request, Response};
 #[path = "governor_tests/transport_fixture.rs"]
 mod controlled;
 use controlled::{connect as controlled_connect, ManualTime};
+#[path = "governor_tests/launch_contention.rs"]
+mod launch_contention;
 
 async fn connect(f: &Fixture) -> (tokio::net::UnixStream, tokio::task::JoinHandle<()>) {
     let (server, client) = tokio::net::UnixStream::pair().unwrap();

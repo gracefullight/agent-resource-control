@@ -6,6 +6,10 @@ use std::ffi::OsString;
 #[path = "workspace.rs"]
 pub(crate) mod workspace;
 
+/// The script-leaf grammars, shared with the lane C registry entries so a
+/// direct invocation and a package-script leaf accept exactly the same forms.
+pub(crate) use super::commands::{biome_check, typecheck, vite_build, vitest};
+
 type Result<T> = std::result::Result<T, (Reason, ScriptIssue)>;
 fn syntax(reason: Reason) -> (Reason, ScriptIssue) {
     (
@@ -94,6 +98,31 @@ struct Graph<'a, M> {
     /// The outermost runner: workspace membership is read for its family.
     runner: Option<workspace::Runner>,
 }
+/// Whether `words` is one of the catalogue's npm, pnpm or Yarn build or test
+/// shorthands (lane C, DET-003 items 2-4; SRS L685): `npm run|run-script
+/// build|test`, `npm test|t|tst`, `pnpm run build|test`, `pnpm build`,
+/// `pnpm test|t|tst`, `yarn run build|test`, `yarn build` and `yarn test`.
+/// Only these top-level forms are resolved by their leaves here and claimed
+/// by the registry entries of `catalogue::scripts_python`; any other script
+/// of these runners keeps its previous route on `arcctl classify` and
+/// `arcctl exec`. A script nested in a resolved body keeps any name. Pure
+/// syntax: nothing is charged or read.
+pub(crate) fn is_runner_shorthand(words: &[String]) -> bool {
+    let runner = words
+        .first()
+        .and_then(|w| Path::new(w).file_name())
+        .and_then(|name| name.to_str());
+    let word = |at: usize| words.get(at).map(String::as_str);
+    match (runner, word(1)) {
+        (Some("npm"), Some("run" | "run-script")) | (Some("pnpm" | "yarn"), Some("run")) => {
+            matches!(word(2), Some("build" | "test"))
+        }
+        (Some("npm" | "pnpm"), Some("test" | "t" | "tst")) => true,
+        (Some("pnpm" | "yarn"), Some("build")) | (Some("yarn"), Some("test")) => true,
+        _ => false,
+    }
+}
+
 impl<M: PackageMetadata> Graph<'_, M> {
     fn native(&mut self, argv: &[OsString], cwd: &Path) -> Result<Classification> {
         let b = &mut self.result.analysis;
@@ -116,6 +145,14 @@ impl<M: PackageMetadata> Graph<'_, M> {
         if let Some(fan_out) = workspace::parse(&words, cwd, b).map_err(syntax)? {
             b.invocation().map_err(syntax)?;
             self.workspace(cwd, &fan_out, 0)?;
+        } else if let Some(call) = if is_runner_shorthand(&words) {
+            super::commands::runner_call(&words, cwd, b).map_err(syntax)?
+        } else {
+            None
+        } {
+            // A single-package npm, pnpm or Yarn build or test script (lane C).
+            b.invocation().map_err(syntax)?;
+            return Ok(self.runner_script(argv, &call));
         } else {
             if !super::commands::is_bun(words.first().map(String::as_str).unwrap_or("")) {
                 return Ok(self.classify_native(argv));
@@ -124,7 +161,45 @@ impl<M: PackageMetadata> Graph<'_, M> {
                 return Ok(self.classify_native(argv));
             };
             b.invocation().map_err(syntax)?;
-            self.script(&call.cwd, &call.name, &call.args, 0)?;
+            self.script_with(&call.cwd, &call.name, &call.args, call.hooks, 0)?;
+        }
+        self.leaf_class()
+    }
+    /// A single-package npm, pnpm or Yarn script (lane C, DET-003 items 2-4).
+    /// Only a local single-class result of its leaves replaces the answer the
+    /// syntax and endpoint route gives the same argv, which is the daemon's
+    /// `arcctl classify` answer. Any other outcome (a refusal, an UNKNOWN or
+    /// mixed leaf, a remote leaf) keeps that answer, so `arcctl classify` and
+    /// `arcctl exec` agree; a refusal is still reported as the issue.
+    fn runner_script(
+        &mut self,
+        argv: &[OsString],
+        call: &super::commands::ScriptCall,
+    ) -> Classification {
+        let previous = self.classify_native(argv);
+        if previous.classification != JobClass::Unknown {
+            return previous;
+        }
+        let resolved = self
+            .script_with(&call.cwd, &call.name, &call.args, call.hooks, 0)
+            .and_then(|()| self.leaf_class());
+        match resolved {
+            Ok(class) if class.locality.is_local_compute() => class,
+            Ok(_) => previous,
+            Err((_, issue)) => {
+                self.result.issue = Some(issue);
+                previous
+            }
+        }
+    }
+    /// The aggregate of the resolved leaves: remote, or one local class.
+    fn leaf_class(&mut self) -> Result<Classification> {
+        // A script whose one leaf is a dev server or watcher reports that
+        // leaf's record (TRF-019); with other leaves it stays unresolved.
+        if let [leaf] = self.leaves.as_slice() {
+            if crate::long_lease::is_long_lease(leaf) {
+                return Ok(*leaf);
+            }
         }
         let class = crate::aggregate(&self.leaves, &mut self.result.analysis).map_err(syntax)?;
         if class.locality == Locality::Remote {
@@ -155,6 +230,16 @@ impl<M: PackageMetadata> Graph<'_, M> {
         Ok(())
     }
     fn script(&mut self, cwd: &Path, name: &str, args: &[String], depth: usize) -> Result<()> {
+        self.script_with(cwd, name, args, super::commands::Hooks::Run, depth)
+    }
+    fn script_with(
+        &mut self,
+        cwd: &Path,
+        name: &str,
+        args: &[String],
+        hooks: super::commands::Hooks,
+        depth: usize,
+    ) -> Result<()> {
         self.edge(depth)?;
         let package = self
             .source
@@ -173,6 +258,12 @@ impl<M: PackageMetadata> Graph<'_, M> {
             self.result.packages.push(package.clone());
         }
         let body = package.scripts.get(name).ok_or_else(unsupported)?;
+        if hooks == super::commands::Hooks::Refuse
+            && (package.scripts.contains_key(&format!("pre{name}"))
+                || package.scripts.contains_key(&format!("post{name}")))
+        {
+            return Err(unsupported());
+        }
         self.active.push(identity);
         // Lifecycle bodies are not recursively wrapped in their own pre/post
         // hooks. Only an explicit nested `bun run` starts another lifecycle trio.
@@ -230,11 +321,41 @@ impl<M: PackageMetadata> Graph<'_, M> {
                 self.workspace(cwd, &fan_out, invocation.depth + 1)?;
                 continue;
             }
-            if let Some(call) =
+            // A nested call of the outermost npm, pnpm or Yarn runner (lane
+            // C); a Bun body keeps its existing grammar and charges.
+            let nested = match self.runner {
+                Some(
+                    workspace::Runner::Npm | workspace::Runner::Pnpm | workspace::Runner::Yarn,
+                ) if invocation
+                    .words
+                    .first()
+                    .and_then(|w| workspace::Runner::of(w))
+                    == self.runner =>
+                {
+                    super::commands::runner_call(&invocation.words, cwd, &mut self.result.analysis)
+                        .map_err(syntax)?
+                }
+                _ => None,
+            };
+            if let Some(call) = nested {
+                self.script_with(
+                    &call.cwd,
+                    &call.name,
+                    &call.args,
+                    call.hooks,
+                    invocation.depth + 1,
+                )?;
+            } else if let Some(call) =
                 super::commands::script_call(&invocation.words, cwd, &mut self.result.analysis)
                     .map_err(syntax)?
             {
-                self.script(&call.cwd, &call.name, &call.args, invocation.depth + 1)?;
+                self.script_with(
+                    &call.cwd,
+                    &call.name,
+                    &call.args,
+                    call.hooks,
+                    invocation.depth + 1,
+                )?;
             } else {
                 let contextual = if let Some((context, _)) = self.context {
                     crate::locality::recognize(

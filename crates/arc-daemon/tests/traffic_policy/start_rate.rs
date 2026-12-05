@@ -49,13 +49,13 @@ pub fn bucket_queues_then_grants_without_lost_or_duplicated_permit() {
     stop(&f, daemon_default);
 
     // A tighter Build bucket through the startup Traffic configuration: one
-    // token, refilled every 10 s. Other classes keep their defaults.
-    let tight = daemon(&f, &[(START_RATE, "build=6"), (START_BURST, "build=1")]);
+    // token, refilled every 5 s. Other classes keep their defaults.
+    let tight = daemon(&f, &[(START_RATE, "build=12"), (START_BURST, "build=1")]);
     let db = database(&f);
     run(&f, &s, &project, "build", &marker);
     let first = build_permits(&db);
     assert_eq!(first.len(), 1, "{first:?}");
-    let token_at = first[0].1 + 10_000;
+    let token_at = first[0].1 + 5_000;
 
     // The next build finds the Build window free but no token: QUEUED with
     // the start-rate reason recorded, no permit, no child.
@@ -117,7 +117,7 @@ pub fn bucket_queues_then_grants_without_lost_or_duplicated_permit() {
     let build = &history["policy"]["classes"][0];
     assert_eq!(
         (&build["start_tokens_per_minute"], &build["start_burst"]),
-        (&6.into(), &1.into())
+        (&12.into(), &1.into())
     );
     for (index, name) in CLASSES.iter().enumerate().skip(1) {
         assert_default_class(&history["policy"]["classes"][index], name);

@@ -3,11 +3,14 @@
 //! Every process started here gets a cleared environment, a temporary HOME,
 //! explicit configuration paths and only the coverage destination of the
 //! test runner. Tools are offline stubs. [`Sandbox::new`] also interposes a
-//! synthetic interface inventory compiled for it; [`Sandbox::provisioned`]
+//! synthetic interface inventory: its own copy of the library compiled once
+//! per test process (`interfaces_library`); [`Sandbox::provisioned`]
 //! launches no build or compiler and serves journeys whose commands never
 //! reach endpoint discovery, the CLI's only interface reader.
 #![allow(dead_code)] // Each journey target uses the subset it needs.
 use crate::runtime::{child_watchdog, instrumentation, Fixture};
+#[path = "interfaces_library.rs"]
+mod interfaces_library;
 use std::{
     ffi::OsStr,
     fs,
@@ -114,27 +117,11 @@ impl Sandbox {
 
     pub fn new(f: &Fixture) -> Self {
         let (root, home, bin) = Self::directories(f);
-        let source = root.join("interfaces.c");
-        let interfaces = root.join("interfaces-library");
-        fs::write(
-            &source,
-            include_str!("../managed_exec/capture_integration/interfaces.c"),
-        )
-        .unwrap();
-        let mut compiler = Command::new("/usr/bin/cc");
-        compiler
-            .env_clear()
-            .env("HOME", &home)
-            .env("PATH", "/usr/bin:/bin");
-        instrumentation::forward(&mut compiler);
-        if cfg!(target_os = "macos") {
-            compiler.arg("-dynamiclib");
-        } else {
-            compiler.args(["-shared", "-fPIC"]);
-        }
-        compiler.arg("-o").arg(&interfaces).arg(&source);
-        let result = child_watchdog::output(&mut compiler, "fixture interface compiler").unwrap();
-        assert!(result.status.success(), "{result:?}");
+        let interfaces =
+            interfaces_library::private_copy(&root.join("interfaces-library"), |compiler| {
+                instrumentation::forward(compiler);
+                child_watchdog::output(compiler, "fixture interface compiler").unwrap()
+            });
         Self {
             home,
             bin,

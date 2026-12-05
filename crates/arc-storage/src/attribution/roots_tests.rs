@@ -101,3 +101,86 @@ fn root_limit_fails_closed_instead_of_omitting_managed_jobs() {
     tx.commit().unwrap();
     assert_eq!(managed_roots(&db), Err(JobError::IdentityUnavailable));
 }
+
+/// One `arcctl launch` registration as the launcher writes it.
+fn launch(db: &Connection, id: &str, pid: i64) {
+    let boot = "00000000-0000-4000-8000-000000000000";
+    db.execute(
+        "INSERT INTO jobs(id,job_class,locality,enforcement,state,created_at,vendor,session_key)
+         VALUES(?1,'UNKNOWN','UNKNOWN','OBSERVE','RUNNING',0,'cursor',?2)",
+        params![id, "ab".repeat(32)],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO job_lifecycle(job_id,registered_at_ms,observer_pid,observer_start_token,
+           observer_boot_id,observer_verified_at_ms,child_pid,child_start_token,child_boot_id,
+           child_verified_at_ms,classification_reason,classification_uncertainty,
+           observation_target,observation_status,observation_at_ms,observation_reason,
+           revision,updated_at_ms,reason)
+         VALUES(?1,0,1,'1',?2,0,?3,'7',?2,1,'UNRESOLVED_COMMAND','OBSERVE','CHILD',
+           'VERIFIED_MATCH',0,'r',3,0,'r')",
+        params![id, boot, pid],
+    )
+    .unwrap();
+}
+
+/// R-001 item 3: an `arcctl launch` registration (RUNNING UNKNOWN/OBSERVE,
+/// verified child, declared vendor and session, no hook overhead, no
+/// Traffic entry) is a root with its lifecycle revision as generation; a
+/// hook registration, a direct run, an unverified, finished, governed or
+/// Traffic-owned job is not.
+#[test]
+fn only_a_declared_launch_registration_is_a_lifecycle_root() {
+    let db = database();
+    let changes = [
+        ("l1", ""),
+        ("l2", "UPDATE jobs SET vendor=NULL,vendor_codex='codex' WHERE id=?1"),
+        ("n1", "UPDATE jobs SET hook_overhead_ms=3 WHERE id=?1"),
+        ("n2", "UPDATE jobs SET vendor=NULL WHERE id=?1"),
+        ("n3", "UPDATE jobs SET session_key=NULL WHERE id=?1"),
+        ("n4", "UPDATE job_lifecycle SET child_verified_at_ms=NULL WHERE job_id=?1"),
+        ("n5", "UPDATE jobs SET state='SUCCEEDED' WHERE id=?1"),
+        ("n6", "UPDATE jobs SET job_class='BUILD' WHERE id=?1"),
+        (
+            "n7",
+            "INSERT INTO traffic_entries(job_id,state,queued_at_ms,granted_at_ms,generation,context)
+             VALUES(?1,'RUNNING',0,1,1,'7777777777777777777777777777777777777777777777777777777777777777')",
+        ),
+    ];
+    for (i, (id, change)) in changes.into_iter().enumerate() {
+        launch(&db, id, 200 + i as i64);
+        if !change.is_empty() {
+            assert_eq!(db.execute(change, [id]).unwrap(), 1, "{id}");
+        }
+    }
+    let roots = managed_roots(&db).unwrap();
+    let found: Vec<_> = roots
+        .iter()
+        .map(|r| {
+            (
+                r.job_id.as_str(),
+                r.identity.pid,
+                r.vendor.as_str(),
+                r.generation,
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        vec![("l1", 200, "cursor", 3), ("l2", 201, "codex", 3)]
+    );
+    // A revision change is a different generation: the scan's two reads
+    // then disagree and that pass proves nothing for the root.
+    db.execute("UPDATE job_lifecycle SET revision=4 WHERE job_id='l1'", [])
+        .unwrap();
+    assert_eq!(managed_roots(&db).unwrap()[0].generation, 4);
+    db.execute(
+        "UPDATE jobs SET state='SUCCEEDED' WHERE id IN ('l1','l2')",
+        [],
+    )
+    .unwrap();
+    assert!(
+        managed_roots(&db).unwrap().is_empty(),
+        "a finished launch proves nothing"
+    );
+}

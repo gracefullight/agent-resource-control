@@ -1,12 +1,14 @@
 //! Shared dispatcher and bounded hook contract. Vendor adapters own their files.
+//! The vendor modules are crate-visible so `plugins` can read the existing
+//! ARC-entry recognisers; they do not change behaviour.
 #[path = "agent_hooks/claude.rs"]
-mod claude;
+pub(crate) mod claude;
 #[path = "agent_hooks/codex.rs"]
-mod codex;
+pub(crate) mod codex;
 #[path = "hooks/container.rs"]
 mod container;
 #[path = "agent_hooks/cursor.rs"]
-mod cursor;
+pub(crate) mod cursor;
 #[path = "hooks/event.rs"]
 mod event;
 #[path = "hooks/event_key.rs"]
@@ -15,6 +17,18 @@ mod event_key;
 #[allow(dead_code)]
 #[path = "hooks/fixture.rs"]
 pub(super) mod fixture;
+#[path = "agent_hooks/install_notice.rs"]
+pub(crate) mod install_notice;
+// The shared JSON hook-settings installer for the lane adapters.
+#[allow(dead_code)]
+#[path = "agent_hooks/json_hooks.rs"]
+pub(crate) mod json_hooks;
+#[path = "hooks/long_lease.rs"]
+mod long_lease;
+#[path = "hooks/record_path.rs"]
+mod record_path;
+#[path = "agent_hooks/registry.rs"]
+pub(crate) mod registry;
 #[path = "hooks/session_key.rs"]
 mod session_key;
 #[path = "hooks/stages.rs"]
@@ -23,6 +37,8 @@ mod stages;
 mod test_literals;
 #[path = "hooks/usage_fields.rs"]
 mod usage_fields;
+#[path = "hooks/vendor_gate.rs"]
+mod vendor_gate;
 
 use clap::{Subcommand, ValueEnum};
 use serde_json::Value;
@@ -36,15 +52,10 @@ use std::{
 
 const MAX_EVENT_BYTES: u64 = 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, ValueEnum)]
-pub(crate) enum Vendor {
-    Claude,
-    Codex,
-    Cursor,
-}
+pub(crate) use registry::Vendor;
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
-pub(super) enum Scope {
+pub(crate) enum Scope {
     User,
     Workspace,
 }
@@ -52,7 +63,11 @@ pub(super) enum Scope {
 #[derive(Debug, Subcommand)]
 pub(crate) enum HooksCommand {
     /// Process one vendor event from standard input
-    Run { vendor: Vendor },
+    Run {
+        vendor: Vendor,
+        #[command(flatten)]
+        grade: cursor::GradeArg,
+    },
     /// Install the selected integration
     Install {
         vendor: Vendor,
@@ -60,6 +75,11 @@ pub(crate) enum HooksCommand {
         scope: Scope,
         #[arg(long)]
         workspace: Option<PathBuf>,
+        /// Print the permission and risk notice, and write nothing
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        grade: cursor::GradeArg,
     },
     /// Remove the selected integration
     Uninstall {
@@ -77,9 +97,9 @@ pub(super) enum InstallAction {
     Uninstall,
 }
 
-pub(super) struct HookContext {
+pub(crate) struct HookContext {
     /// The current binary; a missing or unusable path must fail open.
-    pub(super) executable: Option<PathBuf>,
+    pub(crate) executable: Option<PathBuf>,
 }
 
 /// The recorded local vendor shell starts hook-exec with its own cwd and PATH.
@@ -91,7 +111,7 @@ pub(crate) fn run(command: HooksCommand) -> ExitCode {
         executable: std::env::current_exe().ok(),
     };
     match command {
-        HooksCommand::Run { vendor } => {
+        HooksCommand::Run { vendor, grade } => {
             let started = std::time::Instant::now();
             let mut bytes = Vec::new();
             let event = io::stdin()
@@ -101,9 +121,17 @@ pub(crate) fn run(command: HooksCommand) -> ExitCode {
                 .ok()
                 .filter(|_| bytes.len() <= MAX_EVENT_BYTES as usize)
                 .and_then(|_| event::decode(&bytes));
+            // One per-vendor switch gate before both observation and dispatch.
+            if let Some(code) = vendor_gate::gate(vendor, &bytes) {
+                return code;
+            }
+            if let Some(event) = &event {
+                vendor.adapter().observe(event);
+            }
             let response = event
                 .and_then(|event| {
-                    dispatch(vendor, &event, &context)
+                    grade
+                        .dispatch(vendor, &event, &context, dispatch)
                         .map(|response| usage_fields::annotate(vendor, &event, started, response))
                 })
                 .and_then(|response| event::wire_response(vendor, &bytes, &response));
@@ -115,17 +143,30 @@ pub(crate) fn run(command: HooksCommand) -> ExitCode {
                     }
                     ExitCode::SUCCESS
                 }
-                // Cursor documents nonzero, other than 2, as fail-open. Its
-                // permission hook blocks invalid or schema-invalid JSON.
-                None if matches!(vendor, Vendor::Cursor) => ExitCode::FAILURE,
-                None => ExitCode::SUCCESS,
+                // The vendor's documented fail-open status (Cursor: nonzero,
+                // other than 2; its permission hook blocks invalid JSON).
+                None => vendor.adapter().no_answer_exit(),
             }
         }
         HooksCommand::Install {
             vendor,
             scope,
             workspace,
-        } => configure(vendor, InstallAction::Install, scope, workspace, &context),
+            dry_run,
+            grade,
+        } => match install_notice::before_install(
+            vendor,
+            scope,
+            workspace.as_deref(),
+            &context,
+            dry_run,
+            grade,
+        ) {
+            install_notice::Next::Install => {
+                grade.install(vendor, scope, workspace, &context, configure)
+            }
+            install_notice::Next::Exit(code) => code,
+        },
         HooksCommand::Uninstall {
             vendor,
             scope,
@@ -135,21 +176,7 @@ pub(crate) fn run(command: HooksCommand) -> ExitCode {
 }
 
 fn dispatch(vendor: Vendor, event: &Value, context: &HookContext) -> Option<Value> {
-    dispatch_with(vendor, event, context, claude::handle, cursor::handle)
-}
-
-fn dispatch_with(
-    vendor: Vendor,
-    event: &Value,
-    context: &HookContext,
-    claude: impl FnOnce(&Value, &HookContext) -> Option<Value>,
-    cursor: impl FnOnce(&Value, &HookContext) -> Option<Value>,
-) -> Option<Value> {
-    match vendor {
-        Vendor::Claude => claude(event, context),
-        Vendor::Codex => codex::handle(event, context),
-        Vendor::Cursor => cursor(event, context),
-    }
+    vendor.adapter().handle(event, context)
 }
 
 /// Fixture drivers can exercise the same adapter transformation directly.
@@ -160,11 +187,9 @@ pub(super) fn dispatch_verified(
     context: &HookContext,
     surface: &VerifiedSurface,
 ) -> Option<Value> {
-    match vendor {
-        Vendor::Claude => claude::handle_verified(event, context, Some(surface)),
-        Vendor::Codex => codex::handle_verified(event, context, Some(surface)),
-        Vendor::Cursor => cursor::handle_verified(event, context, Some(surface)),
-    }
+    vendor
+        .adapter()
+        .handle_verified(event, context, Some(surface))
 }
 
 /// Fixture entry which applies the same raw JSON guard as production before
@@ -187,25 +212,15 @@ fn configure(
     workspace: Option<PathBuf>,
     context: &HookContext,
 ) -> ExitCode {
-    configure_with(
-        vendor,
-        action,
-        scope,
-        workspace,
-        context,
-        claude::configure,
-        cursor::configure,
-    )
+    configure_with(vendor.adapter(), action, scope, workspace, context)
 }
 
 fn configure_with(
-    vendor: Vendor,
+    adapter: &dyn registry::VendorAdapter,
     action: InstallAction,
     scope: Scope,
     workspace: Option<PathBuf>,
     context: &HookContext,
-    claude: impl FnOnce(InstallAction, Scope, Option<&Path>, &HookContext) -> Result<(), &'static str>,
-    cursor: impl FnOnce(InstallAction, Scope, Option<&Path>, &HookContext) -> Result<(), &'static str>,
 ) -> ExitCode {
     if matches!(scope, Scope::Workspace)
         && !workspace
@@ -219,12 +234,25 @@ fn configure_with(
         eprintln!("--workspace is only valid for workspace scope.");
         return ExitCode::FAILURE;
     }
-    let result = match vendor {
-        Vendor::Claude => claude(action, scope, workspace.as_deref(), context),
-        Vendor::Codex => codex::configure(action, scope, workspace.as_deref(), context),
-        Vendor::Cursor => cursor(action, scope, workspace.as_deref(), context),
-    };
-    match result {
+    let scopes = adapter.documented_scopes();
+    if !scopes.iter().any(|s| s.matches(scope)) {
+        let documented: Vec<_> = scopes
+            .iter()
+            .flat_map(|s| s.paths.iter().copied())
+            .collect();
+        eprintln!(
+            "{} documents no {} scope for hooks (documented: {}); nothing was written.",
+            adapter.id().display_name(),
+            if matches!(scope, Scope::User) {
+                "user"
+            } else {
+                "workspace"
+            },
+            documented.join(", "),
+        );
+        return ExitCode::FAILURE;
+    }
+    match adapter.configure(action, scope, workspace.as_deref(), context) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");
@@ -246,6 +274,7 @@ pub(crate) fn literal_argv(argv: &[OsString]) -> bool {
         || stages::literal_argv(argv)
         || container::literal_argv(argv)
         || test_literals::literal_argv(argv)
+        || long_lease::literal_argv(argv)
 }
 
 /// The hook does not resolve or launch the requested executable.
@@ -260,6 +289,7 @@ pub(super) fn rewrite_literal(
             return stages::rewrite(command, context, surface)
                 .or_else(|| container::rewrite(command, context, surface))
                 .or_else(|| test_literals::rewrite(command, context, surface))
+                .or_else(|| long_lease::rewrite(command, context, surface))
         }
     }
     surface?;

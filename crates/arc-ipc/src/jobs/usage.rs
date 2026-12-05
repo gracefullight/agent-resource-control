@@ -7,8 +7,9 @@
 use crate::traffic::fairness::ProjectKey;
 use serde::{Deserialize, Serialize};
 
-/// The stored vendor. The hook adapter id `claude` (also the event-key digest
-/// input) maps to `claude-code`; `cursor` stays `cursor`.
+/// The stored vendor: one per `plugins::VendorId`, with the same wire id.
+/// The hook adapter id `claude` (also the event-key digest input) maps to
+/// `claude-code`; every other adapter id is its wire id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Vendor {
     #[serde(rename = "claude-code")]
@@ -17,22 +18,82 @@ pub enum Vendor {
     Cursor,
     #[serde(rename = "codex")]
     Codex,
+    #[serde(rename = "antigravity")]
+    Antigravity,
+    #[serde(rename = "grok-build")]
+    GrokBuild,
+    #[serde(rename = "kiro")]
+    Kiro,
+    #[serde(rename = "qwen-code")]
+    QwenCode,
+    #[serde(rename = "deepseek-harness")]
+    DeepseekHarness,
+    #[serde(rename = "pi")]
+    Pi,
+    #[serde(rename = "command-code")]
+    CommandCode,
+    #[serde(rename = "opencode")]
+    Opencode,
 }
 impl Vendor {
+    /// Every stored vendor, in `plugins::VendorId::ALL` order.
+    pub const ALL: [Self; 11] = [
+        Self::ClaudeCode,
+        Self::Codex,
+        Self::Cursor,
+        Self::Antigravity,
+        Self::GrokBuild,
+        Self::Kiro,
+        Self::QwenCode,
+        Self::DeepseekHarness,
+        Self::Pi,
+        Self::CommandCode,
+        Self::Opencode,
+    ];
+
     /// The single adapter-id mapping.
     pub fn from_adapter(adapter: &str) -> Option<Self> {
         match adapter {
             "claude" => Some(Self::ClaudeCode),
-            "cursor" => Some(Self::Cursor),
-            "codex" => Some(Self::Codex),
-            _ => None,
+            "claude-code" => None,
+            other => Self::ALL.into_iter().find(|v| v.as_str() == other),
         }
     }
     pub fn as_str(self) -> &'static str {
+        self.vendor_id().as_str()
+    }
+    /// The catalogue vendor with the same wire id.
+    pub fn vendor_id(self) -> crate::plugins::VendorId {
+        use crate::plugins::VendorId;
         match self {
-            Self::ClaudeCode => "claude-code",
-            Self::Cursor => "cursor",
-            Self::Codex => "codex",
+            Self::ClaudeCode => VendorId::ClaudeCode,
+            Self::Cursor => VendorId::Cursor,
+            Self::Codex => VendorId::Codex,
+            Self::Antigravity => VendorId::Antigravity,
+            Self::GrokBuild => VendorId::GrokBuild,
+            Self::Kiro => VendorId::Kiro,
+            Self::QwenCode => VendorId::QwenCode,
+            Self::DeepseekHarness => VendorId::DeepseekHarness,
+            Self::Pi => VendorId::Pi,
+            Self::CommandCode => VendorId::CommandCode,
+            Self::Opencode => VendorId::Opencode,
+        }
+    }
+    /// The stored vendor of a catalogue vendor.
+    pub fn from_vendor_id(id: crate::plugins::VendorId) -> Self {
+        use crate::plugins::VendorId;
+        match id {
+            VendorId::ClaudeCode => Self::ClaudeCode,
+            VendorId::Cursor => Self::Cursor,
+            VendorId::Codex => Self::Codex,
+            VendorId::Antigravity => Self::Antigravity,
+            VendorId::GrokBuild => Self::GrokBuild,
+            VendorId::Kiro => Self::Kiro,
+            VendorId::QwenCode => Self::QwenCode,
+            VendorId::DeepseekHarness => Self::DeepseekHarness,
+            VendorId::Pi => Self::Pi,
+            VendorId::CommandCode => Self::CommandCode,
+            VendorId::Opencode => Self::Opencode,
         }
     }
 }
@@ -110,4 +171,28 @@ pub struct UsageFields {
     /// Only after `meter::usage::ADVERTISEMENT_V2`; omitted when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_key: Option<SessionKey>,
+}
+
+#[cfg(test)]
+mod vendor_tests {
+    use super::Vendor;
+    use crate::plugins::VendorId;
+
+    #[test]
+    fn every_catalogue_vendor_has_one_stored_vendor_with_its_wire_id() {
+        for id in VendorId::ALL {
+            let stored = Vendor::from_vendor_id(id);
+            assert_eq!(stored.vendor_id(), id);
+            assert_eq!(stored.as_str(), id.as_str());
+            assert_eq!(
+                serde_json::to_value(stored).unwrap(),
+                serde_json::json!(id.as_str())
+            );
+        }
+        assert_eq!(Vendor::from_adapter("claude"), Some(Vendor::ClaudeCode));
+        assert_eq!(Vendor::from_adapter("qwen-code"), Some(Vendor::QwenCode));
+        for unknown in ["claude-code", "Codex", "", "qwen"] {
+            assert_eq!(Vendor::from_adapter(unknown), None, "{unknown}");
+        }
+    }
 }

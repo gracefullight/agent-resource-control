@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn each_relocated_cmake_case_checks_cache_and_unentered_body() {
     let tools = Tools::installed();
     let prepared = prepare(
@@ -33,7 +33,7 @@ fn each_relocated_cmake_case_checks_cache_and_unentered_body() {
     assert_prepared(&prepared.project, &tools);
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn relocated_cmake_tree_executes_without_its_copy_source() {
     let tools = Tools::installed();
     let source = tools.scratch.join("intermediate source");
@@ -60,7 +60,7 @@ fn relocated_cmake_tree_executes_without_its_copy_source() {
     assert!(!seed(&tools).join("bodies").exists());
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn cmake_stream_records_detect_unmarked_loss_reordering_corruption_and_placement() {
     let stdout = b"ordinary stdout before\nNATIVE_PHASE=build\nordinary stdout after\n";
     let stderr = b"ordinary stderr before\nNATIVE_STDERR=build\nordinary stderr after\n";
@@ -105,7 +105,7 @@ fn cmake_stream_records_detect_unmarked_loss_reordering_corruption_and_placement
     }
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn cmake_stream_normalizes_only_ctest_duration_fields() {
     let a = b"1/1 Test #1: native_case ... Passed    0.12 sec\noffline    =   0.12 sec*proc (1 test)\nTotal Test time (real) =   0.13 sec\nordinary 0.12 sec\n";
     let b = b"1/1 Test #1: native_case ... Passed    1.23 sec\noffline    =   1.23 sec*proc (1 test)\nTotal Test time (real) =   1.24 sec\nordinary 0.12 sec\n";

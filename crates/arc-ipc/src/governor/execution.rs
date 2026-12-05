@@ -134,7 +134,7 @@ pub enum GovernorLaunchResult {
         release_id: String,
         valid_for_ms: u64,
     },
-    /// State changed before release (e.g. resume). Poll again; do not spawn.
+    /// No release was issued. Poll again for the current admission decision.
     Retry {},
     Unconfirmed {},
     Cancelled {},

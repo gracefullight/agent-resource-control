@@ -73,6 +73,7 @@ pub fn job(
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let send = |request: &JobRequest, committed: &dyn Fn() -> bool, label: &str| {
         if lose_replies {

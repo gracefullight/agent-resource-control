@@ -288,6 +288,7 @@ fn execute(
     let lock_probe = hooks.lock_probe.take().is_some();
     check(shared)?;
     hooks.before_sql(shared)?;
+    hooks.before_doctor(shared)?;
     check(shared)?;
     #[cfg(test)]
     if expensive {
@@ -366,6 +367,9 @@ pub(super) struct Hooks {
     pub(super) after_operation: Option<WorkerTestHooks>,
     #[cfg(test)]
     pub(super) gate: Option<WorkerTestHooks>,
+    /// Holds only the first diagnostic, after earlier lifecycle writes.
+    #[cfg(test)]
+    pub(super) doctor_gate: Option<WorkerTestHooks>,
     #[cfg(test)]
     pub(super) expensive: Option<std::sync::mpsc::SyncSender<()>>,
     #[cfg(test)]
@@ -418,19 +422,31 @@ impl Hooks {
     fn before_sql(&mut self, _shared: &Shared) -> Result<(), DbError> {
         #[cfg(test)]
         if let Some(hooks) = self.gate.take() {
-            let _ = hooks.started.try_send(());
-            loop {
-                check(_shared)?;
-                match hooks.release.recv_timeout(Duration::from_millis(5)) {
-                    Ok(()) => break,
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                        return Err(DbError::Cancelled)
-                    }
-                }
-            }
+            hold(&hooks, _shared)?;
         }
         Ok(())
+    }
+
+    fn before_doctor(&mut self, _shared: &Shared) -> Result<(), DbError> {
+        #[cfg(test)]
+        if let Some(hooks) = self.doctor_gate.take() {
+            hold(&hooks, _shared)?;
+        }
+        Ok(())
+    }
+}
+
+/// Hold the operation until release, while honouring cancellation and shutdown.
+#[cfg(test)]
+fn hold(hooks: &WorkerTestHooks, shared: &Shared) -> Result<(), DbError> {
+    let _ = hooks.started.try_send(());
+    loop {
+        check(shared)?;
+        match hooks.release.recv_timeout(Duration::from_millis(5)) {
+            Ok(()) => return Ok(()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(DbError::Cancelled),
+        }
     }
 }
 

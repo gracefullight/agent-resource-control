@@ -12,13 +12,17 @@ pub use arc_traffic::{BypassReason, Resources, WaitReason};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+mod capabilities;
+pub mod catalogue;
 pub mod decision_history;
 pub mod diagnostics;
 pub mod endpoint;
 pub mod fairness;
 pub mod hook_event;
+pub mod long_lease;
 pub mod native;
 pub mod python;
+pub mod scheduling;
 pub mod scripts;
 
 pub const OPERATION_TRAFFIC_CAPABILITIES: &str = "traffic.capabilities";
@@ -39,32 +43,6 @@ pub const MAX_TRAFFIC_PAYLOAD_BYTES: usize = 8192;
 #[serde(deny_unknown_fields)]
 pub struct Capabilities {
     pub capability: String,
-}
-
-impl Capabilities {
-    pub fn supported() -> Self {
-        Self {
-            capability: CAPABILITY.to_owned(),
-        }
-    }
-
-    pub fn bun_supported() -> Self {
-        Self {
-            capability: BUN_CAPABILITY.to_owned(),
-        }
-    }
-
-    pub fn scripts_supported() -> Self {
-        Self {
-            capability: BUN_SCRIPTS_CAPABILITY.to_owned(),
-        }
-    }
-
-    pub fn python_supported() -> Self {
-        Self {
-            capability: PYTHON_TESTS_CAPABILITY.to_owned(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,10 +86,16 @@ pub fn interpret_probe_for(
             | (OPERATION_BUN_SCRIPTS_CAPABILITIES, BUN_SCRIPTS_CAPABILITY)
             | (OPERATION_PYTHON_TESTS_CAPABILITIES, PYTHON_TESTS_CAPABILITY)
             | (native::OPERATION_CAPABILITIES, native::CAPABILITY)
+            | (catalogue::OPERATION_CAPABILITIES, catalogue::CAPABILITY)
+            | (
+                catalogue::OPERATION_DIAGNOSTICS_CAPABILITIES,
+                catalogue::DIAGNOSTICS_CAPABILITY
+            )
             | (
                 native::OPERATION_DIAGNOSTICS_CAPABILITIES,
                 native::DIAGNOSTICS_CAPABILITY
             )
+            | (long_lease::OPERATION_CAPABILITIES, long_lease::CAPABILITY)
             | (diagnostics::OPERATION_CAPABILITIES, diagnostics::CAPABILITY)
             | (fairness::OPERATION_CAPABILITIES, fairness::CAPABILITY)
             | (
@@ -206,15 +190,16 @@ pub enum JobRequest {
         classification: crate::Classification,
         #[serde(default)]
         lineage_context: Option<LineageContext>,
-        /// Sent only after `fairness::CAPABILITY`; omitted when absent.
+        // Each field below is sent only after the peer advertises its module's
+        // `CAPABILITY` (fairness, hook_event, meter::usage, scheduling); omitted when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<fairness::ProjectKey>,
-        /// Sent only after `hook_event::CAPABILITY`; omitted when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         event: Option<hook_event::EventKey>,
-        /// Sent only after `meter::usage::CAPABILITY`; omitted when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<crate::jobs::usage::UsageFields>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scheduling: Option<scheduling::SchedulingFields>,
     },
     Poll {
         job_id: JobId,

@@ -1,7 +1,7 @@
 use super::*;
 use std::{io::Write, process::Stdio};
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn go_tracks_a_detached_descendant_after_all_inherited_descriptors_close() {
     use std::{ffi::CString, fs, fs::OpenOptions, os::unix::fs::OpenOptionsExt};
     for timeout in [false, true] {

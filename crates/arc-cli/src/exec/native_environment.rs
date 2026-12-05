@@ -132,7 +132,12 @@ fn configure_for_caller(
     supplied: bool,
     preserve_environment: bool,
 ) {
-    if !preserve_environment && !classification.is_native_tool() && !supplied {
+    // Native and catalogue tools run with the caller's exact environment.
+    if !preserve_environment
+        && !classification.is_native_tool()
+        && !classification.is_catalogue_tool()
+        && !supplied
+    {
         command.env(super::traffic::CONTEXT_ENV, context.as_str());
     }
 }

@@ -33,6 +33,8 @@ mod runtime_metrics;
 mod runtime_report;
 #[path = "../../src/server.rs"]
 mod server;
+#[path = "../../src/sweep/mod.rs"]
+mod sweep;
 #[path = "../../src/transport.rs"]
 mod transport;
 #[cfg(test)]

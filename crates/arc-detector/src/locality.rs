@@ -217,7 +217,9 @@ pub(crate) fn recognize(
     budget: &mut Budget,
 ) -> Checked<Option<Classification>> {
     if words.first().is_some_and(|word| word == "make") {
-        return recognize_makefile(words, context, budget).map(Some);
+        // Only the literal fixture is decided here; any other Makefile is
+        // left to the registry (a build-graph entry, else UNRESOLVED_SCRIPT).
+        return recognize_makefile(words, context, budget);
     }
     if words.first().is_some_and(|word| word == "pnpm") {
         return pnpm::recognize_pnpm(words, context, budget).map(Some);
@@ -235,24 +237,24 @@ fn recognize_makefile(
     words: &[String],
     context: &EndpointContext,
     budget: &mut Budget,
-) -> Checked<Classification> {
+) -> Checked<Option<Classification>> {
     if words.len() == 2 && budget.eq(&words[1], "test")? {
         for fact in &context.facts {
             budget.charge(1)?;
             if fact.kind == EndpointKind::Makefile && budget.eq(&fact.selector, "test")? {
                 if let [contents] = fact.endpoints.as_slice() {
                     if budget.eq(contents, "test:\n\tcargo test\n")? {
-                        return Ok(Classification::new(
+                        return Ok(Some(Classification::new(
                             crate::JobClass::Test,
                             Reason::CargoTest,
-                        ));
+                        )));
                     }
                 }
                 break;
             }
         }
     }
-    Ok(Classification::unknown(Reason::UnresolvedScript))
+    Ok(None)
 }
 
 /// Contextual shell recognition extends the frozen protocol-1 grammar only
@@ -288,7 +290,7 @@ pub(crate) fn safe_shell_startup(context: &EndpointContext, shell: &str) -> bool
 // Unwrap only finite literal forms that lead to a local workload. In
 // particular, wrappers and environment assignments never lend endpoint facts
 // to a remote command. Executable lookup and shell evaluation are not used.
-fn local_leaf(words: &[String], budget: &mut Budget) -> Checked<Option<Classification>> {
+pub(crate) fn local_leaf(words: &[String], budget: &mut Budget) -> Checked<Option<Classification>> {
     let mut words = words;
     for _ in 0..crate::MAX_DEPTH {
         let Some(head) = words.first() else {
@@ -372,6 +374,16 @@ pub fn analyze_argv_with_context(
     context: &EndpointContext,
     now_ms: u64,
 ) -> (Classification, crate::AnalysisStats) {
+    analyze_argv_in(&crate::registry::DEFAULT, argv, context, now_ms, &[])
+}
+
+pub(crate) fn analyze_argv_in(
+    registry: &crate::registry::Registry<'_>,
+    argv: &[OsString],
+    context: &EndpointContext,
+    now_ms: u64,
+    files: &[crate::scripts::cache::ProjectFile],
+) -> (Classification, crate::AnalysisStats) {
     let mut budget = Budget::default();
     let result = (|| {
         if !context.is_valid_at(now_ms) {
@@ -412,29 +424,17 @@ pub fn analyze_argv_with_context(
             Parser::with_context(&words[2], context).parse(1, &mut budget, &mut leaves)?;
             return crate::aggregate(&leaves, &mut budget);
         }
-        if let Some(result) = recognize(&words, context, &mut budget)? {
-            return Ok(result);
-        }
-        if let Some(result) = local_leaf(&words, &mut budget)? {
-            return Ok(result);
-        }
-        // Maintain the original native recognizers and budget for unowned programs.
-        if let Some(result) = crate::native::recognize(&words, &mut budget)? {
-            return Ok(result);
-        }
-        if let Some(result) = crate::python::recognize(&words, &mut budget)? {
-            return Ok(result);
-        }
-        if Budget::eq(&mut budget, &words[0], "bun")?
-            && match words.get(1) {
-                Some(word) => Budget::eq(&mut budget, word, "test")?,
-                None => false,
-            }
-        {
-            crate::rules::recognize_bun_test(&words[2..], &mut budget)
-        } else {
-            crate::rules::recognize(&words, &mut budget)
-        }
+        // Endpoint-owned programs, local wrappers, then the registry.
+        crate::registry::leaf(
+            &words,
+            &mut crate::registry::Context {
+                budget: &mut budget,
+                registry,
+                endpoint: Some(context),
+                files,
+                depth: 0,
+            },
+        )
     })();
     (result.unwrap_or_else(Classification::unknown), budget)
 }

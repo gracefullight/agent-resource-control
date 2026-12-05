@@ -36,7 +36,7 @@ fn fifo(directory: &std::path::Path, name: &str) -> PathBuf {
     path
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_group_lookup_observes_leader_exit_after_the_initial_check() {
     let mut observations = 0;
     events::signal_owned_group(
@@ -52,7 +52,7 @@ fn swift_group_lookup_observes_leader_exit_after_the_initial_check() {
     assert_eq!(observations, 2);
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_group_signal_observes_leader_exit_and_preserves_real_errors() {
     let mut observations = 0;
     events::signal_owned_group(
@@ -96,7 +96,7 @@ fn swift_group_signal_observes_leader_exit_and_preserves_real_errors() {
     assert!(error.to_string().contains("current group 43"));
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn exited_leader_cleanup_continues_after_group_capture_failure() {
     let directory = crate::suite::root().join(format!(
         "target/traffic-native-tools/swift-group-{}",

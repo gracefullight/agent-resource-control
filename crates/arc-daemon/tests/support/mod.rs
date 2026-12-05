@@ -2,6 +2,7 @@ use std::{
     fs::{File, OpenOptions},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     sync::{Mutex, MutexGuard},
+    time::Instant,
 };
 
 /// Separate from production admission; shared by threads and integration binaries.
@@ -21,9 +22,22 @@ impl Serial {
     }
 }
 
+static THREAD: Mutex<()> = Mutex::new(());
+
 pub fn serial() -> Serial {
-    static THREAD: Mutex<()> = Mutex::new(());
+    serial_measured().0
+}
+
+/// Whether a thread of this test process currently holds the fixture lock.
+#[allow(dead_code)] // Only the native-tools family wrapper probe asks.
+pub fn held_in_process() -> bool {
+    THREAD.try_lock().is_err()
+}
+
+/// Acquisition timestamps let native suites distinguish thread and process contention.
+pub fn serial_measured() -> (Serial, Instant, Instant) {
     let thread = THREAD.lock().unwrap_or_else(|error| error.into_inner());
+    let thread_acquired = Instant::now();
     let uid = unsafe { libc::geteuid() };
     let path = arc_core::runtime_root()
         .unwrap()
@@ -46,8 +60,12 @@ pub fn serial() -> Serial {
     if let Err(error) = file.lock() {
         panic!("daemon fixture coordination failed: {error}");
     }
-    Serial {
-        _file: Some(file),
-        _thread: thread,
-    }
+    (
+        Serial {
+            _file: Some(file),
+            _thread: thread,
+        },
+        thread_acquired,
+        Instant::now(),
+    )
 }

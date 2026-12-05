@@ -1,6 +1,6 @@
 //! The interval store's schema and its non-destructive upgrades.
 //!
-//! Version 4 is current. Every upgrade runs inside the writer's one
+//! Version 6 is current. Every upgrade runs inside the writer's one
 //! immediate transaction, so an interrupted upgrade leaves the earlier
 //! version intact.
 //! - **Version 1** recorded scan-completion bounds, which are not an
@@ -14,14 +14,21 @@
 //!   days of uptime). Its frontiers gain `sealed` (0: no stopped scanner
 //!   certified them), and a reading at the cap is dropped: it cannot be
 //!   compared, so it never implies a step or its absence.
+//! - **Version 5** widened the vendor vocabulary of the CPU child table to
+//!   Codex; **version 6** widens it to the eleven-vendor catalogue. Both
+//!   rebuild only that private table, copying every row.
 use crate::jobs::{JobError, JobResult};
 use rusqlite::{params, Transaction};
 
-pub(super) const SCHEMA_VERSION: i64 = 5;
+pub(super) const SCHEMA_VERSION: i64 = 6;
 /// The cap version 3 applied to boot-clock nanoseconds.
 pub(super) const CAPPED_BOOT_NS: i64 = 9_007_199_254_740_991;
 /// The reason stored with an uncertain range of version-1 bounds.
 pub(super) const LEGACY_BOUNDS: &str = "legacy_bounds";
+/// The vendor ids of the eleven-vendor catalogue (`arc_ipc::jobs::usage::Vendor`),
+/// in catalogue order. A test keeps this list equal to `Vendor::ALL`.
+pub(super) const VENDOR_IDS: &str = "'claude-code','codex','cursor','antigravity','grok-build',\
+'kiro','qwen-code','deepseek-harness','pi','command-code','opencode'";
 const SCANNER_CHECK: &str = "length(scanner)=32 AND scanner NOT GLOB '*[^0-9a-f]*'";
 const INTERVALS: &str = "
 CREATE TABLE attribution_intervals (
@@ -39,13 +46,15 @@ CREATE TABLE attribution_intervals (
 );
 CREATE INDEX idx_attribution_intervals_end ON attribution_intervals(end_ms);
 CREATE INDEX idx_attribution_intervals_start ON attribution_intervals(start_ms);
+";
+const CPU: &str = "
 CREATE TABLE attribution_interval_cpu (
   interval_id INTEGER NOT NULL REFERENCES attribution_intervals(id) ON DELETE CASCADE,
   confidence TEXT NOT NULL CHECK(confidence IN ('proven','estimated','unattributed')),
   vendor TEXT NOT NULL CHECK(
     (confidence='unattributed' AND vendor='') OR
-    (confidence='proven' AND vendor IN ('claude-code','cursor','codex','none')) OR
-    (confidence='estimated' AND vendor IN ('claude-code','cursor','codex'))),
+    (confidence='proven' AND vendor IN (VENDOR_IDS,'none')) OR
+    (confidence='estimated' AND vendor IN (VENDOR_IDS))),
   cpu_core_seconds REAL NOT NULL CHECK(cpu_core_seconds >= 0),
   PRIMARY KEY(interval_id, confidence, vendor)
 ) WITHOUT ROWID;
@@ -81,6 +90,7 @@ const V1_TABLES: [&str; 3] = [
 
 fn ddl(text: &str) -> String {
     text.replace("SCANNER_CHECK", SCANNER_CHECK)
+        .replace("VENDOR_IDS", VENDOR_IDS)
 }
 
 pub(super) fn table_exists(tx: &Transaction<'_>, schema: &str, name: &str) -> JobResult<bool> {
@@ -99,7 +109,7 @@ pub(super) fn upgrade(tx: &Transaction<'_>, now_ms: u64) -> JobResult<()> {
     let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     match version {
         SCHEMA_VERSION => return Ok(()),
-        0 => tx.execute_batch(&ddl(&[INTERVALS, FRONTIER, UNCERTAIN].concat()))?,
+        0 => tx.execute_batch(&ddl(&[INTERVALS, CPU, FRONTIER, UNCERTAIN].concat()))?,
         1 => preserve_v1(tx, now_ms)?,
         2 => {
             tx.execute_batch(&ddl(&format!(
@@ -111,7 +121,7 @@ pub(super) fn upgrade(tx: &Transaction<'_>, now_ms: u64) -> JobResult<()> {
                  {UNCERTAIN}"
             )))?;
         }
-        4 => (),
+        4 | 5 => (),
         3 => tx.execute_batch(&format!(
             "ALTER TABLE attribution_frontier
                ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0 CHECK(sealed IN (0,1));
@@ -122,21 +132,13 @@ pub(super) fn upgrade(tx: &Transaction<'_>, now_ms: u64) -> JobResult<()> {
     }
     // SQLite cannot alter a CHECK constraint. Rebuild only the private CPU
     // child table inside this transaction, copying every existing row.
-    if (2..=4).contains(&version) {
-        tx.execute_batch(
-            "ALTER TABLE attribution_interval_cpu RENAME TO attribution_interval_cpu_v4;
-            CREATE TABLE attribution_interval_cpu (
-              interval_id INTEGER NOT NULL REFERENCES attribution_intervals(id) ON DELETE CASCADE,
-              confidence TEXT NOT NULL CHECK(confidence IN ('proven','estimated','unattributed')),
-              vendor TEXT NOT NULL CHECK(
-                (confidence='unattributed' AND vendor='') OR
-                (confidence='proven' AND vendor IN ('claude-code','cursor','codex','none')) OR
-                (confidence='estimated' AND vendor IN ('claude-code','cursor','codex'))),
-              cpu_core_seconds REAL NOT NULL CHECK(cpu_core_seconds >= 0),
-              PRIMARY KEY(interval_id,confidence,vendor)) WITHOUT ROWID;
-            INSERT INTO attribution_interval_cpu SELECT * FROM attribution_interval_cpu_v4;
-            DROP TABLE attribution_interval_cpu_v4;",
-        )?;
+    if (2..=5).contains(&version) {
+        tx.execute_batch(&ddl(&format!(
+            "ALTER TABLE attribution_interval_cpu RENAME TO attribution_interval_cpu_prior;
+            {CPU}
+            INSERT INTO attribution_interval_cpu SELECT * FROM attribution_interval_cpu_prior;
+            DROP TABLE attribution_interval_cpu_prior;"
+        )))?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -160,7 +162,7 @@ fn preserve_v1(tx: &Transaction<'_>, now_ms: u64) -> JobResult<()> {
         "DROP INDEX IF EXISTS idx_attribution_intervals_end;
          DROP INDEX IF EXISTS idx_attribution_intervals_start;",
     )?;
-    tx.execute_batch(&ddl(&[INTERVALS, FRONTIER, UNCERTAIN].concat()))?;
+    tx.execute_batch(&ddl(&[INTERVALS, CPU, FRONTIER, UNCERTAIN].concat()))?;
     let mut reach = now_ms;
     let mut rows = 0i64;
     if kept.contains(&"attribution_intervals") {
@@ -193,4 +195,23 @@ fn preserve_v1(tx: &Transaction<'_>, now_ms: u64) -> JobResult<()> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VENDOR_IDS;
+    use arc_ipc::jobs::usage::Vendor;
+
+    #[test]
+    fn the_stored_vendor_vocabulary_is_the_whole_catalogue() {
+        let mut stored: Vec<&str> = VENDOR_IDS
+            .split(',')
+            .map(|id| id.trim_matches('\''))
+            .collect();
+        let mut catalogue: Vec<&str> = Vendor::ALL.into_iter().map(Vendor::as_str).collect();
+        stored.sort_unstable();
+        catalogue.sort_unstable();
+        assert_eq!(stored, catalogue);
+        assert_eq!(catalogue.len(), 11);
+    }
 }

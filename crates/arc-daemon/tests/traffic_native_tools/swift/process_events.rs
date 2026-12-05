@@ -229,29 +229,44 @@ impl OutputEvents {
         }
     }
 
-    pub(super) fn wait(&self, deadline: Option<Instant>) -> io::Result<()> {
-        let timeout = deadline.map(|end| {
-            let duration = end.saturating_duration_since(Instant::now());
-            libc::timespec {
+    pub(super) fn wait(
+        &self,
+        deadline: Instant,
+        exited: impl FnMut() -> io::Result<bool>,
+    ) -> io::Result<()> {
+        let mut event: libc::kevent = unsafe { std::mem::zeroed() };
+        let result = loop {
+            let duration = deadline.saturating_duration_since(Instant::now());
+            let timeout = libc::timespec {
                 tv_sec: duration.as_secs() as _,
                 tv_nsec: duration.subsec_nanos() as _,
+            };
+            let result = unsafe {
+                libc::kevent(
+                    self.0.as_raw_fd(),
+                    std::ptr::null(),
+                    0,
+                    &mut event,
+                    1,
+                    &timeout,
+                )
+            };
+            if result >= 0 {
+                break result;
             }
-        });
-        let mut event: libc::kevent = unsafe { std::mem::zeroed() };
-        let result = unsafe {
-            libc::kevent(
-                self.0.as_raw_fd(),
-                std::ptr::null(),
-                0,
-                &mut event,
-                1,
-                timeout
-                    .as_ref()
-                    .map_or(std::ptr::null(), |value| value as *const _),
-            )
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+            if Instant::now() >= deadline {
+                return Ok(());
+            }
         };
-        if result < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-            return Err(io::Error::last_os_error());
+        // NOTE_EXIT is delivered once. waitid(WNOWAIT) may still report no
+        // status at this point. Waiting on this queue again would then cost
+        // the rest of the watchdog when both output pipes have closed.
+        if result == 1 && event.filter == libc::EVFILT_PROC && event.fflags & libc::NOTE_EXIT != 0 {
+            observe_exit(deadline, "exit notification", exited)?;
         }
         Ok(())
     }
@@ -269,12 +284,19 @@ fn wait_for_exit_after_missing(
     error: io::Error,
     timeout: Duration,
     context: &str,
-    mut exited: impl FnMut() -> io::Result<bool>,
+    exited: impl FnMut() -> io::Result<bool>,
 ) -> io::Result<()> {
     if error.raw_os_error() != Some(libc::ESRCH) {
         return Err(error);
     }
-    let end = Instant::now() + timeout;
+    observe_exit(Instant::now() + timeout, context, exited)
+}
+
+fn observe_exit(
+    end: Instant,
+    context: &str,
+    mut exited: impl FnMut() -> io::Result<bool>,
+) -> io::Result<()> {
     loop {
         if exited()? {
             return Ok(());
@@ -282,7 +304,7 @@ fn wait_for_exit_after_missing(
         if Instant::now() >= end {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                format!("Swift direct child never exposed exit after {context} disappeared"),
+                format!("Swift direct child never exposed exit after {context}"),
             ));
         }
         std::thread::yield_now();
@@ -355,7 +377,7 @@ pub(super) fn drain(pipe: &mut Option<impl Read>, bytes: &mut Vec<u8>) -> io::Re
 mod transition_tests {
     use super::*;
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn missing_parent_observation_recovers_only_after_verified_exit() {
         let mut attempts = 0;
         let result = query_after_transition(
@@ -371,7 +393,7 @@ mod transition_tests {
         assert_eq!(attempts, 1);
     }
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn transient_missing_parent_is_retried_but_denial_stays_an_error() {
         let mut attempts = 0;
         let result = query_after_transition(

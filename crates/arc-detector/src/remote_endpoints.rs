@@ -267,6 +267,9 @@ fn docker(args: &[String], context: &EndpointContext) -> Option<Classification> 
     if cli_context.is_some() && cli_host.is_some() {
         return None;
     }
+    if args.get(at).is_some_and(|word| word == "run") {
+        return docker_run::classify(&args[at + 1..], cli_context, cli_host, context);
+    }
     let buildx = args.get(at)?.as_str() == "buildx";
     // Only plain docker build can opt out of BuildKit and ignore the builder.
     if !buildx
@@ -467,6 +470,8 @@ fn kubectl(args: &[String], context: &EndpointContext) -> Option<Classification>
     let ip: IpAddr = endpoint.parse().ok()?;
     remote_ip(ip, context).then(|| remote(Reason::RemoteEndpointExec))
 }
+
+mod docker_run;
 
 #[cfg(test)]
 mod tests;

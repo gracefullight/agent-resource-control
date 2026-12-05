@@ -19,6 +19,10 @@
 //!
 //! The switch `traffic.start_rate_control` is the `policy_states` row of that
 //! key; a missing row is the default ON at revision 0.
+//!
+//! WATCH long-lease starts (TRF-019) use the same hold under the bucket
+//! [`Bucket::Lease`]: their recorded starts are the `reserved_at` times of
+//! WATCH permits, and a held start is recorded with the same raw reason.
 use crate::jobs::{JobError, JobResult};
 use arc_ipc::{
     governor::{
@@ -30,7 +34,7 @@ use arc_ipc::{
     traffic::{JobResult as Reply, WaitReason},
 };
 use arc_policy::{EffectivePolicy, MAX_JOB_DECISIONS};
-use arc_traffic::{start_rate::StartRate, Policy, TrafficClass};
+use arc_traffic::{long_lease::LeaseClass, start_rate::StartRate, Policy, TrafficClass};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 /// Prefix of the `transition_key` of a recorded start-rate hold.
@@ -41,11 +45,49 @@ pub const REASON: &str = "start_rate";
 /// lookback of a bucket whose burst is at most `MAX_BURST` per class.
 const MAX_RECENT_PERMITS: i64 = 4 * arc_traffic::start_rate::MAX_BURST as i64;
 
+/// One token bucket: a short-job class or a long-lease class. Serialized as
+/// its stored class tag (`"BUILD"`, `"WATCH"`), as in every transition key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(untagged)]
+pub(crate) enum Bucket {
+    Class(TrafficClass),
+    Lease(LeaseClass),
+}
+
+impl From<TrafficClass> for Bucket {
+    fn from(class: TrafficClass) -> Self {
+        Self::Class(class)
+    }
+}
+
+impl Bucket {
+    /// The bucket of a stored `jobs.job_class` value.
+    pub(crate) fn of_tag(tag: &str) -> Option<Self> {
+        let tag = serde_json::Value::String(tag.to_owned());
+        serde_json::from_value(tag.clone())
+            .map(Self::Class)
+            .or_else(|_| serde_json::from_value(tag).map(Self::Lease))
+            .ok()
+    }
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Class(class) => super::store::policy_class(class, &Policy::default()).0,
+            Self::Lease(class) => class.tag(),
+        }
+    }
+    pub(crate) fn rate(self, policy: &Policy) -> StartRate {
+        match self {
+            Self::Class(class) => policy.start_rate.class(class),
+            Self::Lease(class) => policy.start_rate.lease(class),
+        }
+    }
+}
+
 pub(crate) struct Candidate<'a> {
     pub job: &'a JobSnapshot,
     pub sequence: u64,
     pub queued_at_ms: u64,
-    pub class: TrafficClass,
+    pub class: Bucket,
     pub policy: &'a Policy,
     pub effective: &'a EffectivePolicy,
     pub now_ms: u64,
@@ -56,7 +98,7 @@ pub(crate) fn hold(connection: &Connection, candidate: &Candidate<'_>) -> JobRes
     if !state(connection)?.enabled {
         return Ok(None);
     }
-    let rate = candidate.policy.start_rate.class(candidate.class);
+    let rate = candidate.class.rate(candidate.policy);
     match next_token(connection, candidate.class, rate, candidate.now_ms)? {
         Some(at) if at > candidate.now_ms => (),
         _ => return Ok(None),
@@ -73,14 +115,14 @@ pub(crate) fn hold(connection: &Connection, candidate: &Candidate<'_>) -> JobRes
 /// class is unlimited. A time at or before `now_ms` means a token is free.
 pub(crate) fn next_token(
     connection: &Connection,
-    class: TrafficClass,
+    class: impl Into<Bucket>,
     rate: StartRate,
     now_ms: u64,
 ) -> JobResult<Option<u64>> {
     let Some(lookback) = rate.lookback_ms() else {
         return Ok(None);
     };
-    let (tag, _) = super::store::policy_class(class, &Policy::default());
+    let tag = class.into().tag();
     let horizon = now_ms.saturating_sub(lookback);
     let mut statement = connection.prepare_cached(
         "SELECT p.reserved_at FROM permits p JOIN jobs j ON j.id=p.job_id

@@ -13,6 +13,11 @@ use std::{
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum MeterCommand {
+    /// Explicitly record or compare bounded savings observations.
+    Savings {
+        #[command(subcommand)]
+        command: savings::SavingsCommand,
+    },
     /// Read current host and ARC daemon measurements (no job/vendor attribution)
     Snapshot {
         /// Emit one typed snapshot with units, observation times and availability
@@ -73,6 +78,8 @@ mod footprint;
 mod job_tree;
 #[path = "meter/job_tree_quality.rs"]
 mod job_tree_quality;
+#[path = "meter/savings.rs"]
+mod savings;
 #[path = "meter/snapshot_traffic.rs"]
 mod snapshot_traffic;
 #[path = "meter/usage.rs"]
@@ -99,6 +106,7 @@ pub(crate) fn usage_query(by: By, from: u64, to: u64, bucket: Bucket) -> Option<
 
 pub(crate) fn dispatch(socket: &Path, command: MeterCommand) -> Result<(), String> {
     match command {
+        MeterCommand::Savings { command } => savings::dispatch(socket, command),
         MeterCommand::Snapshot { .. } => run(socket),
         MeterCommand::Summary {
             job: Some(job),

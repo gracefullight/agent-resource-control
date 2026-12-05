@@ -1,5 +1,8 @@
 use crate::{
-    budget::Budget, rules, AnalysisStats, Classification, Reason, MAX_INPUT_BYTES, MAX_TOKENS,
+    budget::Budget,
+    registry::{Context, Registry},
+    scripts::cache::ProjectFile,
+    AnalysisStats, Classification, Reason, MAX_INPUT_BYTES, MAX_TOKENS,
 };
 use std::ffi::OsString;
 
@@ -8,6 +11,14 @@ pub fn classify_argv(argv: &[OsString]) -> Classification {
     analyze_argv(argv).0
 }
 pub fn analyze_argv(argv: &[OsString]) -> (Classification, AnalysisStats) {
+    analyze_argv_in(&crate::registry::DEFAULT, argv, &[])
+}
+
+pub(crate) fn analyze_argv_in(
+    registry: &Registry<'_>,
+    argv: &[OsString],
+    files: &[ProjectFile],
+) -> (Classification, AnalysisStats) {
     let mut budget = Budget::default();
     let result = (|| {
         if argv.len() > MAX_TOKENS {
@@ -34,22 +45,16 @@ pub fn analyze_argv(argv: &[OsString]) -> (Classification, AnalysisStats) {
             return Err(Reason::EmptyCommand);
         }
         budget.invocation()?;
-        if let Some(classification) = crate::native::recognize(&words, &mut budget)? {
-            return Ok(classification);
-        }
-        if let Some(classification) = crate::python::recognize(&words, &mut budget)? {
-            return Ok(classification);
-        }
-        if Budget::eq(&mut budget, &words[0], "bun")?
-            && match words.get(1) {
-                Some(word) => Budget::eq(&mut budget, word, "test")?,
-                None => false,
-            }
-        {
-            rules::recognize_bun_test(&words[2..], &mut budget)
-        } else {
-            rules::recognize(&words, &mut budget)
-        }
+        crate::registry::leaf(
+            &words,
+            &mut Context {
+                budget: &mut budget,
+                registry,
+                endpoint: None,
+                files,
+                depth: 0,
+            },
+        )
     })();
     (result.unwrap_or_else(Classification::unknown), budget)
 }

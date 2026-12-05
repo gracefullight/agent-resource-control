@@ -25,3 +25,5 @@ mod meter;
 mod platform;
 #[path = "../src/runtime_metrics.rs"]
 mod runtime_metrics;
+#[path = "../src/sweep/mod.rs"]
+mod sweep;

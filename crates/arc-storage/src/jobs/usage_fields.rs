@@ -2,7 +2,9 @@
 //!
 //! Called once per created job, inside the transaction that inserted it:
 //! from lifecycle registration (`transitions::start`) and from Traffic
-//! admission. Writes `jobs.vendor`, `jobs.hook_overhead_ms` and
+//! admission. Writes `jobs.vendor` (`claude-code`, `cursor`),
+//! `jobs.vendor_codex` (`codex`) or `jobs.vendor_ext` (the eight vendors of
+//! migration 0014), exactly one of them per vendor, `jobs.hook_overhead_ms` and
 //! `jobs.project_key` (migration 0009); `project` is the fairness key an
 //! enqueue already carries, used when the usage fields name no project, and
 //! `jobs.session_key` (migration 0010): the hook's opaque session digest,
@@ -15,6 +17,25 @@ use arc_ipc::{
     traffic::fairness::ProjectKey,
 };
 use rusqlite::{params, Connection};
+
+/// The `jobs` column that holds a vendor id: the original two keep
+/// `vendor`, Codex keeps `vendor_codex`, every later vendor `vendor_ext`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Column {
+    Vendor,
+    Codex,
+    Ext,
+}
+
+impl Column {
+    fn of(vendor: &str) -> Self {
+        match vendor {
+            "claude-code" | "cursor" => Self::Vendor,
+            "codex" => Self::Codex,
+            _ => Self::Ext,
+        }
+    }
+}
 
 pub(crate) fn record(
     connection: &Connection,
@@ -38,9 +59,18 @@ pub(crate) fn record(
     if vendor.is_none() && overhead.is_none() && project.is_none() && session.is_none() {
         return Ok(());
     }
+    let column = |wanted: Column| vendor.filter(|v| Column::of(v) == wanted);
     let changed = connection.execute(
-        "UPDATE jobs SET vendor=?2,hook_overhead_ms=?3,project_key=?4,session_key=?5,vendor_codex=?6 WHERE id=?1",
-        params![job_id.as_str(), vendor.filter(|v| *v != "codex"), overhead, project, session, vendor.filter(|v| *v == "codex")],
+        "UPDATE jobs SET vendor=?2,hook_overhead_ms=?3,project_key=?4,session_key=?5,vendor_codex=?6,vendor_ext=?7 WHERE id=?1",
+        params![
+            job_id.as_str(),
+            column(Column::Vendor),
+            overhead,
+            project,
+            session,
+            column(Column::Codex),
+            column(Column::Ext)
+        ],
     )?;
     if changed == 1 {
         Ok(())
@@ -63,7 +93,7 @@ mod tests {
         let connection = Connection::open_in_memory().unwrap();
         connection
             .execute_batch(
-                "CREATE TABLE jobs(id TEXT PRIMARY KEY, vendor TEXT, vendor_codex TEXT, hook_overhead_ms INTEGER,
+                "CREATE TABLE jobs(id TEXT PRIMARY KEY, vendor TEXT, vendor_codex TEXT, vendor_ext TEXT, hook_overhead_ms INTEGER,
                  project_key TEXT, session_key TEXT);",
             )
             .unwrap();
@@ -113,6 +143,36 @@ mod tests {
             )
             .unwrap();
         assert_eq!(values, (None, Some("codex".into())));
+    }
+
+    #[test]
+    fn each_catalogue_vendor_is_stored_in_exactly_one_column() {
+        let connection = database();
+        for (n, vendor) in Vendor::ALL.into_iter().enumerate() {
+            let job = format!("{:032x}", n + 100);
+            connection
+                .execute("INSERT INTO jobs(id) VALUES(?1)", [&job])
+                .unwrap();
+            let usage = UsageFields {
+                vendor: Some(vendor),
+                ..UsageFields::default()
+            };
+            record(&connection, &id(&job), Some(&usage), None).unwrap();
+            let columns: (Option<String>, Option<String>, Option<String>) = connection
+                .query_row(
+                    "SELECT vendor,vendor_codex,vendor_ext FROM jobs WHERE id=?1",
+                    [&job],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            let id = Some(vendor.as_str().to_owned());
+            let expected = match vendor.as_str() {
+                "claude-code" | "cursor" => (id, None, None),
+                "codex" => (None, id, None),
+                _ => (None, None, id),
+            };
+            assert_eq!(columns, expected, "{vendor:?}");
+        }
     }
 
     #[test]

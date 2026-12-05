@@ -144,7 +144,7 @@ impl Drop for Tools {
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn installed_cmake_probe_is_shared_but_scratch_is_private() {
         let first = Tools::installed();
         let second = Tools::installed();

@@ -37,7 +37,7 @@ impl Database {
                 .query_row("SELECT count(*) FROM schema_migrations", [], |row| row
                     .get::<_, i64>(0))
                 .unwrap(),
-            12
+            17
         );
         connection.close().unwrap();
     }
@@ -127,14 +127,20 @@ async fn stop(worker: &mut DbWorker, database: &Database) {
     );
 }
 
+/// Recovery needs a completed doctor. With the probe's 60 s deadline, `Deadline` is the worker's
+/// execution budget, which a loaded, instrumented host can exhaust: ask again, as when busy.
 async fn recover(client: &DbClient) -> DoctorReport {
     tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             match client.try_doctor(deadline()) {
-                Ok(ticket) => return ticket.receive().await.unwrap(),
-                Err(DbError::Busy) => tokio::task::yield_now().await,
+                Ok(ticket) => match ticket.receive().await {
+                    Err(DbError::Deadline) => (),
+                    result => return result.unwrap(),
+                },
+                Err(DbError::Busy) => (),
                 Err(error) => panic!("recovery admission: {error}"),
             }
+            tokio::task::yield_now().await;
         }
     })
     .await
@@ -221,7 +227,7 @@ async fn queued_deadline_is_absolute_and_expired_job_is_not_started() {
     assert!(matches!(expired.receive().await, Err(DbError::Deadline)));
     release.send(()).unwrap();
     assert_eq!(active.receive().await.unwrap().integrity_check, "ok");
-    assert_eq!(recover(&client).await.schema_migrations, 12);
+    assert_eq!(recover(&client).await.schema_migrations, 17);
     assert!(matches!(
         client.try_doctor(Instant::now()),
         Err(DbError::Deadline)
@@ -271,8 +277,12 @@ async fn execution_deadline_interrupts_sql_before_response_deadline() {
         expensive: Some(progress),
         ..Default::default()
     };
-    let mut limits = config();
-    limits.execution_timeout = Duration::from_millis(80);
+    // The worker's execution budget also bounds the recovery doctor below, so
+    // it keeps the file's standard 1 s, not a value an instrumented, loaded
+    // host can exceed with a full integrity check. It is still far below the
+    // 60 s response deadline, and the billion-row recursive query cannot
+    // finish inside it, so the Deadline below comes from the execution budget.
+    let limits = config();
     let metrics = metrics(&limits);
     let mut worker = DbWorker::start_inner(database.open(), limits, metrics, hooks).unwrap();
     let ticket = worker.client().try_doctor(deadline()).unwrap();

@@ -44,6 +44,7 @@ fn lost_owner_and_exited_attached_child_release_on_observation_after_reopen() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let grant = enqueue(
         &mut c,

@@ -1,0 +1,148 @@
+[
+  {
+    "id": "existing-bun-run-build",
+    "command": "bun run build",
+    "files": {
+      "package.json": "{\"name\":\"existing\",\"scripts\":{\"build\":\"bun build ./index.ts --outdir dist\"}}"
+    },
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "BUN_SCRIPT_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 1 (already recognized)"
+  },
+  {
+    "id": "existing-bun-test",
+    "command": "bun test",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "BUN_TEST",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 9 (already recognized)"
+  },
+  {
+    "id": "existing-pytest",
+    "command": "pytest",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "PYTHON_PYTEST",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 22 (already recognized)"
+  },
+  {
+    "id": "existing-python-m-unittest",
+    "command": "python -m unittest",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "PYTHON_UNITTEST",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 23 (already recognized)"
+  },
+  {
+    "id": "existing-cargo-test",
+    "command": "cargo test",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "CARGO_TEST",
+      "NONE"
+    ],
+    "source": "SRS L687 (§8.3); DET-003 item 34 (already recognized)"
+  },
+  {
+    "id": "existing-cargo-clippy",
+    "command": "cargo clippy",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "CARGO_CLIPPY",
+      "NONE"
+    ],
+    "source": "SRS L687 (§8.3); DET-003 item 36 (already recognized)"
+  },
+  {
+    "id": "existing-go-build",
+    "command": "go build ./...",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "GO_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L688 (§8.3); DET-003 item 38 (already recognized)"
+  },
+  {
+    "id": "existing-go-test",
+    "command": "go test ./...",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "GO_TEST",
+      "NONE"
+    ],
+    "source": "SRS L688 (§8.3); DET-003 item 40 (already recognized)"
+  },
+  {
+    "id": "existing-go-vet",
+    "command": "go vet ./...",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "GO_VET",
+      "NONE"
+    ],
+    "source": "SRS L688 (§8.3); DET-003 item 42 (already recognized)"
+  },
+  {
+    "id": "existing-swift-build",
+    "command": "swift build",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "SWIFT_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L691 (§8.3); DET-003 item 65 (already recognized)"
+  },
+  {
+    "id": "existing-swift-test",
+    "command": "swift test",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "SWIFT_TEST",
+      "NONE"
+    ],
+    "source": "SRS L691 (§8.3); DET-003 item 67 (already recognized)"
+  },
+  {
+    "id": "existing-cmake-build",
+    "command": "cmake --build build",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "CMAKE_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L692 (§8.3); DET-003 item 70 (already recognized)"
+  },
+  {
+    "id": "existing-ctest",
+    "command": "ctest",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "CTEST",
+      "NONE"
+    ],
+    "source": "SRS L692 (§8.3); DET-003 item 76 (already recognized)"
+  }
+]

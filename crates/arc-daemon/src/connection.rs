@@ -20,6 +20,21 @@ use tokio::{
 mod legacy_projection;
 use legacy_projection::project_legacy_snapshot;
 
+/// Shared bounded single-writer callback; no IPC caller chooses audit rows.
+pub(crate) mod audit_handler {
+    use arc_storage::audit::Event;
+    use std::{future::Future, pin::Pin, sync::Arc, time::Instant};
+
+    pub(crate) type Handler = Arc<
+        dyn Fn(Event, Instant) -> Pin<Box<dyn Future<Output = Result<(), &'static str>> + Send>>
+            + Send
+            + Sync,
+    >;
+}
+#[path = "connection/audit_job.rs"]
+mod audit_job;
+#[path = "connection/audit_lifecycle.rs"]
+mod audit_lifecycle;
 #[path = "connection/classification.rs"]
 mod classification;
 #[path = "connection/coalescing.rs"]
@@ -43,8 +58,20 @@ pub(crate) mod reaper_dispatch;
 pub(crate) use arc_ipc::ERROR_DB_BUSY;
 #[path = "governor_dispatch.rs"]
 pub(crate) mod governor_dispatch;
+#[path = "install_record_dispatch.rs"]
+pub(crate) mod install_record_dispatch;
+#[path = "operations_capability.rs"]
+pub(crate) mod operations_capability;
+#[path = "package_update_dispatch.rs"]
+pub(crate) mod package_update_dispatch;
+#[path = "plugins_dispatch.rs"]
+pub(crate) mod plugins_dispatch;
+#[path = "plugins_switch_dispatch.rs"]
+pub(crate) mod plugins_switch_dispatch;
 #[path = "policy_dispatch.rs"]
 pub(crate) mod policy_dispatch;
+#[path = "sweep_dispatch.rs"]
+pub(crate) mod sweep_dispatch;
 
 #[cfg(test)]
 #[path = "meter_dispatch_tests.rs"]
@@ -57,146 +84,16 @@ pub(crate) enum DoctorOutcome {
     IntegrityFailed,
 }
 
-#[cfg(test)]
-pub(crate) async fn handle_connection<D, F>(
-    stream: UnixStream,
-    limits: RuntimeLimits,
-    requests: Requests,
-    metrics: Arc<RuntimeMetrics>,
-    doctor: D,
-) where
-    D: Fn(std::time::Instant) -> F,
-    F: Future<Output = DoctorOutcome>,
-{
-    handle_with_jobs(stream, limits, requests, metrics, doctor, |_, _| async {
-        Err(arc_ipc::ERROR_UNSUPPORTED_CAPABILITY)
-    })
-    .await;
-}
-
-#[cfg(test)]
-pub(crate) async fn handle_with_jobs<D, F, J, G>(
-    stream: UnixStream,
-    limits: RuntimeLimits,
-    requests: Requests,
-    metrics: Arc<RuntimeMetrics>,
-    doctor: D,
-    jobs: J,
-) where
-    D: Fn(std::time::Instant) -> F,
-    F: Future<Output = DoctorOutcome>,
-    J: Fn(arc_ipc::jobs::LifecycleRequest, std::time::Instant) -> G,
-    G: Future<Output = Result<serde_json::Value, &'static str>>,
-{
-    handle_inner(
-        stream,
-        limits,
-        requests,
-        metrics,
-        doctor,
-        jobs,
-        TrafficHandler {
-            enabled: false,
-            handle: |_, _, _| async { Err(arc_ipc::ERROR_UNSUPPORTED_CAPABILITY) },
-            meter: None,
-            meter_jobs: None,
-            policy: None,
-            reaper: None,
-        },
-    )
-    .await;
-}
-
-#[cfg(test)]
-#[allow(dead_code)] // The standalone Traffic target uses this legacy test adapter.
-pub(crate) async fn handle_with_traffic<D, F, J, G, T, H>(
-    stream: UnixStream,
-    limits: RuntimeLimits,
-    requests: Requests,
-    metrics: Arc<RuntimeMetrics>,
-    doctor: D,
-    jobs: J,
-    traffic: T,
-) where
-    D: Fn(std::time::Instant) -> F,
-    F: Future<Output = DoctorOutcome>,
-    J: Fn(arc_ipc::jobs::LifecycleRequest, std::time::Instant) -> G,
-    G: Future<Output = Result<serde_json::Value, &'static str>>,
-    T: Fn(arc_ipc::traffic::JobRequest, u32, std::time::Instant) -> H,
-    H: Future<Output = Result<serde_json::Value, &'static str>>,
-{
-    handle_with_meter(
-        stream,
-        limits,
-        requests,
-        metrics,
-        doctor,
-        jobs,
-        (traffic, None),
-    )
-    .await;
-}
-
-#[cfg(test)]
-pub(crate) async fn handle_with_meter<D, F, J, G, T, H>(
-    stream: UnixStream,
-    limits: RuntimeLimits,
-    requests: Requests,
-    metrics: Arc<RuntimeMetrics>,
-    doctor: D,
-    jobs: J,
-    traffic: (T, Option<arc_meter::SnapshotReader>),
-) where
-    D: Fn(std::time::Instant) -> F,
-    F: Future<Output = DoctorOutcome>,
-    J: Fn(arc_ipc::jobs::LifecycleRequest, std::time::Instant) -> G,
-    G: Future<Output = Result<serde_json::Value, &'static str>>,
-    T: Fn(arc_ipc::traffic::JobRequest, u32, std::time::Instant) -> H,
-    H: Future<Output = Result<serde_json::Value, &'static str>>,
-{
-    handle_with_job_meter(
-        stream,
-        limits,
-        requests,
-        metrics,
-        doctor,
-        jobs,
-        (traffic.0, traffic.1, None),
-    )
-    .await;
-}
-
-#[cfg(test)]
-pub(crate) async fn handle_with_job_meter<D, F, J, G, T, H>(
-    stream: UnixStream,
-    limits: RuntimeLimits,
-    requests: Requests,
-    metrics: Arc<RuntimeMetrics>,
-    doctor: D,
-    jobs: J,
-    traffic: (
-        T,
-        Option<arc_meter::SnapshotReader>,
-        Option<crate::job_meter_dispatch::Handler>,
-    ),
-) where
-    D: Fn(std::time::Instant) -> F,
-    F: Future<Output = DoctorOutcome>,
-    J: Fn(arc_ipc::jobs::LifecycleRequest, std::time::Instant) -> G,
-    G: Future<Output = Result<serde_json::Value, &'static str>>,
-    T: Fn(arc_ipc::traffic::JobRequest, u32, std::time::Instant) -> H,
-    H: Future<Output = Result<serde_json::Value, &'static str>>,
-{
-    handle_with_policy(
-        stream, limits, requests, metrics, doctor, jobs, traffic, None,
-    )
-    .await;
-}
-
 #[path = "policy_connection.rs"]
 mod policy_connection;
+#[cfg(test)]
+#[allow(unused_imports)] // Individual test targets use different adapters.
+pub(crate) use policy_connection::{
+    handle_connection, handle_with_job_meter, handle_with_jobs, handle_with_meter,
+    handle_with_traffic,
+};
 #[allow(unused_imports)] // Each target uses the adapter its supervisor needs.
-pub(crate) use policy_connection::{handle_with_policy, handle_with_reaper};
+pub(crate) use policy_connection::{handle_with_audit, handle_with_policy, handle_with_reaper};
 
 struct TrafficHandler<T> {
     enabled: bool,
@@ -205,6 +102,7 @@ struct TrafficHandler<T> {
     meter_jobs: Option<crate::job_meter_dispatch::Handler>,
     policy: Option<policy_dispatch::Handler>,
     reaper: Option<reaper_dispatch::Handler>,
+    audit: Option<audit_handler::Handler>,
 }
 
 async fn handle_inner<D, F, J, G, T, H>(
@@ -223,6 +121,8 @@ async fn handle_inner<D, F, J, G, T, H>(
     T: Fn(arc_ipc::traffic::JobRequest, u32, std::time::Instant) -> H,
     H: Future<Output = Result<serde_json::Value, &'static str>>,
 {
+    // Declared once per connection by `client.identity.v1`; `None` is undeclared.
+    let mut role = None;
     loop {
         let start = Instant::now();
         let (declared, _relay) =
@@ -282,14 +182,62 @@ async fn handle_inner<D, F, J, G, T, H>(
                 continue;
             }
         };
-        if policy_dispatch::dispatch(
+        match operations_capability::gate(
             &stream,
             &request,
+            &mut role,
+            &limits,
+            traffic.policy.as_ref(),
+            traffic.audit.as_ref(),
+            &metrics,
+        )
+        .await
+        {
+            Some(true) => continue,
+            Some(false) => return,
+            None => {}
+        }
+        if sweep_dispatch::dispatch(
+            &stream,
+            &request,
+            role,
             &limits,
             traffic.policy.as_ref(),
             &metrics,
         )
         .await
+            || plugins_switch_dispatch::dispatch(
+                &stream,
+                &request,
+                &limits,
+                traffic.policy.as_ref(),
+                &metrics,
+            )
+            .await
+            || plugins_dispatch::dispatch(
+                &stream,
+                &request,
+                &limits,
+                traffic.policy.as_ref(),
+                &metrics,
+            )
+            .await
+            || audit_lifecycle::dispatch(
+                &stream,
+                &request,
+                &limits,
+                traffic.audit.as_ref(),
+                &metrics,
+            )
+            .await
+            || policy_dispatch::dispatch(
+                &stream,
+                &request,
+                &limits,
+                traffic.policy.as_ref(),
+                &metrics,
+            )
+            .await
             || reaper_dispatch::dispatch(&stream, &request, &limits, &traffic.reaper, &metrics)
                 .await
         {
@@ -300,6 +248,19 @@ async fn handle_inner<D, F, J, G, T, H>(
         let classified = workspace_cache::handle(&request)
             .or_else(|| workspace_compound::handle(&request))
             .or_else(|| classify_request(&request, arc_ipc::locality::now_ms().unwrap_or(0)));
+        classification::observe(
+            &request.operation,
+            classified.as_ref(),
+            |operation, fields| {
+                audit_job::classified(
+                    traffic.audit.as_ref(),
+                    operation,
+                    fields,
+                    std::time::Instant::now() + limits.db_response_timeout,
+                )
+            },
+        )
+        .await;
         let lifecycle = if request.protocol_version == PROTOCOL_VERSION {
             arc_ipc::jobs::LifecycleRequest::decode(&request.operation, &request.payload)
         } else {
@@ -437,6 +398,13 @@ async fn handle_inner<D, F, J, G, T, H>(
                     if job_ownership::authorize(&input, &stream, request_bound_to_observer)
                         .is_err() =>
                 {
+                    audit_job::denied(
+                        traffic.audit.as_ref(),
+                        &request.operation,
+                        crate::platform::peer_pid(&stream).ok(),
+                        std::time::Instant::now() + limits.db_response_timeout,
+                    )
+                    .await;
                     Response::error(&request.request_id, ERROR_INVALID_REQUEST)
                 }
                 Ok(input) => {
@@ -463,7 +431,11 @@ async fn handle_inner<D, F, J, G, T, H>(
         {
             let deadline = std::time::Instant::now() + limits.db_response_timeout;
             match timeout_at(Instant::from_std(deadline), doctor(deadline)).await {
-                Ok(DoctorOutcome::Ready(report)) => arc_ipc::dispatch(&request, || Ok(report)),
+                Ok(DoctorOutcome::Ready(report)) => arc_ipc::dispatch_with_sweeper(
+                    &request,
+                    || Ok(report),
+                    sweep_dispatch::health(),
+                ),
                 Ok(DoctorOutcome::IntegrityFailed) => {
                     Response::error(&request.request_id, ERROR_INTEGRITY_FAILED)
                 }
@@ -475,9 +447,11 @@ async fn handle_inner<D, F, J, G, T, H>(
                 }
             }
         } else {
-            arc_ipc::dispatch(&request, || {
-                unreachable!("non-doctor dispatch cannot use the database")
-            })
+            arc_ipc::dispatch_with_sweeper(
+                &request,
+                || unreachable!("non-doctor dispatch cannot use the database"),
+                sweep_dispatch::health(),
+            )
         };
         let negotiated = arc_ipc::compute_location::negotiated(&request.operation);
         if !respond(&stream, &response, &limits, &metrics, negotiated).await {

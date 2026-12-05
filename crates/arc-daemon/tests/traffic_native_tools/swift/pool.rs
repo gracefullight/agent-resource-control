@@ -40,6 +40,8 @@ struct Slot {
     form: Form,
     project: PathBuf,
     borrower: Option<PathBuf>,
+    /// Held by off-lock work rather than a daemon-lock scenario.
+    background: bool,
     quarantined: bool,
 }
 
@@ -67,6 +69,7 @@ impl Pool {
                     form,
                     project: root.join(format!("{}-{index}", form.id())),
                     borrower: None,
+                    background: false,
                     quarantined: false,
                 })
             })
@@ -77,7 +80,13 @@ impl Pool {
             let jobs: Vec<_> = slots
                 .iter()
                 .map(|slot| {
-                    scope.spawn(move || projects::build_tree(&slot.project, tools, slot.form))
+                    scope.spawn(move || {
+                        super::super::timing::measure(
+                            slot.project.file_name().unwrap().to_str().unwrap(),
+                            "seed",
+                            || projects::build_tree(&slot.project, tools, slot.form),
+                        )
+                    })
                 })
                 .collect();
             for job in jobs {
@@ -91,7 +100,7 @@ impl Pool {
     }
 
     fn lease(self: &Arc<Self>, form: Form, destination: &Path) -> Lease {
-        self.lease_matching(form, destination, None)
+        self.lease_matching(form, destination, None, false)
     }
 
     fn lease_matching(
@@ -99,31 +108,21 @@ impl Pool {
         form: Form,
         destination: &Path,
         project: Option<&Path>,
+        background: bool,
     ) -> Lease {
         let end = Instant::now() + WAIT;
         let mut slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
         loop {
-            if let Some((index, slot)) = slots.iter_mut().enumerate().find(|(_, slot)| {
-                slot.form == form
-                    && slot.borrower.is_none()
-                    && !slot.quarantined
-                    && project.is_none_or(|path| slot.project == path)
-            }) {
-                slot.borrower = Some(destination.to_owned());
-                return Lease {
-                    pool: Arc::clone(self),
-                    index,
-                    project: slot.project.clone(),
-                    destination: destination.to_owned(),
-                };
+            if let Some(lease) = self.take(&mut slots, form, destination, project, background) {
+                return lease;
             }
             let now = Instant::now();
             assert!(
                 now < end,
-                "SwiftPM lease watchdog: {form:?}, requested {project:?}; borrowers: {:?}",
+                "SwiftPM lease watchdog: {form:?}, requested {project:?}, background {background}; borrowers: {:?}",
                 slots
                     .iter()
-                    .map(|slot| (&slot.project, &slot.borrower, slot.quarantined))
+                    .map(|slot| (&slot.project, &slot.borrower, slot.background, slot.quarantined))
                     .collect::<Vec<_>>()
             );
             slots = self
@@ -132,6 +131,46 @@ impl Pool {
                 .unwrap_or_else(|error| error.into_inner())
                 .0;
         }
+    }
+
+    /// Take a free tree now, or none. Background (off-lock) work may hold at
+    /// most all but one healthy tree of a form, so the scenario that holds the
+    /// daemon fixture lock never waits behind daemon-independent compiles.
+    fn take(
+        self: &Arc<Self>,
+        slots: &mut [Slot],
+        form: Form,
+        destination: &Path,
+        project: Option<&Path>,
+        background: bool,
+    ) -> Option<Lease> {
+        if background {
+            let healthy = slots
+                .iter()
+                .filter(|slot| slot.form == form && !slot.quarantined)
+                .count();
+            let held = slots
+                .iter()
+                .filter(|slot| slot.form == form && slot.borrower.is_some() && slot.background)
+                .count();
+            if held >= healthy.saturating_sub(1).max(1) {
+                return None;
+            }
+        }
+        let (index, slot) = slots.iter_mut().enumerate().find(|(_, slot)| {
+            slot.form == form
+                && slot.borrower.is_none()
+                && !slot.quarantined
+                && project.is_none_or(|path| slot.project == path)
+        })?;
+        slot.borrower = Some(destination.to_owned());
+        slot.background = background;
+        Some(Lease {
+            pool: Arc::clone(self),
+            index,
+            project: slot.project.clone(),
+            destination: destination.to_owned(),
+        })
     }
 }
 
@@ -172,6 +211,7 @@ impl Drop for Lease {
             }
         } else {
             slot.borrower = None;
+            slot.background = false;
         }
         self.pool.available.notify_all();
     }
@@ -183,10 +223,19 @@ pub(super) struct Leases {
 }
 
 impl Leases {
-    pub(super) fn acquire(&self, tools: &Tools, form: Form, destination: &Path) -> PathBuf {
-        let lease = POOL
-            .get_or_init(|| Pool::new(tools))
-            .lease(form, destination);
+    pub(super) fn acquire(
+        &self,
+        tools: &Tools,
+        form: Form,
+        destination: &Path,
+        background: bool,
+    ) -> PathBuf {
+        let lease = POOL.get_or_init(|| Pool::new(tools)).lease_matching(
+            form,
+            destination,
+            None,
+            background,
+        );
         self.record(lease)
     }
 
@@ -197,10 +246,14 @@ impl Leases {
         form: Form,
         destination: &Path,
         project: &Path,
+        background: bool,
     ) -> PathBuf {
-        let lease =
-            POOL.get_or_init(|| Pool::new(tools))
-                .lease_matching(form, destination, Some(project));
+        let lease = POOL.get_or_init(|| Pool::new(tools)).lease_matching(
+            form,
+            destination,
+            Some(project),
+            background,
+        );
         self.record(lease)
     }
 

@@ -33,7 +33,9 @@ pub const MAX_ENTRY_BYTES: usize = 262_144;
 pub const MAX_ENTRY_FILES: usize = MAX_PACKAGE_FILES + 2;
 /// Recorded classification results per project; the oldest are dropped.
 pub const MAX_RESULTS: usize = 32;
-pub const ENTRY_VERSION: u32 = 5;
+/// Version 6 adds project-file entries (DET-010 seam): an entry whose one
+/// file is the Makefile, Justfile or Taskfile selected in its directory.
+pub const ENTRY_VERSION: u32 = 6;
 /// Absent manifest paths recorded per entry.
 pub const MAX_ENTRY_ABSENT: usize = super::MAX_PACKAGE_LOOKUPS;
 
@@ -66,6 +68,75 @@ pub fn fan_out_syntax(words: &[String]) -> Option<FanOutSyntax> {
         has_args: fan_out.has_args(),
         include_root: fan_out.include_root(),
     })
+}
+
+/// A project file that a build-graph recognizer may read (SRS §8.4): the
+/// Makefile, Justfile and Taskfile families. Pure data; the CLI adapter reads
+/// the selected file through the bounded metadata route and this cache.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ProjectFileKind {
+    Makefile,
+    Justfile,
+    Taskfile,
+}
+/// Candidate names per kind in selection order: the first present one is
+/// the file the tool reads in that directory (GNU Make reads `GNUmakefile`,
+/// then `makefile`, then `Makefile`).
+pub const PROJECT_FILE_NAMES: [(ProjectFileKind, &str); 8] = [
+    (ProjectFileKind::Makefile, "GNUmakefile"),
+    (ProjectFileKind::Makefile, "makefile"),
+    (ProjectFileKind::Makefile, "Makefile"),
+    (ProjectFileKind::Justfile, "justfile"),
+    (ProjectFileKind::Justfile, "Justfile"),
+    (ProjectFileKind::Justfile, ".justfile"),
+    (ProjectFileKind::Taskfile, "Taskfile.yml"),
+    (ProjectFileKind::Taskfile, "Taskfile.yaml"),
+];
+/// Largest project file captured; a larger file is not captured at all.
+pub const MAX_PROJECT_FILE_BYTES: usize = 65_536;
+
+impl ProjectFileKind {
+    /// The kind a program reads, by executable basename. Pure syntax.
+    pub fn of_program(program: &str) -> Option<Self> {
+        match program.rsplit('/').next()? {
+            "make" | "gmake" => Some(Self::Makefile),
+            "just" => Some(Self::Justfile),
+            "task" => Some(Self::Taskfile),
+            _ => None,
+        }
+    }
+    /// Candidate names in selection order.
+    pub fn names(self) -> impl Iterator<Item = &'static str> {
+        PROJECT_FILE_NAMES
+            .iter()
+            .filter(move |(kind, _)| *kind == self)
+            .map(|(_, name)| *name)
+    }
+    /// The kind a candidate file name belongs to.
+    pub fn of_name(name: &str) -> Option<Self> {
+        PROJECT_FILE_NAMES
+            .iter()
+            .find(|(_, candidate)| *candidate == name)
+            .map(|(kind, _)| *kind)
+    }
+}
+
+/// The validated bytes of one selected project file, transient only: the
+/// contents never enter IPC, logs or the cache entry, which keeps the digest.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ProjectFile {
+    pub kind: ProjectFileKind,
+    /// The selected file name inside the invocation directory.
+    pub name: String,
+    pub contents: String,
+}
+impl std::fmt::Debug for ProjectFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProjectFile")
+            .field("kind", &self.kind)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The stat identity compared before any content digest.
@@ -367,5 +438,30 @@ mod tests {
         assert_eq!(Outcome::Hit.as_str(), "hit");
         assert_eq!(Outcome::Miss.as_str(), "miss");
         assert_eq!(Outcome::None.as_str(), "none");
+    }
+
+    #[test]
+    fn project_file_kinds_follow_the_program_and_selection_order() {
+        use ProjectFileKind as K;
+        for (program, kind) in [
+            ("make", Some(K::Makefile)),
+            ("/usr/bin/gmake", Some(K::Makefile)),
+            ("just", Some(K::Justfile)),
+            ("task", Some(K::Taskfile)),
+            ("cargo", None),
+        ] {
+            assert_eq!(K::of_program(program), kind, "{program}");
+        }
+        let names: Vec<_> = K::Makefile.names().collect();
+        assert_eq!(names, ["GNUmakefile", "makefile", "Makefile"]);
+        assert_eq!(K::of_name(".justfile"), Some(K::Justfile));
+        assert_eq!(K::of_name("Taskfile.yaml"), Some(K::Taskfile));
+        assert_eq!(K::of_name("package.json"), None);
+        let file = ProjectFile {
+            kind: K::Makefile,
+            name: "Makefile".into(),
+            contents: "secret:\n\techo token\n".into(),
+        };
+        assert!(!format!("{file:?}").contains("token"));
     }
 }

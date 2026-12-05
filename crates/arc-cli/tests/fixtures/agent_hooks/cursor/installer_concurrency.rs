@@ -207,7 +207,7 @@ fn intervening_in_place_edits_are_detected_in_both_scopes() {
                     ("CURSOR_INTERVENING_EDIT", "1"),
                     (
                         "CURSOR_EXPECT_ERROR_MESSAGE",
-                        "Cursor configuration changed during the update; retry the operation.",
+                        "Cursor configuration changed during the update; retry the operation. No change made; previous settings restored.",
                     ),
                 ],
             );

@@ -15,16 +15,31 @@ use serde::{Deserialize, Serialize};
 pub enum FairnessReason {
     /// Granted ahead of earlier entries of a more recently granted project.
     ProjectFairTurn,
+    /// A different vendor received its turn within the selected project.
+    VendorFairTurn,
+    /// A verified terminal foreground job was preferred to background work.
+    ForegroundPreference,
+    /// A smaller class received a bounded turn before an older build.
+    ShortJobPreference,
+    /// A fitting request used capacity while the head could not fit.
+    Backfill,
+    /// The earlier waiter reached the bypass limit.
+    AgedTurn,
 }
 
 impl FairnessReason {
-    pub const ALL: [Self; 1] = [Self::ProjectFairTurn];
+    pub const ALL: [Self; 6] = [
+        Self::ProjectFairTurn,
+        Self::VendorFairTurn,
+        Self::ForegroundPreference,
+        Self::ShortJobPreference,
+        Self::Backfill,
+        Self::AgedTurn,
+    ];
 
     /// The valid existing pair a reader without the negotiated read receives.
     pub const fn projection(self) -> (DecisionKind, DecisionReason) {
-        match self {
-            Self::ProjectFairTurn => (DecisionKind::Admit, DecisionReason::Admitted),
-        }
+        (DecisionKind::Admit, DecisionReason::Admitted)
     }
 }
 

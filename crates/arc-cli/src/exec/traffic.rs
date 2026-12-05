@@ -36,7 +36,9 @@ pub(super) enum Route {
     BunScripts,
     PythonTests,
     NativeTools,
+    Catalogue,
     Endpoint,
+    LongLease,
 }
 impl Route {
     pub(super) fn governed(self) -> bool {
@@ -46,7 +48,9 @@ impl Route {
                 | Self::BunScripts
                 | Self::PythonTests
                 | Self::NativeTools
+                | Self::Catalogue
                 | Self::Endpoint
+                | Self::LongLease
         )
     }
     pub(super) fn operation(self) -> &'static str {
@@ -57,7 +61,9 @@ impl Route {
             Self::BunScripts => arc_ipc::traffic::OPERATION_BUN_SCRIPTS_JOB,
             Self::PythonTests => arc_ipc::traffic::OPERATION_PYTHON_TESTS_JOB,
             Self::NativeTools => arc_ipc::traffic::native::OPERATION_JOB,
+            Self::Catalogue => arc_ipc::traffic::catalogue::OPERATION_JOB,
             Self::Endpoint => arc_ipc::traffic::endpoint::OPERATION_JOB,
+            Self::LongLease => arc_ipc::traffic::long_lease::OPERATION_JOB,
         }
     }
 }
@@ -324,6 +330,7 @@ pub(super) fn prepare(
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let mut possibly_committed = false;
     let continuity = Continuity::default();

@@ -2,7 +2,7 @@
 use super::*;
 use std::{cell::Cell, fs, process::Stdio};
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn already_exited_child_does_not_wait_for_a_missed_kqueue_event() {
     let root = std::env::temp_dir().join(format!(
         "arc-go-exit-race-{}",
@@ -71,7 +71,7 @@ fn already_exited_child_does_not_wait_for_a_missed_kqueue_event() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn silent_exit_is_rechecked_before_the_child_watchdog() {
     let root = std::env::temp_dir().join(format!(
         "arc-go-recheck-{}",

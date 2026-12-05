@@ -34,7 +34,7 @@ pub(super) fn refine(
         return (daemon, None);
     };
     if !project::supports(&argv) {
-        return (daemon, None);
+        return catalogue(&argv, daemon);
     }
     let Ok(cwd) = std::env::current_dir() else {
         return (unknown(), Some(diagnostics(None)));
@@ -79,6 +79,42 @@ fn classify(argv: &[OsString], cwd: &Path, now_ms: impl Fn() -> Option<u64>) -> 
     analysis
 }
 
+/// Families the daemon's shell route already decides keep its result.
+const SHELL_DECIDED: &[&str] = &["cargo", "bun-test", "bun-scripts", "gh", "ssh", "docker"];
+
+/// A single invocation of a registered native family (DET-003, DET-013) or
+/// a build-graph program (DET-010) that the daemon's frozen shell grammar
+/// left UNKNOWN is classified as `arcctl exec` classifies the same argv, with
+/// the same captured project file and endpoint rules. Classification still
+/// executes nothing. For a native family an UNKNOWN keeps the daemon's own
+/// result; for a build-graph program (`make`, `just`, `task`), whose daemon
+/// answer is always UNRESOLVED_SCRIPT, exec's own result is shown even when
+/// it is UNKNOWN, so both routes report the same refusal reason.
+fn catalogue(
+    argv: &[OsString],
+    daemon: Classification,
+) -> (Classification, Option<serde_json::Value>) {
+    let words: Option<Vec<String>> = argv.iter().map(|a| a.to_str().map(str::to_owned)).collect();
+    let Some(words) = words else {
+        return (daemon, None);
+    };
+    let registry = &arc_detector::registry::DEFAULT;
+    let graph = arc_detector::scripts::cache::ProjectFileKind::of_program(&words[0]).is_some();
+    let native = registry
+        .claim(&words)
+        .is_some_and(|entry| !SHELL_DECIDED.contains(&entry.family));
+    if daemon.classification != JobClass::Unknown || !(graph || native) {
+        return (daemon, None);
+    }
+    let (refined, cache) = crate::exec::classify_with_project(argv);
+    let details = cache.map(|cache| serde_json::json!({"cache": cache.as_str(), "members": []}));
+    if refined.classification == JobClass::Unknown && !graph {
+        (daemon, details)
+    } else {
+        (refined, details)
+    }
+}
+
 fn diagnostics(analysis: Option<&project::Analysis>) -> serde_json::Value {
     let Some(analysis) = analysis else {
         return serde_json::json!({"cache": "none", "members": []});
@@ -110,5 +146,43 @@ fn unknown() -> Classification {
         locality: Locality::Unknown,
         reason: Reason::UnresolvedCommand,
         uncertainty: Uncertainty::Observe,
+    }
+}
+
+#[cfg(test)]
+mod catalogue_tests {
+    use super::*;
+
+    fn argv(command: &str) -> Vec<OsString> {
+        command.split(' ').map(OsString::from).collect()
+    }
+
+    #[test]
+    fn registered_native_forms_follow_exec_and_shell_decided_families_keep_the_daemon() {
+        let daemon = unknown();
+        // The frozen shell grammar leaves Go UNKNOWN; exec's registry route
+        // names it, with no capture, cache or tool start for a native form.
+        let (shown, details) = catalogue(&argv("go build ./..."), daemon);
+        assert_eq!(
+            (shown.classification, shown.reason),
+            (JobClass::Build, Reason::GoBuild)
+        );
+        assert!(details.is_none());
+        // A confident daemon result and the families its shell grammar
+        // decides are never replaced.
+        let cargo = arc_detector::classify_argv(&argv("cargo build"));
+        assert_eq!(catalogue(&argv("go build ./..."), cargo).0, cargo);
+        for command in [
+            "cargo frob",
+            "gh run list",
+            "ssh host true",
+            "frobnicate build",
+        ] {
+            assert_eq!(
+                catalogue(&argv(command), daemon),
+                (daemon, None),
+                "{command}"
+            );
+        }
     }
 }

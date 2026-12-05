@@ -49,9 +49,11 @@ fn controlled_worker_child() {
                 ..RuntimeLimits::holding_fixture()
             };
             let metrics = Arc::new(RuntimeMetrics::new(&limits));
-            let (started, _started_receiver) = mpsc::sync_channel(1);
+            // `held` fires only when the gate holds the client's diagnostic,
+            // never for the startup daemon.started write.
+            let (started, held) = mpsc::sync_channel(1);
             let (_release_sender, release) = mpsc::sync_channel(1);
-            let worker = db_worker::start_with_test_hooks(
+            let worker = db_worker::jobs::start_with_doctor_gate(
                 connection,
                 db_worker::DbConfig {
                     queue_capacity: limits.db_queue,
@@ -64,9 +66,24 @@ fn controlled_worker_child() {
             .unwrap();
             let serving = server::serve_with_worker(socket, limits, Arc::clone(&metrics), worker);
             tokio::pin!(serving);
+            // The startup audit also sets DbExecuting=1, so the gauge alone
+            // cannot identify the held client diagnostic.
             tokio::select! {
                 result = &mut serving => panic!("supervisor ended before active job: {result:?}"),
-                _ = metrics.wait_for(|s| s.gauge(Gauge::DbExecuting).current == 1) => {}
+                _ = async {
+                    loop {
+                        match held.try_recv() {
+                            Ok(()) => break,
+                            Err(mpsc::TryRecvError::Empty) => {
+                                tokio::time::sleep(Duration::from_millis(1)).await
+                            }
+                            Err(mpsc::TryRecvError::Disconnected) => {
+                                panic!("client diagnostic was never held")
+                            }
+                        }
+                    }
+                    metrics.wait_for(|s| s.gauge(Gauge::DbExecuting).current == 1).await;
+                } => {}
             }
             println!("lifecycle-fixture: worker-active");
             tokio::select! {
@@ -347,6 +364,15 @@ fn signal_case(signal: libc::c_int, name: &str) {
             .unwrap(),
         "ok"
     );
+    // The startup audit committed before the fixture's gated diagnostic.
+    let started: i64 = reopened
+        .query_row(
+            "SELECT COUNT(*) FROM audit_events WHERE event_type = 'daemon.started'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(started, 1);
     reopened.close().unwrap();
     eprintln!(
         "integration-signal-receipt: {}",

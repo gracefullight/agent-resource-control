@@ -318,6 +318,7 @@ pub(super) fn run_with_classifier_and_preparation_clock(
     // Do not reap before capture: native identity remains available for a fast
     // exit's zombie, without pretending it is a currently running process.
     let child_identity = ProcessIdentity::capture(child.id()).ok();
+    let births = super::births::spawned(&argv, &job_id, &observer, child_identity.as_ref());
     let attached = match &tracking {
         traffic::Mode::Legacy(preparation::Tracking::Managed) => child_identity
             .clone()
@@ -486,9 +487,8 @@ pub(super) fn run_with_classifier_and_preparation_clock(
         let _ = accounting::deliver(&socket, &report, report_deadline, delivery_now);
     }
     diagnostics.finish();
-    drop(signals);
-    drop(lineage_record);
-    drop(accounting_record);
+    births.exited(&status);
+    drop((signals, lineage_record, accounting_record));
     // Signal-compatible exit uses _exit after re-raising, so release the
     // owned callback socket before destructors become unavailable.
     drop(_relay_scope);

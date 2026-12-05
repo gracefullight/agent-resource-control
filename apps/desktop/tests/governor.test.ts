@@ -61,7 +61,9 @@ function intent(native: NativeFixture): SetGovernorSwitchRequest {
   const args = [...native.calls]
     .reverse()
     .find((call) => call.command === "governor_set_switch")?.args;
-  if (!args || !("request" in args))
+  // `request` is shared with plugins_switch_set; only a Governor request
+  // carries a switch key.
+  if (!args || !("request" in args) || !("key" in args.request))
     throw new Error("Expected typed Governor intent");
   return args.request;
 }

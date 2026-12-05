@@ -24,6 +24,10 @@ fn captured_shell_and_argv_share_endpoint_facts() {
                 arc_detector::JobClass::RemoteExec,
             ),
             (
+                "docker run --rm -e A=1 app:dev make".to_owned(),
+                arc_detector::JobClass::RemoteExec,
+            ),
+            (
                 format!("ssh -F '{home}/ssh.conf' worker make"),
                 arc_detector::JobClass::RemoteExec,
             ),

@@ -262,3 +262,36 @@ include!("registered_commands_support/local_lifecycle.rs");
 include!("registered_commands_support/job_meter.rs");
 include!("registered_commands_support/governor.rs");
 include!("registered_commands_support/traffic_diagnostics.rs");
+#[path = "registered_commands_support/phase1_savings.rs"]
+mod phase1_savings;
+#[path = "registered_commands_support/phase1_vendor_resources.rs"]
+mod phase1_vendor_resources;
+#[path = "registered_commands_support/plugin_switch.rs"]
+mod plugin_switch;
+#[path = "registered_commands_support/plugins.rs"]
+mod plugins;
+
+// Phase 3 sweeps against a real daemon. The daemon fixtures are the shared
+// native ones; real-daemon cases hold `coordination::serial()` until their
+// daemon is gone.
+#[path = "../../../../crates/arc-daemon/tests/support/child_watchdog.rs"]
+mod child_watchdog;
+#[path = "../../../../crates/arc-daemon/tests/support/mod.rs"]
+mod coordination;
+#[path = "../../../../crates/arc-daemon/tests/support/instrumentation.rs"]
+mod instrumentation;
+#[allow(dead_code)] // Other native suites use the remaining shared fixture ports.
+#[path = "../../../../crates/arc-daemon/tests/support/native_fixture.rs"]
+mod native;
+#[path = "registered_commands_support/sweep.rs"]
+mod sweep;
+#[path = "registered_commands_support/sweep_daemon.rs"]
+mod sweep_daemon;
+#[path = "registered_commands_support/sweep_docker.rs"]
+mod sweep_docker;
+#[path = "registered_commands_support/sweep_engine.rs"]
+mod sweep_engine;
+#[path = "registered_commands_support/sweep_switch_refusal.rs"]
+mod sweep_switch_refusal;
+#[path = "registered_commands_support/sweep_telemetry.rs"]
+mod sweep_telemetry;

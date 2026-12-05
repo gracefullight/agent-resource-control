@@ -20,6 +20,8 @@ mod native_fixture;
 mod platform;
 #[path = "../src/runtime_metrics.rs"]
 mod runtime_metrics;
+#[path = "../src/sweep/mod.rs"]
+mod sweep;
 #[path = "../src/transport.rs"]
 mod transport;
 #[path = "../src/transport_test_support.rs"]

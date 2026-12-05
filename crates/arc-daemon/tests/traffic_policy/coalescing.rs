@@ -1,13 +1,20 @@
 //! A slow client retains a cursor while the real daemon replaces its one
 //! Meter event; a second client observes the same production event route.
 use super::fixture::*;
-use crate::runtime::Fixture;
+use crate::{
+    journey::Sandbox,
+    native_exec,
+    runtime::{child_watchdog::Owned, Fixture},
+};
 use arc_ipc::{
     coalescing::{self, Cursor, Latest},
     governor::*,
 };
 use serde_json::{json, Value};
 use std::{
+    io::Write,
+    os::unix::net::UnixListener,
+    process::Stdio,
     thread,
     time::{Duration, Instant},
 };
@@ -19,7 +26,22 @@ fn poll(f: &Fixture, after: Option<Cursor>) -> Latest {
 
 pub fn slow_consumer_coalesces_latest_and_retains_audit() {
     let f = Fixture::new();
-    let daemon = daemon(&f, &[]);
+    let s = Sandbox::new(&f);
+    s.stub("cargo");
+    let project = s.project("held");
+    // Three Meter publications are awaited below. One build is held RUNNING
+    // at its child's barrier for the whole wait, so the daemon samples on its
+    // active cadence, at the policy's fastest valid value (1 s), instead of
+    // the idle one: each wait is shorter and what is observed is unchanged.
+    let daemon = daemon(&f, &[("ARC_METER_ACTIVE_1S", "1")]);
+    let control = f.root.join("held-build");
+    let listener = UnixListener::bind(&control).unwrap();
+    let mut holder = cargo(&f, &s, &project, "build", &f.root.join("held-starts"));
+    holder
+        .env("ARC_FIXTURE_CONTROL", &control)
+        .stderr(Stdio::null());
+    let mut holder = Owned::spawn(&mut holder).unwrap();
+    let (mut release, _) = native_exec::accept(&listener);
     crate::journey::eventually("first Meter publication", || {
         arc_ipc::meter::snapshot_until(
             &f.socket,
@@ -128,5 +150,7 @@ pub fn slow_consumer_coalesces_latest_and_retains_audit() {
         "every policy audit event survives coalescing"
     );
     drop(db);
+    release.write_all(b"x").unwrap();
+    assert!(holder.wait("held build").unwrap().success());
     stop(&f, daemon);
 }

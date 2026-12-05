@@ -5,6 +5,8 @@ mod journey;
 #[allow(dead_code)] // Only the admission barrier is used here.
 #[path = "support/native_exec.rs"]
 mod native_exec;
+#[path = "project_fairness/phase1_fairness.rs"]
+mod phase1_fairness;
 #[allow(dead_code)] // The shared fixture also serves unrelated workloads.
 #[path = "support/runtime.rs"]
 mod runtime;
@@ -20,6 +22,9 @@ use std::{
     process::{Command, Stdio},
     time::Instant,
 };
+
+#[path = "project_fairness/cancellation.rs"]
+mod cancellation;
 
 fn diagnostics(marker: &Path, name: &str) -> PathBuf {
     marker.with_extension(format!("{name}.stderr"))
@@ -438,19 +443,7 @@ fn at_trf_08_project_b_is_granted_after_at_most_one_project_a_job() {
 
     // While B holds the permit, cancel all but two queued A builds.
     let keep = before_b as usize + 2;
-    for (index, waiter) in project_a.iter_mut().enumerate().skip(keep) {
-        assert_eq!(
-            unsafe { libc::kill(waiter.child.id() as i32, libc::SIGTERM) },
-            0
-        );
-        let status = waiter.wait(&format!("cancelled a-{index}")).unwrap();
-        assert!(!status.success(), "a-{index}: {status:?}");
-        assert_eq!(
-            queue_state(&db, waiter.child.id()).as_deref(),
-            Some("CANCELLED"),
-            "a-{index}"
-        );
-    }
+    cancellation::cancel_queued(&mut project_a[keep..], &db);
     let cancelled = (PROJECT_A_JOBS - keep) as i64;
     assert_eq!(starts(&a_starts), before_b as usize);
     assert_eq!(counts(), (2, 1, before_b + 2));

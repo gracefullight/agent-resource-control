@@ -91,6 +91,7 @@ fn enqueue(job: &JobId, observer: &ProcessIdentity) -> JobRequest {
         job_id: job.clone(), observer: observer.clone(),
         classification: serde_json::from_value(json!({"classification":"BUILD", "locality":"HOST_LOCAL", "reason":"CARGO_BUILD", "uncertainty":"NONE"})).unwrap(),
         lineage_context: None, project: None, event: None, usage: None,
+        scheduling: None,
     }
 }
 

@@ -67,6 +67,7 @@ fn request(n: u32, class: &str, inherited: Option<LineageContext>) -> Request {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     }
 }
 fn add(c: &mut Connection, n: u32, class: &str, now: u64, policy: &Policy) -> Reply {
@@ -169,10 +170,14 @@ mod fair_head;
 mod hook_event;
 mod identity;
 mod lineage;
+mod long_lease;
 mod project_key;
 mod recovery;
 mod recovery_2;
 mod recovery_3;
+mod scheduling;
+mod scheduling_bounds;
+mod scheduling_composition;
 mod scripts;
 mod uncertain;
 mod witness;

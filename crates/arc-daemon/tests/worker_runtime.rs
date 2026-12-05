@@ -38,6 +38,8 @@ mod runtime_report;
 #[path = "../src/server.rs"]
 mod server;
 mod support;
+#[path = "../src/sweep/mod.rs"]
+mod sweep;
 #[path = "../src/transport.rs"]
 mod transport;
 #[path = "../src/transport_test_support.rs"]
@@ -85,7 +87,9 @@ fn controlled_daemon_child() {
             requests:NonZeroUsize::new(4).unwrap(),db_queue:NonZeroUsize::new(2).unwrap(),
             ..if mode == "meter-partial" { limits::RuntimeLimits::default() } else { limits::RuntimeLimits::holding_fixture() } } };
         let metrics = Arc::new(RuntimeMetrics::new(&limits));
-        let (started, _started) = mpsc::sync_channel(1);
+        // `held` fires only once the client's diagnostic is actually held by
+        // the worker, never for the startup daemon.started write.
+        let (started, held) = mpsc::sync_channel(1);
         let (release, receiver) = mpsc::sync_channel(1);
         let config = db_worker::DbConfig {
             queue_capacity:limits.db_queue,busy_timeout:limits.db_busy_timeout,execution_timeout:limits.db_execution_timeout,
@@ -98,6 +102,7 @@ fn controlled_daemon_child() {
                     if let Some(gate) = gate.take() {
                         // Deliberately pause inside SQLite's preparation of the
                         // real fixed diagnostic, without replacing its result.
+                        let _ = started.try_send(());
                         println!("bounded-child:sql-active");
                         std::io::stdout().flush().unwrap();
                         gate.recv_timeout(Duration::from_secs(60)).expect("parent must release SQL gate");
@@ -109,9 +114,19 @@ fn controlled_daemon_child() {
         } else if mode == "deadlines" || mode == "meter-partial" {
             db_worker::DbWorker::start(database, config, Arc::clone(&metrics)).unwrap()
         } else {
-            db_worker::start_with_test_hooks(database, config, Arc::clone(&metrics), db_worker::WorkerTestHooks {started,release:receiver}).unwrap()
+            // The startup daemon.started audit commits first; hold the client's doctor.
+            db_worker::jobs::start_with_doctor_gate(database, config, Arc::clone(&metrics), db_worker::WorkerTestHooks {started,release:receiver}).unwrap()
         };
-        let serving = lifecycle::supervise(socket.clone(), limits, Arc::clone(&metrics), worker);
+        // The saturating modes keep a reader of the daemon's own Meter so the
+        // child can let its startup pressure audit commit first (see
+        // `settle_pressure_audit`). The supervisor uses this Meter unchanged.
+        let settle = mode == "release" || mode == "sql" || mode == "schema" || mode == "signal";
+        let meter = settle.then(|| meter::start().expect("controlled daemon Meter"));
+        let reader = meter.as_ref().map(arc_meter::MeterWorker::reader);
+        let serving = lifecycle::supervise_with_source(
+            socket.clone(), limits, Arc::clone(&metrics), worker,
+            accept_recovery::Acceptor::default(), runtime_report::RuntimeReport::from_env(), meter,
+        );
         tokio::pin!(serving);
         let observe = async {
             if mode == "meter-partial" { std::future::pending::<()>().await; }
@@ -136,6 +151,20 @@ fn controlled_daemon_child() {
                 tokio::time::resume();
                 clock_hold.as_ref().unwrap().abort();
                 std::future::pending::<()>().await;
+            }
+            if let Some(reader) = &reader {
+                settle_pressure_audit(reader).await;
+                println!("bounded-child:settled");
+                std::io::stdout().flush().unwrap();
+            }
+            // The startup daemon.started write also sets DbExecuting=1, so the
+            // gauge alone cannot identify the held client diagnostic.
+            loop {
+                match held.try_recv() {
+                    Ok(()) => break,
+                    Err(mpsc::TryRecvError::Empty) => tokio::time::sleep(Duration::from_millis(1)).await,
+                    Err(mpsc::TryRecvError::Disconnected) => panic!("client diagnostic was never held"),
+                }
             }
             for (gauge, count, marker) in [(Gauge::DbExecuting,1,"active"),(Gauge::DbQueued,2,"queue-full")] {
                 metrics.wait_for(|s|s.gauge(gauge).current==count).await;
@@ -183,6 +212,68 @@ fn controlled_daemon_child() {
     });
 }
 
+/// The production pressure observer (`resource_audit.rs`) appends one
+/// `resource.pressure` row through a client DB queue slot for each elevated
+/// memory or root-volume reading, polling every 250 ms. How long the first
+/// native sample takes decides whether that append lands before the parent's
+/// gated doctor or inside its saturation window, where it takes one of the two
+/// queue slots. On a host whose root volume has at most 10 % free, a slow
+/// (instrumented) first sample therefore made the second queued doctor fail.
+/// Wait for the observed state instead: the first published snapshot, and the
+/// rows the observer appends for it, committed.
+async fn settle_pressure_audit(reader: &arc_meter::SnapshotReader) {
+    use arc_core::meter::{DiskPressure, MemoryPressure};
+    let start = Instant::now();
+    let snapshot = loop {
+        if let Some(snapshot) = reader.snapshot() {
+            break snapshot;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "Meter never published"
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    };
+    let memory = matches!(
+        snapshot.host.memory_pressure.reading.value(),
+        Some(MemoryPressure::Warning | MemoryPressure::Critical)
+    );
+    let disk = matches!(
+        snapshot.host.filesystem.pressure.reading.value(),
+        Some(DiskPressure::Warning | DiskPressure::Critical)
+    );
+    let observed =
+        snapshot.age_ms <= snapshot.cadence.stale_after_ms && snapshot.sampled_at_ms.is_some();
+    let expected = if observed {
+        i64::from(memory) + i64::from(disk)
+    } else {
+        0
+    };
+    let database = rusqlite::Connection::open_with_flags(
+        arc_core::database_path().unwrap(),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    loop {
+        let rows: i64 = database
+            .query_row(
+                "SELECT COUNT(*) FROM audit_events WHERE event_type = 'resource.pressure'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        if rows >= expected {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "pressure audit never committed"
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    database.close().unwrap();
+}
+
 fn spawn(fixture: &Fixture, mode: &str) -> OwnedChild {
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command.args([
@@ -198,6 +289,9 @@ fn spawn(fixture: &Fixture, mode: &str) -> OwnedChild {
     }
     let mut child = OwnedChild::new(command.spawn().unwrap());
     fixture.wait_for(&mut child, "arc-daemon ready.");
+    if matches!(mode, "release" | "sql" | "schema" | "signal") {
+        fixture.wait_for(&mut child, "bounded-child:settled");
+    }
     child
 }
 
@@ -227,6 +321,20 @@ fn saturate_db(fixture: &Fixture, child: &mut OwnedChild) -> Vec<std::os::unix::
     streams
 }
 
+/// The startup audit commits before the gated diagnostic holds the writer.
+fn daemon_started_rows(fixture: &Fixture) -> i64 {
+    let database = arc_storage::open_and_migrate(&fixture.database).unwrap();
+    let rows = database
+        .query_row(
+            "SELECT COUNT(*) FROM audit_events WHERE event_type = 'daemon.started'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    database.close().unwrap();
+    rows
+}
+
 #[test]
 fn controlled_slow_database_does_not_block_health_and_cli_recovers() {
     let _serial = support::serial();
@@ -244,6 +352,7 @@ fn controlled_slow_database_does_not_block_health_and_cli_recovers() {
     fixture.assert_cli();
     let (exit_us, _) = child.stop(libc::SIGTERM);
     let report = fixture.report();
+    assert_eq!(daemon_started_rows(&fixture), 1);
     assert_eq!(report["metrics"]["db_queued"]["high_water"], 2);
     assert_eq!(report["metrics"]["db_executing"]["high_water"], 1);
     assert_eq!(report["metrics"]["db_outstanding"]["high_water"], 3);
@@ -331,6 +440,7 @@ fn signal_case(signal: i32, name: &str) {
     assert_eq!(report["metrics"]["db_timeouts"], 0);
     assert_eq!(report["metrics"]["request_rejected"], 1);
     assert_eq!(report["metrics"]["connection_rejected"], 1);
+    assert_eq!(daemon_started_rows(&fixture), 1);
     drop(body);
     drop(headers);
     // A new real daemon must acquire admission and reopen this same database.

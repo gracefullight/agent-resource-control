@@ -15,6 +15,12 @@ mod protocol;
 mod reaper_escalation;
 #[path = "managed_exec/reaper_fixture.rs"]
 mod reaper_fixture;
+// Headless-Sweeper contract: SAFE-013 (global-OFF lane) and MET-020
+// (metrics lane) Reaper acceptance.
+#[path = "managed_exec/reaper_global_off.rs"]
+mod reaper_global_off;
+#[path = "managed_exec/reaper_metric.rs"]
+mod reaper_metric;
 #[path = "managed_exec/reaper_safety.rs"]
 mod reaper_safety;
 #[path = "managed_exec/relay.rs"]
@@ -41,6 +47,8 @@ mod support {
         super::coordination::serial()
     }
 }
+#[path = "managed_exec/phase1_savings.rs"]
+mod phase1_savings;
 #[path = "managed_exec/terminal.rs"]
 mod terminal;
 
@@ -69,6 +77,9 @@ mod capture_git;
 mod capture_integration;
 #[path = "managed_exec/shared_execution_contract.rs"]
 mod shared_execution_contract;
+
+#[path = "support/fixture_digest.rs"]
+mod fixture_digest;
 
 #[path = "managed_exec/historical.rs"]
 mod historical;

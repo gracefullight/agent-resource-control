@@ -2,7 +2,7 @@
 use super::*;
 use serde_json::json;
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn cmake_direct_native_success_and_intended_failure_offline() {
     let tools = Tools::installed();
     println!("CMAKE_NATIVE_PREREQUISITES {}", tools.receipt());

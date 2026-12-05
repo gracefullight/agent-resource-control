@@ -42,6 +42,7 @@ async fn unreaped_terminated_child_can_bind_before_attach_in_both_execution_mode
                         project: None,
                         event: None,
                         usage: None,
+                        scheduling: None,
                     },
                     observer.pid,
                     deadline(),

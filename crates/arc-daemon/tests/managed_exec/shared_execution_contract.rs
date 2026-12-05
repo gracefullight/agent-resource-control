@@ -197,6 +197,7 @@ fn synthetic_proven_local_endpoint_uses_negotiated_build_admission() {
             project: None,
             event: None,
             usage: None,
+            scheduling: None,
         },
     };
     let legacy = protocol::call(&fixture, arc_ipc::governor::OPERATION_JOB, json!(request));

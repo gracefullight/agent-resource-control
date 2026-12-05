@@ -50,7 +50,11 @@ impl DoctorReport {
     }
 }
 
-pub(crate) fn doctor_response(request: &Request, report: DoctorReport) -> Response {
+pub(crate) fn doctor_response(
+    request: &Request,
+    report: DoctorReport,
+    sweeper: crate::sweep::SweeperHealth,
+) -> Response {
     let code = report.validation_error();
     if code == Some(ERROR_INTEGRITY_FAILED) {
         return Response::error(&request.request_id, ERROR_INTEGRITY_FAILED);
@@ -63,7 +67,7 @@ pub(crate) fn doctor_response(request: &Request, report: DoctorReport) -> Respon
         "tray_connected": false,
         "vendors_detected": false,
         "command_classification": "not_checked",
-        "sweeper": "off",
+        "sweeper": sweeper.as_str(),
     });
     if let Some(schema) = report.schema {
         result["schema"] = json!(schema);

@@ -85,11 +85,19 @@ fn nfr010_wal_migration_survives_close_and_reopen_without_cleanup() {
         "resource_rollups",
         "resource_rollup_jobs",
         "resource_rollup_pending_sweeps",
+        "adapter_installations",
         "process_attribution",
         "process_attribution_scans",
         "policy_states",
         "policy_decisions",
         "audit_events",
+        "project_roots",
+        "telemetry_queue",
+        "telemetry_install",
+        "resource_births",
+        "resource_births_gc",
+        "conversation_records",
+        "artifact_records",
     ];
     let mut statement = connection.prepare(
         "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -111,7 +119,7 @@ fn nfr010_wal_migration_survives_close_and_reopen_without_cleanup() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(count, 12);
+    assert_eq!(count, 17);
     let (id, applied_at, checksum): (String, i64, String) = connection
         .query_row(
             "SELECT id, applied_at, checksum FROM schema_migrations WHERE id='0001_phase0'",
@@ -183,7 +191,7 @@ fn nfr010_wal_migration_survives_close_and_reopen_without_cleanup() {
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| row
                 .get::<_, i64>(0))
             .unwrap(),
-        12
+        17
     );
     let recorded: (String, i64, String) = reopened
         .query_row(

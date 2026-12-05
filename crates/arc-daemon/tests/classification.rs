@@ -146,6 +146,30 @@ fn cli(fixture: &Fixture, args: &[&str]) -> Output {
     instrumentation::forward(&mut command);
     child_watchdog::output(&mut command, "classification CLI").unwrap()
 }
+/// Request audit and doctor writes are strictly sequential, so the writer's
+/// high water is exactly one. The daemon's independent host pressure observer
+/// reads the real OS Meter and appends `resource.pressure` while macOS reports
+/// memory or disk pressure; that one sequential observer may overlap one
+/// request write. Allow that overlap only when its record proves it ran.
+fn assert_sequential_writes(fixture: &Fixture, report: &Value) {
+    let high_water = report["metrics"]["db_outstanding"]["high_water"]
+        .as_u64()
+        .unwrap();
+    let database = arc_storage::open_and_migrate(&fixture.database).unwrap();
+    let pressure: i64 = database
+        .query_row(
+            "SELECT COUNT(*) FROM audit_events WHERE event_type = 'resource.pressure'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    database.close().unwrap();
+    let limit = if pressure == 0 { 1 } else { 2 };
+    assert!(
+        (1..=limit).contains(&high_water),
+        "db high water {high_water} with {pressure} host pressure records"
+    );
+}
 fn human(result: &Value) -> String {
     format!(
         "Classification: {}\nLocality: {}\nReason: {}\nUncertainty: {}\nCommand not executed.\n",
@@ -248,11 +272,11 @@ fn daemon_and_cli_matrix(cases: Vec<Value>) {
     let doctor = cli(&fixture, &["doctor"]);
     assert!(doctor.status.success() && doctor.stderr.is_empty());
     let doctor = String::from_utf8(doctor.stdout).unwrap();
-    assert_eq!(doctor, "ok. IPC owner-only. Tray not connected. Vendors not detected. Command classification not checked. Sweeper off. Schema compatible. Version 12. Migration history verified.\n");
+    assert_eq!(doctor, "ok. IPC owner-only. Tray not connected. Vendors not detected. Command classification not checked. Sweeper off. Schema compatible. Version 17. Migration history verified.\n");
     assert!(!doctor.contains('\u{1b}'));
     child.stop(libc::SIGTERM);
     let report = fixture.report();
-    assert_eq!(report["metrics"]["db_outstanding"]["high_water"], 1); // only the explicit doctor
+    assert_sequential_writes(&fixture, &report); // sequential audit and doctor writes
 }
 
 #[test]
@@ -313,7 +337,7 @@ fn invalid_payloads_version_priority_and_same_connection_recovery() {
     drop(stream);
     child.stop(libc::SIGTERM);
     let report = fixture.report();
-    assert_eq!(report["metrics"]["db_outstanding"]["high_water"], 0);
+    assert_sequential_writes(&fixture, &report);
 }
 
 #[test]
@@ -376,8 +400,6 @@ fn ssh_option_values_preserve_typed_daemon_and_cli_observations() {
         }
     }
     child.stop(libc::SIGTERM);
-    assert_eq!(
-        fixture.report()["metrics"]["db_outstanding"]["high_water"],
-        0
-    );
+    let report = fixture.report();
+    assert_sequential_writes(&fixture, &report);
 }

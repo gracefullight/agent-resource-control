@@ -1,0 +1,398 @@
+[
+  {
+    "id": "lane-a-cargo-check",
+    "command": "cargo check",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "CARGO_CHECK",
+      "NONE"
+    ],
+    "source": "SRS L687 (\u00a78.3); DET-003 item 31"
+  },
+  {
+    "id": "lane-a-cargo-doc",
+    "command": "cargo doc",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "CARGO_DOC",
+      "NONE"
+    ],
+    "source": "SRS L687 (\u00a78.3); DET-003 item 32"
+  },
+  {
+    "id": "lane-a-cargo-package",
+    "command": "cargo package",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "CARGO_PACKAGE",
+      "NONE"
+    ],
+    "source": "SRS L687 (\u00a78.3); DET-003 item 33"
+  },
+  {
+    "id": "lane-a-cargo-nextest-run",
+    "command": "cargo nextest run",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "CARGO_NEXTEST",
+      "NONE"
+    ],
+    "source": "SRS L687 (\u00a78.3); DET-003 item 35"
+  },
+  {
+    "id": "lane-a-go-install",
+    "command": "go install ./...",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "GO_INSTALL",
+      "NONE"
+    ],
+    "source": "SRS L688 (\u00a78.3); DET-003 item 39"
+  },
+  {
+    "id": "lane-a-gotestsum",
+    "command": "gotestsum",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "GOTESTSUM_TEST",
+      "NONE"
+    ],
+    "source": "SRS L688 (\u00a78.3); DET-003 item 41"
+  },
+  {
+    "id": "lane-a-golangci-lint-run",
+    "command": "golangci-lint run",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "GOLANGCI_LINT",
+      "NONE"
+    ],
+    "source": "SRS L688 (\u00a78.3); DET-003 item 43"
+  },
+  {
+    "id": "lane-a-staticcheck",
+    "command": "staticcheck ./...",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "STATICCHECK_LINT",
+      "NONE"
+    ],
+    "source": "SRS L688 (\u00a78.3); DET-003 item 44"
+  },
+  {
+    "id": "lane-a-gradle-build",
+    "command": "gradle build",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "GRADLE_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L689 (\u00a78.3); DET-003 item 45"
+  },
+  {
+    "id": "lane-a-mvn-package",
+    "command": "mvn package",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "MAVEN_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L689 (\u00a78.3); DET-003 item 46"
+  },
+  {
+    "id": "lane-a-mvn-compile",
+    "command": "mvn compile",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "MAVEN_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L689 (\u00a78.3); DET-003 item 47"
+  },
+  {
+    "id": "lane-a-gradle-test",
+    "command": "gradle test",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "GRADLE_TEST",
+      "NONE"
+    ],
+    "source": "SRS L689 (\u00a78.3); DET-003 item 48"
+  },
+  {
+    "id": "lane-a-mvn-test",
+    "command": "mvn test",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "MAVEN_TEST",
+      "NONE"
+    ],
+    "source": "SRS L689 (\u00a78.3); DET-003 item 49"
+  },
+  {
+    "id": "lane-a-gradle-checkstylemain",
+    "command": "gradle checkstyleMain",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "GRADLE_LINT",
+      "NONE"
+    ],
+    "source": "SRS L689 (Checkstyle) (\u00a78.3); DET-003 item 50"
+  },
+  {
+    "id": "lane-a-mvn-checkstyle-check",
+    "command": "mvn checkstyle:check",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "MAVEN_LINT",
+      "NONE"
+    ],
+    "source": "SRS L689 (Checkstyle) (\u00a78.3); DET-003 item 51"
+  },
+  {
+    "id": "lane-a-gradle-spotbugsmain",
+    "command": "gradle spotbugsMain",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "GRADLE_LINT",
+      "NONE"
+    ],
+    "source": "SRS L689 (SpotBugs) (\u00a78.3); DET-003 item 52"
+  },
+  {
+    "id": "lane-a-mvn-spotbugs-check",
+    "command": "mvn spotbugs:check",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "MAVEN_LINT",
+      "NONE"
+    ],
+    "source": "SRS L689 (SpotBugs) (\u00a78.3); DET-003 item 53"
+  },
+  {
+    "id": "lane-a-gradlew-assemble",
+    "command": "./gradlew assemble",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "GRADLE_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L690 (assemble*) (\u00a78.3); DET-003 item 54"
+  },
+  {
+    "id": "lane-a-gradlew-assembledebug",
+    "command": "./gradlew assembleDebug",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "GRADLE_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L690 (assemble*) (\u00a78.3); DET-003 item 55"
+  },
+  {
+    "id": "lane-a-gradlew-bundlerelease",
+    "command": "./gradlew bundleRelease",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "GRADLE_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L690 (bundle*) (\u00a78.3); DET-003 item 56"
+  },
+  {
+    "id": "lane-a-gradlew-compilekotlin",
+    "command": "./gradlew compileKotlin",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "GRADLE_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L690 (\u00a78.3); DET-003 item 57"
+  },
+  {
+    "id": "lane-a-gradlew-test",
+    "command": "./gradlew test",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "GRADLE_TEST",
+      "NONE"
+    ],
+    "source": "SRS L690 (test*) (\u00a78.3); DET-003 item 58"
+  },
+  {
+    "id": "lane-a-gradlew-testdebugunittest",
+    "command": "./gradlew testDebugUnitTest",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "GRADLE_TEST",
+      "NONE"
+    ],
+    "source": "SRS L690 (test*) (\u00a78.3); DET-003 item 59"
+  },
+  {
+    "id": "lane-a-gradlew-connectedandroidtest",
+    "command": "./gradlew connectedAndroidTest",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "GRADLE_TEST",
+      "NONE"
+    ],
+    "source": "SRS L690 (\u00a78.3); DET-003 item 60"
+  },
+  {
+    "id": "lane-a-detekt",
+    "command": "detekt",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "DETEKT_LINT",
+      "NONE"
+    ],
+    "source": "SRS L690 (\u00a78.3); DET-003 item 61"
+  },
+  {
+    "id": "lane-a-ktlint",
+    "command": "ktlint",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "KTLINT_LINT",
+      "NONE"
+    ],
+    "source": "SRS L690 (\u00a78.3); DET-003 item 62"
+  },
+  {
+    "id": "lane-a-gradlew-lint",
+    "command": "./gradlew lint",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "GRADLE_LINT",
+      "NONE"
+    ],
+    "source": "SRS L690 (Android Lint) (\u00a78.3); DET-003 item 63"
+  },
+  {
+    "id": "lane-a-xcodebuild-build-scheme-app",
+    "command": "xcodebuild build -scheme App",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "XCODEBUILD_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L691 (\u00a78.3); DET-003 item 64"
+  },
+  {
+    "id": "lane-a-xcodebuild-test-scheme-app",
+    "command": "xcodebuild test -scheme App",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "XCODEBUILD_TEST",
+      "NONE"
+    ],
+    "source": "SRS L691 (\u00a78.3); DET-003 item 66"
+  },
+  {
+    "id": "lane-a-swiftlint",
+    "command": "swiftlint",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "SWIFTLINT_LINT",
+      "NONE"
+    ],
+    "source": "SRS L691 (\u00a78.3); DET-003 item 68"
+  },
+  {
+    "id": "lane-a-swiftformat-lint",
+    "command": "swiftformat --lint .",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "SWIFTFORMAT_LINT",
+      "NONE"
+    ],
+    "source": "SRS L691 (SwiftFormat lint) (\u00a78.3); DET-003 item 69"
+  },
+  {
+    "id": "lane-a-dotnet-build",
+    "command": "dotnet build",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "DOTNET_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L693 (\u00a78.3); DET-003 item 81"
+  },
+  {
+    "id": "lane-a-msbuild-app-sln",
+    "command": "msbuild App.sln",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "MSBUILD_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L693 (\u00a78.3); DET-003 item 82"
+  },
+  {
+    "id": "lane-a-dotnet-publish",
+    "command": "dotnet publish",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "DOTNET_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L693 (\u00a78.3); DET-003 item 83"
+  },
+  {
+    "id": "lane-a-dotnet-test",
+    "command": "dotnet test",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "DOTNET_TEST",
+      "NONE"
+    ],
+    "source": "SRS L693 (\u00a78.3); DET-003 item 84"
+  },
+  {
+    "id": "lane-a-dotnet-format-verify-no-changes",
+    "command": "dotnet format --verify-no-changes",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "DOTNET_LINT",
+      "NONE"
+    ],
+    "source": "SRS L693 (\u00a78.3); DET-003 item 85"
+  }
+]

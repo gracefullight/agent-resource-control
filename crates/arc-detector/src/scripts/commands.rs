@@ -12,6 +12,16 @@ pub(super) struct ScriptCall {
     pub cwd: PathBuf,
     pub name: String,
     pub args: Vec<String>,
+    pub hooks: Hooks,
+}
+/// How a package runner treats the `pre`/`post` scripts of a named script.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Hooks {
+    /// Bun and npm run `pre<name>`, the script, then `post<name>`.
+    Run,
+    /// pnpm and Yarn run them only under a version or configuration this
+    /// analysis does not read, so a script with either hook is unresolved.
+    Refuse,
 }
 pub(super) fn script_call(
     words: &[String],
@@ -88,6 +98,62 @@ fn call(
         cwd: explicit_cwd.unwrap_or_else(|| cwd.to_owned()),
         name: name.to_owned(),
         args: args.to_vec(),
+        hooks: Hooks::Run,
+    }))
+}
+
+/// One single-package script of npm, pnpm or Yarn (lane C, DET-003 items
+/// 2-4): `npm run|run-script <name> [-- <args>]` and `npm test|t|tst [--
+/// <args>]`; `pnpm run <name>`, `pnpm build` and `pnpm test|t|tst`; `yarn
+/// run <name>`, `yarn build` and `yarn test`. The package is the one the
+/// runner resolves from `cwd`, as for Bun. Every other form is `None`, so
+/// the syntax-only classification stands: workspace fan-outs (owned by
+/// `workspace.rs`), any option the runner itself would read, and pnpm or
+/// Yarn arguments, whose forwarding differs between versions. Only a runner
+/// invocation is charged.
+pub(super) fn runner_call(
+    words: &[String],
+    cwd: &Path,
+    b: &mut Budget,
+) -> Checked<Option<ScriptCall>> {
+    let Some(runner) = words
+        .first()
+        .and_then(|w| Path::new(w).file_name())
+        .and_then(|name| name.to_str())
+        .filter(|name| matches!(*name, "npm" | "pnpm" | "yarn"))
+    else {
+        return Ok(None);
+    };
+    b.charge(words.iter().map(|w| 20 + w.len()).sum())?;
+    let npm = runner == "npm";
+    let (name, rest) = match (runner, words.get(1).map(String::as_str)) {
+        (_, Some("run")) | ("npm", Some("run-script")) => match words.get(2) {
+            Some(name) => (name.as_str(), &words[3..]),
+            None => return Ok(None),
+        },
+        ("npm" | "pnpm", Some("test" | "t" | "tst")) | ("yarn", Some("test")) => {
+            ("test", &words[2..])
+        }
+        ("pnpm" | "yarn", Some("build")) => ("build", &words[2..]),
+        _ => return Ok(None),
+    };
+    let args = match rest.split_first() {
+        None => &[][..],
+        Some((delimiter, args)) if npm && delimiter == "--" => args,
+        _ => return Ok(None),
+    };
+    if name.is_empty()
+        || name.contains('/')
+        || name.starts_with(['.', '-'])
+        || name.contains(['*', '?', '['])
+    {
+        return Ok(None);
+    }
+    Ok(Some(ScriptCall {
+        cwd: cwd.to_owned(),
+        name: name.to_owned(),
+        args: args.to_vec(),
+        hooks: if npm { Hooks::Run } else { Hooks::Refuse },
     }))
 }
 
@@ -97,6 +163,10 @@ pub(super) fn leaf(words: &[String], b: &mut Budget) -> Checked<Classification> 
     let Some(program) = words.first() else {
         return Ok(unknown());
     };
+    // A TRF-019 dev-server or watch leaf keeps its own record.
+    if let Some(record) = crate::catalogue::long_running::form(words) {
+        return Ok(record);
+    }
     let class = if is_bun(program) && words.get(1).is_some_and(|w| w == "test") {
         return rules::recognize_bun_test(&words[2..], b);
     } else if is_bun(program) && words.get(1).is_some_and(|w| w == "build") {
@@ -129,53 +199,9 @@ pub(super) fn leaf(words: &[String], b: &mut Budget) -> Checked<Classification> 
         )
         .then_some(C::Build)
     } else if program == "vite" && words.get(1).is_some_and(|w| w == "build") {
-        options(
-            &words[2..],
-            &[
-                "--emptyOutDir",
-                "--ssrManifest",
-                "--manifest",
-                "--clearScreen",
-            ],
-            &[
-                "--mode",
-                "--config",
-                "-c",
-                "--base",
-                "--outDir",
-                "--target",
-                "--logLevel",
-                "-l",
-                "--minify",
-                "--sourcemap",
-            ],
-            false,
-        )
-        .then_some(C::Build)
+        vite_build(&words[2..]).then_some(C::Build)
     } else if program == "biome" && words.get(1).is_some_and(|w| w == "check") {
-        options(
-            &words[2..],
-            &[
-                "--write",
-                "--unsafe",
-                "--error-on-warnings",
-                "--no-errors-on-unmatched",
-                "--verbose",
-                "--skip-errors",
-            ],
-            &[
-                "--config-path",
-                "--reporter",
-                "--max-diagnostics",
-                "--files-ignore-unknown",
-                "--formatter-enabled",
-                "--linter-enabled",
-                "--assist-enabled",
-                "--colors",
-            ],
-            false,
-        )
-        .then_some(C::Lint)
+        biome_check(&words[2..]).then_some(C::Lint)
     } else if program == "vitest" {
         vitest(&words[1..]).then_some(C::Test)
     } else if program == "tsc" {
@@ -197,6 +223,57 @@ pub(super) fn leaf(words: &[String], b: &mut Budget) -> Checked<Classification> 
         Some(C::Typecheck) => Classification::new(C::Typecheck, R::BunScriptTypecheck),
         _ => unknown(),
     })
+}
+
+/// The options of one `vite build` run (no watch, dev server or preview).
+pub(crate) fn vite_build(words: &[String]) -> bool {
+    options(
+        words,
+        &[
+            "--emptyOutDir",
+            "--ssrManifest",
+            "--manifest",
+            "--clearScreen",
+        ],
+        &[
+            "--mode",
+            "--config",
+            "-c",
+            "--base",
+            "--outDir",
+            "--target",
+            "--logLevel",
+            "-l",
+            "--minify",
+            "--sourcemap",
+        ],
+        false,
+    )
+}
+/// The options of one `biome check` run (no watch or daemon).
+pub(crate) fn biome_check(words: &[String]) -> bool {
+    options(
+        words,
+        &[
+            "--write",
+            "--unsafe",
+            "--error-on-warnings",
+            "--no-errors-on-unmatched",
+            "--verbose",
+            "--skip-errors",
+        ],
+        &[
+            "--config-path",
+            "--reporter",
+            "--max-diagnostics",
+            "--files-ignore-unknown",
+            "--formatter-enabled",
+            "--linter-enabled",
+            "--assist-enabled",
+            "--colors",
+        ],
+        false,
+    )
 }
 
 fn options(words: &[String], flags: &[&str], values: &[&str], boolean: bool) -> bool {
@@ -239,7 +316,7 @@ fn options(words: &[String], flags: &[&str], values: &[&str], boolean: bool) -> 
 /// One Vitest run: the default command or `run`, with file filters. Watch, UI
 /// and API servers, benchmarks and every other subcommand are never a leaf; a
 /// later positional could still select one, so their names are not filters.
-fn vitest(words: &[String]) -> bool {
+pub(crate) fn vitest(words: &[String]) -> bool {
     let words = match words.first() {
         Some(first) if first == "run" => &words[1..],
         _ => words,
@@ -283,7 +360,7 @@ fn vitest(words: &[String]) -> bool {
         false,
     )
 }
-fn typecheck(words: &[String]) -> bool {
+pub(crate) fn typecheck(words: &[String]) -> bool {
     let (mut found, mut i) = (false, 0);
     while let Some(word) = words.get(i) {
         // TypeScript expands response files before parsing options. Their

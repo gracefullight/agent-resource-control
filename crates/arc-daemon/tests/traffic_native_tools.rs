@@ -25,22 +25,38 @@ macro_rules! family {
     ($semantics:ident, $pairs:ident, $family:ident) => {
         #[test]
         fn $semantics() {
-            suite::$family::prewarm();
-            let _serial = serialization::serial();
-            suite::$family::semantics(suite::direct_read);
+            suite::timing::family(stringify!($semantics), suite::$family::prewarm, |()| {
+                suite::$family::semantics(suite::direct_read)
+            });
         }
         #[test]
         fn $pairs() {
-            suite::$family::prewarm();
-            let _serial = serialization::serial();
-            suite::$family::pairs(suite::direct_read);
+            suite::timing::family(stringify!($pairs), suite::$family::prewarm, |()| {
+                suite::$family::pairs(suite::direct_read)
+            });
         }
     };
 }
 #[cfg(target_os = "macos")]
 family!(go_execution_semantics, go_ordered_pairs, go);
+/// The four direct baselines are collected before the daemon fixture lock is
+/// requested; only the managed comparisons run under it.
 #[cfg(target_os = "macos")]
-family!(swift_execution_semantics, swift_ordered_pairs, swift);
+#[test]
+fn swift_execution_semantics() {
+    suite::timing::family(
+        "swift_execution_semantics",
+        suite::swift::prepared_baselines,
+        |baselines| suite::swift::compare(suite::direct_read, baselines),
+    );
+}
+#[cfg(target_os = "macos")]
+#[test]
+fn swift_ordered_pairs() {
+    suite::timing::family("swift_ordered_pairs", suite::swift::prewarm, |()| {
+        suite::swift::pairs(suite::direct_read)
+    });
+}
 #[cfg(target_os = "macos")]
 #[test]
 fn synthetic_swift_stream_forwarding() {
@@ -66,4 +82,59 @@ fn go_seed_preparation_does_not_wait_for_the_daemon_fixture_lock() {
     drop(serial);
     worker.join().unwrap();
     result.expect("Go seed preparation waited for the daemon fixture lock");
+}
+
+/// The production family wrapper finishes daemon-independent preparation
+/// (the Swift direct baselines) while another holder keeps the daemon fixture
+/// lock, and starts the scenario (the managed comparisons) only under the lock
+/// with the prepared value.
+#[cfg(target_os = "macos")]
+#[test]
+fn family_preparation_finishes_while_the_daemon_fixture_lock_is_held_elsewhere() {
+    use std::{sync::mpsc, time::Duration};
+
+    const WATCHDOG: Duration = Duration::from_secs(60);
+    // Once released, the lock is taken in turn by this binary's other family
+    // scenarios (each up to about a minute on a loaded host), so the wrapper
+    // can only acquire it after them. That queue, not the wrapper, bounds this
+    // wait; a diagnostic watchdog covering the whole binary keeps a real hang
+    // visible without failing on an ordinary queue.
+    const LOCK_QUEUE_WATCHDOG: Duration = Duration::from_secs(900);
+    let serial = serialization::serial();
+    let (prepared, preparation) = mpsc::channel();
+    let (released, release) = mpsc::channel::<()>();
+    let (started, scenario) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        suite::timing::family(
+            "family_preparation_probe",
+            || {
+                // Preparation is complete while the other holder keeps the lock.
+                prepared.send(()).unwrap();
+                // Hand back only after that holder has let the lock go, so the
+                // scenario below can find it held only if the wrapper took it.
+                release
+                    .recv_timeout(WATCHDOG)
+                    .expect("holder never released");
+                "baselines"
+            },
+            |value| {
+                started
+                    .send((value, serialization::held_in_process()))
+                    .unwrap()
+            },
+        );
+    });
+    let result = preparation.recv_timeout(WATCHDOG);
+    // Release even on failure so a blocked worker can finish.
+    drop(serial);
+    released.send(()).unwrap();
+    result.expect("preparation waited for the daemon fixture lock");
+    assert_eq!(
+        scenario
+            .recv_timeout(LOCK_QUEUE_WATCHDOG)
+            .expect("scenario never acquired the daemon fixture lock"),
+        ("baselines", true),
+        "the scenario must run with the prepared value under the fixture lock"
+    );
+    worker.join().unwrap();
 }

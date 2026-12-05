@@ -10,6 +10,12 @@ import {
   isRecentJobs,
 } from "@/bridge/client";
 import { isMeterSnapshot } from "@/bridge/meter-contract";
+import {
+  isHistoryResult,
+  isSweepSwitchKey,
+  isSweepSwitchMutation,
+  SWEEP_KINDS,
+} from "@/bridge/sweep-contract";
 import type { CreditLink, JobDetail, JobLookup } from "@/bridge/types";
 import fixtures from "./fixtures/bridge.json";
 import { registerJobMeterContractCases } from "./fixtures/job-meter-contract-cases";
@@ -19,6 +25,9 @@ import {
   meterReply,
   sharedMeterSnapshot,
 } from "./fixtures/meter-fixture";
+import { registerPluginsContractCases } from "./fixtures/plugins-cases";
+import { registerPluginsCatalogueInfoContractCases } from "./fixtures/plugins-catalogue-info-cases";
+import { registerPluginsSwitchContractCases } from "./fixtures/plugins-switch-cases";
 import { registerPolicyContractCases } from "./fixtures/policy-contract-cases";
 
 const A = fixtures.exit_zero.data.job.job_id;
@@ -30,9 +39,135 @@ const invokeReply =
     reply;
 const invalidReply = { code: "invalid_reply", retryable: false };
 
+describe("owned-resources sweep kinds", () => {
+  const entry = (kind: string, masked_path: string) => ({
+    kind,
+    resource_type: `${kind}_fixture`,
+    catalogue_class: "c",
+    masked_path,
+    state: "VERIFIED",
+    last_activity_evidence: "e",
+    estimated: false,
+    attempt_count: 0,
+    updated_at_ms: 1,
+  });
+
+  test("a mixed-kind history reply keeps its project rows and every new kind", () => {
+    const entries = [
+      entry("project", "~/work/app/target"),
+      entry("worktree", "~/work/app-wt"),
+      entry("docker", "docker"),
+      entry("browser", "~/…/profiles/p1"),
+      entry("process", "pid 42"),
+      entry("conversation", "~/…/projects/s1.jsonl"),
+      entry("cache", "~/work/app/.next"),
+      entry("project", "~/work/lib/target"),
+    ];
+    const reply = { entries };
+    expect(isHistoryResult(reply, {})).toBe(true);
+    if (!isHistoryResult(reply, {})) throw new Error("rejected");
+    expect(
+      reply.entries
+        .filter((e) => e.kind === "project")
+        .map((e) => e.masked_path),
+    ).toEqual(["~/work/app/target", "~/work/lib/target"]);
+    expect(reply.entries.map((e) => e.kind)).toEqual([
+      "project",
+      "worktree",
+      "docker",
+      "browser",
+      "process",
+      "conversation",
+      "cache",
+      "project",
+    ]);
+    expect(
+      isHistoryResult({ entries: entries.slice(1, 2) }, { kind: "worktree" }),
+    ).toBe(true);
+    expect(isHistoryResult(reply, { kind: "project" })).toBe(false);
+    expect(isHistoryResult({ entries: [entry("trash", "~/c")] }, {})).toBe(
+      false,
+    );
+    expect(
+      isHistoryResult({ entries: entries.slice(5, 7) }, { kind: "cache" }),
+    ).toBe(false);
+    expect(
+      isHistoryResult({ entries: entries.slice(6, 7) }, { kind: "cache" }),
+    ).toBe(true);
+    expect([...SWEEP_KINDS]).toEqual([
+      "project",
+      "docker",
+      "worktree",
+      "browser",
+      "process",
+      "conversation",
+      "cache",
+    ]);
+    for (const key of [
+      "sweeper.worktrees",
+      "sweeper.browsers",
+      "sweeper.processes",
+      "sweeper.conversations",
+      "sweeper.cache",
+      "sweeper.shared_cache",
+      "sweeper.disk_pressure",
+    ]) {
+      expect(isSweepSwitchKey(key)).toBe(true);
+    }
+  });
+});
+
+// AT-GUI-03: the Sweeper switch panel shows the daemon's reason, so a
+// refusal reply is accepted only with a reason that belongs to its status.
+describe("sweep switch refusal replies", () => {
+  const request = {
+    key: "sweeper.docker" as const,
+    enabled: false,
+    expected_revision: Number.MAX_SAFE_INTEGER,
+    mutation_id: `${Number.MAX_SAFE_INTEGER}-${"0".repeat(32)}`,
+  };
+  const reply = (status: string, reason: unknown) => ({
+    status,
+    mutation_id: request.mutation_id,
+    switch: {
+      key: "sweeper.docker",
+      enabled: true,
+      revision: Number.MAX_SAFE_INTEGER,
+      updated_at_ms: 1_780_000_000_000,
+    },
+    reason,
+  });
+  test("each refusal status accepts only its own reasons", () => {
+    for (const reason of ["REVISION_EXHAUSTED", "RECEIPT_CAPACITY"]) {
+      expect(isSweepSwitchMutation(reply("REJECTED", reason), request)).toBe(
+        true,
+      );
+      expect(isSweepSwitchMutation(reply("CONFLICT", reason), request)).toBe(
+        false,
+      );
+    }
+    for (const reason of ["REVISION_CONFLICT", "MUTATION_ID_CONFLICT"]) {
+      expect(isSweepSwitchMutation(reply("CONFLICT", reason), request)).toBe(
+        true,
+      );
+      expect(isSweepSwitchMutation(reply("REJECTED", reason), request)).toBe(
+        false,
+      );
+    }
+    for (const reason of ["", "THE_SWITCH_CHANGED", 7, undefined]) {
+      expect(isSweepSwitchMutation(reply("REJECTED", reason), request)).toBe(
+        false,
+      );
+    }
+  });
+});
+
 describe("delivered production protocol-1 bridge contract", () => {
   registerJobMeterContractCases();
   registerPolicyContractCases();
+  registerPluginsContractCases();
+  registerPluginsSwitchContractCases();
+  registerPluginsCatalogueInfoContractCases();
   test("shared synthetic golden cases validate the exact Rust/TypeScript wire shapes", () => {
     expect(isReceived(fixtures.health, isDaemonHealth)).toBe(true);
     expect(isReceived(fixtures.recent, isRecentJobs)).toBe(true);
@@ -277,11 +412,21 @@ describe("delivered production protocol-1 bridge contract", () => {
     }
   });
 
+  test("health accepts each derived sweeper state and nothing else", async () => {
+    for (const sweeper of ["off", "on", "scan_only"] as const) {
+      const data = { ...fixtures.health.data, sweeper };
+      const client = createDesktopClient(
+        invokeReply({ ...fixtures.health, data }),
+      );
+      expect((await client.daemonHealth()).data.sweeper).toBe(sweeper);
+    }
+  });
+
   test("health requires protocol 1 and supplies no substitute metric fields", async () => {
     for (const data of [
       { ...fixtures.health.data, protocol_version: 2 },
       { ...fixtures.health.data, daemon: "stopped" },
-      { ...fixtures.health.data, sweeper: "on" },
+      { ...fixtures.health.data, sweeper: "maybe" },
       { ...fixtures.health.data, cpu: 0 },
       [],
       null,

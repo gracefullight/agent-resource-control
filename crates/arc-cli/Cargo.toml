@@ -17,6 +17,7 @@ clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+ed25519-dalek.workspace = true
 serde_norway = "0.9.42"
 gix-config = { version = "0.62.2", features = ["sha1", "sha256"] }
 
@@ -24,3 +25,11 @@ gix-config = { version = "0.62.2", features = ["sha1", "sha256"] }
 [[bin]]
 name = "arc-exec-fixture"
 path = "tests/fixtures/child.rs"
+
+# Lane C (SRS 17.5) loopback HTTPS receiver in tests/sweep_telemetry.rs:
+# the same TLS crates the daemon sends with, already in the lockfile.
+[dev-dependencies]
+rustls.workspace = true
+rustls-pki-types.workspace = true
+tokio-rustls.workspace = true
+tokio.workspace = true

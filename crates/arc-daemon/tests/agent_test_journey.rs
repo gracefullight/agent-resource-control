@@ -381,7 +381,7 @@ fn at_trf_05_nested_hook_test_shares_the_root_test_permit() {
         &nested_event,
         |run| {
             // The root holds the one TEST permit; nothing nested has started.
-            run.until("the root's running record", || {
+            run.until_quiet("the root's running record", &direct.finished.stderr, || {
                 let entries = ledger::entries(&db);
                 entries.len() == 1 && test_root(&entries[0], "RUNNING", "ACTIVE").is_some()
             });
@@ -391,11 +391,15 @@ fn at_trf_05_nested_hook_test_shares_the_root_test_permit() {
         |run| {
             // The nested command ran once and has exited; the root is alive.
             assert_eq!(cargo.starts(), 2);
-            run.until("the nested completion record", || {
-                ledger::entries(&db)
-                    .get(1)
-                    .is_some_and(|e| e.exit.is_some())
-            });
+            run.until_quiet(
+                "the nested completion record",
+                &direct.finished.stderr,
+                || {
+                    ledger::entries(&db)
+                        .get(1)
+                        .is_some_and(|e| e.exit.is_some())
+                },
+            );
             let entries = ledger::entries(&db);
             let [outer, inner] = entries.as_slice() else {
                 panic!("{entries:?}")

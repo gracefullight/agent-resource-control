@@ -1,0 +1,286 @@
+[
+  {
+    "id": "lane-c-npm-run-build",
+    "command": "npm run build",
+    "files": {
+      "package.json": "{\"name\":\"lane-c\",\"scripts\":{\"build\":\"vite build\",\"test\":\"vitest run\"}}"
+    },
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "BUN_SCRIPT_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 2"
+  },
+  {
+    "id": "lane-c-pnpm-build",
+    "command": "pnpm build",
+    "files": {
+      "package.json": "{\"name\":\"lane-c\",\"scripts\":{\"build\":\"vite build\",\"test\":\"vitest run\"}}"
+    },
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "BUN_SCRIPT_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 3"
+  },
+  {
+    "id": "lane-c-yarn-build",
+    "command": "yarn build",
+    "files": {
+      "package.json": "{\"name\":\"lane-c\",\"scripts\":{\"build\":\"vite build\",\"test\":\"vitest run\"}}"
+    },
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "BUN_SCRIPT_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 4"
+  },
+  {
+    "id": "lane-c-vite-build",
+    "command": "vite build",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "VITE_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 5"
+  },
+  {
+    "id": "lane-c-webpack",
+    "command": "webpack",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "WEBPACK_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 6"
+  },
+  {
+    "id": "lane-c-esbuild",
+    "command": "esbuild src/index.ts --bundle --outdir=dist",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "ESBUILD_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 7"
+  },
+  {
+    "id": "lane-c-tsup",
+    "command": "tsup",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "TSUP_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 8"
+  },
+  {
+    "id": "lane-c-vitest-run",
+    "command": "vitest run",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "VITEST_TEST",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 10"
+  },
+  {
+    "id": "lane-c-jest",
+    "command": "jest",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "JEST_TEST",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 11"
+  },
+  {
+    "id": "lane-c-playwright-test",
+    "command": "playwright test",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "PLAYWRIGHT_TEST",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 12"
+  },
+  {
+    "id": "lane-c-cypress-run",
+    "command": "cypress run",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "CYPRESS_TEST",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 13"
+  },
+  {
+    "id": "lane-c-biome-check",
+    "command": "biome check",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "BIOME_LINT",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 14"
+  },
+  {
+    "id": "lane-c-eslint",
+    "command": "eslint .",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "ESLINT_LINT",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 15"
+  },
+  {
+    "id": "lane-c-tsc-noemit",
+    "command": "tsc --noEmit",
+    "expected": [
+      "TYPECHECK",
+      "HOST_LOCAL",
+      "TSC_NOEMIT",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 16"
+  },
+  {
+    "id": "lane-c-oxlint",
+    "command": "oxlint",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "OXLINT_LINT",
+      "NONE"
+    ],
+    "source": "SRS L685 (§8.3); DET-003 item 17"
+  },
+  {
+    "id": "lane-c-python-m-build",
+    "command": "python -m build",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "PYTHON_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 18"
+  },
+  {
+    "id": "lane-c-uv-build",
+    "command": "uv build",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "UV_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 19"
+  },
+  {
+    "id": "lane-c-poetry-build",
+    "command": "poetry build",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "POETRY_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 20"
+  },
+  {
+    "id": "lane-c-hatch-build",
+    "command": "hatch build",
+    "expected": [
+      "BUILD",
+      "HOST_LOCAL",
+      "HATCH_BUILD",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 21"
+  },
+  {
+    "id": "lane-c-tox",
+    "command": "tox",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "TOX_TEST",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 24"
+  },
+  {
+    "id": "lane-c-nox",
+    "command": "nox",
+    "expected": [
+      "TEST",
+      "HOST_LOCAL",
+      "NOX_TEST",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 25"
+  },
+  {
+    "id": "lane-c-ruff-check",
+    "command": "ruff check .",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "RUFF_LINT",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 26"
+  },
+  {
+    "id": "lane-c-mypy",
+    "command": "mypy .",
+    "expected": [
+      "TYPECHECK",
+      "HOST_LOCAL",
+      "MYPY",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 27"
+  },
+  {
+    "id": "lane-c-pyright",
+    "command": "pyright",
+    "expected": [
+      "TYPECHECK",
+      "HOST_LOCAL",
+      "PYRIGHT",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 28"
+  },
+  {
+    "id": "lane-c-pylint",
+    "command": "pylint src",
+    "expected": [
+      "LINT",
+      "HOST_LOCAL",
+      "PYLINT_LINT",
+      "NONE"
+    ],
+    "source": "SRS L686 (§8.3); DET-003 item 29"
+  }
+]

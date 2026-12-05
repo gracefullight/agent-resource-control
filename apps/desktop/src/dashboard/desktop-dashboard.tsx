@@ -104,7 +104,7 @@ export function DesktopDashboard({
           <p className="mt-3 text-xs text-muted-foreground">
             {message(m.protocol, {
               version: health.value.data.protocol_version,
-              sweeper: health.value.data.sweeper,
+              sweeper: m.sweeperState[health.value.data.sweeper],
             })}
           </p>
         )}
@@ -116,7 +116,12 @@ export function DesktopDashboard({
           {...format}
         />
       </section>
-      <DesktopMeter section={snapshot.meter} {...format} />
+      <DesktopMeter
+        section={snapshot.meter}
+        vendorResources={snapshot.vendorResources}
+        savings={snapshot.savings}
+        {...format}
+      />
       <p className="text-sm text-muted-foreground">{m.inspectionHelp}</p>
       <div className="grid min-w-0 gap-5 lg:grid-cols-2">
         <RecentJobsList

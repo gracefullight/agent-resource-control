@@ -10,6 +10,11 @@ use arc_ipc::governor::{
 };
 use tauri::State;
 
+pub mod plugins;
+pub mod savings;
+pub mod sweep;
+pub mod vendor_resources;
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn traffic_job_diagnostics(
     state: State<'_, DesktopState>,

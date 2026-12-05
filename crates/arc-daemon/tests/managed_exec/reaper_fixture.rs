@@ -45,6 +45,15 @@ pub struct Reaper {
 
 impl Reaper {
     pub fn start() -> Self {
+        Self::start_with(false)
+    }
+    /// The same daemon with the production start barrier observed in its
+    /// control directory (`reaper-term`, `reaper-kill`). Both points start
+    /// released; [`Self::arm`] holds the next request at one of them.
+    pub fn start_with_barrier() -> Self {
+        Self::start_with(true)
+    }
+    fn start_with(barrier: bool) -> Self {
         let f = runtime::Fixture::with_binary(PathBuf::from(env!(
             "CARGO_BIN_EXE_arc-reaper-daemon-fixture"
         )));
@@ -52,6 +61,12 @@ impl Reaper {
         fs::create_dir(&control).unwrap();
         publish(&control.join("clock"), 1_000);
         let mut command = f.isolated_command("test");
+        if barrier {
+            for point in ["reaper-term", "reaper-kill"] {
+                fs::write(control.join(format!("{point}.release")), "").unwrap();
+            }
+            command.env("ARC_SWEEP_START_BARRIER", &control);
+        }
         command
             .env("ARC_REAPER", "process")
             .arg("--fixture-control")
@@ -70,13 +85,37 @@ impl Reaper {
     }
     /// Run exactly one pass and wait until the daemon reports it finished.
     pub fn pass(&mut self) {
+        self.request_pass();
+        self.wait_pass();
+    }
+    /// Request the next pass without waiting for it.
+    pub fn request_pass(&mut self) {
         self.sequence += 1;
         publish(&self.control.join("pass"), self.sequence);
+    }
+    /// Wait until the daemon reports the last requested pass finished.
+    pub fn wait_pass(&self) {
         let done = self.control.join("done");
         until("Reaper pass", || {
             let finished = fs::read_to_string(&done).ok()?.trim().parse::<u64>().ok()?;
             (finished == self.sequence).then_some(())
         });
+    }
+    /// Hold the next request at the start barrier `point`.
+    pub fn arm(&self, point: &str) {
+        for suffix in ["release", "reached"] {
+            let _ = fs::remove_file(self.control.join(format!("{point}.{suffix}")));
+        }
+    }
+    /// Wait until a request is held at `point` (after its durable claim).
+    pub fn reached(&self, point: &str) {
+        let marker = self.control.join(format!("{point}.reached"));
+        until(&format!("{point} barrier reached"), || {
+            marker.exists().then_some(())
+        });
+    }
+    pub fn release(&self, point: &str) {
+        fs::write(self.control.join(format!("{point}.release")), "").unwrap();
     }
     pub fn database(&self) -> rusqlite::Connection {
         rusqlite::Connection::open(&self.f.database).unwrap()
@@ -182,9 +221,23 @@ pub fn orphanable(
     std::os::unix::net::UnixStream,
     arc_ipc::jobs::JobSnapshot,
 ) {
-    let home = reaper.f.root.join("cli-home");
+    orphanable_as(reaper, mode, "")
+}
+
+/// [`orphanable`] with its own CLI home and child control socket, so one
+/// daemon can host several orphans (`tag` distinguishes them).
+pub fn orphanable_as(
+    reaper: &Reaper,
+    mode: &str,
+    tag: &str,
+) -> (
+    runtime::OwnedChild,
+    std::os::unix::net::UnixStream,
+    arc_ipc::jobs::JobSnapshot,
+) {
+    let home = reaper.f.root.join(format!("cli-home{tag}"));
     fs::create_dir(&home).unwrap();
-    let control = reaper.f.root.join("managed-child.sock");
+    let control = reaper.f.root.join(format!("managed-child{tag}.sock"));
     let listener = UnixListener::bind(&control).unwrap();
     let mut launcher = Command::new("/bin/sh");
     isolate(&mut launcher, &reaper.f, &control, &home);

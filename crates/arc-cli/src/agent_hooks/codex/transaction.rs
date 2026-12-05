@@ -214,6 +214,7 @@ impl Snapshot {
                         "Cannot replace Codex settings safely."
                     }
                 })?;
+                after_publish(path, &temporary);
                 return fs::remove_file(&temporary)
                     .map_err(|_| "Cannot finish Codex settings update.");
             }
@@ -229,6 +230,7 @@ impl Snapshot {
                 .as_ref()
                 .is_ok_and(|current| self.matches_moved(current))
             {
+                after_publish(path, &temporary);
                 return fs::remove_file(&temporary)
                     .map_err(|_| "Cannot finish Codex settings update.");
             }
@@ -255,6 +257,36 @@ impl Snapshot {
         result
     }
 }
+
+/// A one-shot test fault for one target path, given the temporary.
+#[cfg(test)]
+pub(crate) type PublishFault = (PathBuf, Box<dyn FnOnce(&Path)>);
+
+#[cfg(test)]
+thread_local! {
+    /// Test fault: runs once on this thread after ARC's bytes are published
+    /// at its target and before the temporary is removed (the cleanup-error
+    /// repair test).
+    pub(crate) static AFTER_PUBLISH: std::cell::RefCell<Option<PublishFault>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn after_publish(path: &Path, temporary: &Path) {
+    let armed = AFTER_PUBLISH.with(|armed| {
+        let mut armed = armed.borrow_mut();
+        match armed.as_ref() {
+            Some((target, _)) if target == path => armed.take(),
+            _ => None,
+        }
+    });
+    if let Some((_, hook)) = armed {
+        hook(temporary);
+    }
+}
+
+#[cfg(not(test))]
+fn after_publish(_path: &Path, _temporary: &Path) {}
 
 const STALE: &str =
     "Codex settings changed during the update; review the current settings and retry.";

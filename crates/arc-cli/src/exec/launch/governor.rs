@@ -27,6 +27,7 @@ pub(super) fn prepare(
     let mut held = false;
     let mut synchronized = false;
     let mut reserved_synchronized = false;
+    let mut retry_end = None;
     loop {
         if cancelled() {
             return Err(Failure::Cancelled);
@@ -88,6 +89,7 @@ pub(super) fn prepare(
                 };
                 match reserved.as_ref() {
                     LaunchResult::Held { .. } => {
+                        retry_end = None;
                         if !held {
                             write_notice("QUEUED\nWaiting for memory.\nStarts automatically when memory permits; other queue rules still apply.\n");
                             held = true;
@@ -134,7 +136,15 @@ pub(super) fn prepare(
             }
             GovernorLaunchResult::Retry {} => {
                 drop(session);
-                governor::repoll(socket, id, observer, mode, &cancelled)?;
+                let now = Instant::now();
+                // The existing lease can last a full launch window. Allow that
+                // lease to clear and keep successive launch deferrals bounded.
+                let end = *retry_end
+                    .get_or_insert(now + Duration::from_millis(2 * MAX_LAUNCH_VALID_FOR_MS));
+                if now >= end {
+                    return Err(Failure::Busy);
+                }
+                governor::repoll(socket, id, observer, mode, end, &cancelled)?;
                 continue;
             }
             GovernorLaunchResult::Unconfirmed {} => return Err(Failure::Uncertain),
@@ -163,7 +173,15 @@ pub(super) fn prepare(
                 return Err(Failure::Uncertain);
             }
             drop(gate);
-            governor::repoll(socket, id, observer, mode, &cancelled)?;
+            retry_end = None;
+            governor::repoll(
+                socket,
+                id,
+                observer,
+                mode,
+                Instant::now() + Duration::from_millis(1800),
+                &cancelled,
+            )?;
             continue;
         }
         return Ok(Coordination::Fenced(gate));

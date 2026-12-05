@@ -53,7 +53,7 @@ fn registered_commands_reject_malformed_envelopes_and_wrong_protocol() {
         json!(["running", 1, "off"]),
         json!({"daemon":"running","protocol_version":1,"sweeper":"off","command":SENTINEL}),
         json!({"daemon":SENTINEL,"protocol_version":1,"sweeper":"off"}),
-        json!({"daemon":"running","protocol_version":1,"sweeper":"on"}),
+        json!({"daemon":"running","protocol_version":1,"sweeper":"maybe"}),
         json!({"daemon":"running","protocol_version":2,"sweeper":"off"}),
     ] {
         let expected = if invalid.get("protocol_version") == Some(&json!(2)) {

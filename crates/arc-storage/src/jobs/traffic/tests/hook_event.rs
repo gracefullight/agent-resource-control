@@ -18,6 +18,7 @@ fn keyed(n: u32, class: &str, event: Option<EventKey>) -> Request {
         project: None,
         event,
         usage: None,
+        scheduling: None,
     }
 }
 

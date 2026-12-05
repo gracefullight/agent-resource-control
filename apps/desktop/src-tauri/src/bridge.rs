@@ -24,8 +24,13 @@ mod governor;
 mod job_meter;
 #[cfg(test)]
 mod permit_tests;
+mod plugin_switch;
+mod plugins;
 mod policy;
+mod savings;
+mod sweep;
 mod traffic_diagnostics;
+mod vendor_resources;
 
 enum Endpoint {
     System,

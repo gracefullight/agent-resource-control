@@ -12,6 +12,7 @@ mod pipeline;
 #[path = "../../src/exec"]
 mod exec {
     mod accounting;
+    mod births;
     mod capture;
     mod ci_context;
     mod descriptors;

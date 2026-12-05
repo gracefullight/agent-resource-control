@@ -4,6 +4,8 @@
 //! MTR-014, NFR-023). Correctness never comes from elapsed time.
 #[path = "traffic_policy/audit.rs"]
 mod audit;
+#[path = "phase1_event_audit/resource.rs"]
+mod audit_resource;
 #[path = "traffic_policy/coalescing.rs"]
 mod coalescing;
 #[path = "traffic_policy/fixture.rs"]
@@ -75,7 +77,7 @@ fn seam_job_diagnostics_reads_last_recorded_decision() {
     f.report();
 }
 
-/// DEC-013 item 4 and POL-001 item 2. A Build bucket of one token per 10 s,
+/// DEC-013 item 4 and POL-001 item 2. A Build bucket of one token per 5 s,
 /// set through the startup Traffic configuration, holds the next build QUEUED
 /// with the start-rate reason while its window is free; its own poll is then
 /// granted once, with one permit and one start, after the token time recorded

@@ -64,7 +64,7 @@ pub fn pair<T: RunnerTools>(case: Case<T>, descriptor: Pair, first: Prepared, se
         "allPermitsReleased":true,"adequateGlobalResources":true,"limits":limits,"permits":permits}),
     );
     // Run/OwnedChild retain the established process-tree cleanup through unwinding too.
-    case.done();
+    crate::suite::timing::measure(descriptor.id, "cleanup", || case.done());
 }
 
 fn finish(run: &mut Run, form: Form) {

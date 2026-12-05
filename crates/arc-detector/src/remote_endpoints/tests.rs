@@ -88,3 +88,110 @@ fn endpoint_scans_obey_the_existing_work_limit() {
     assert_eq!(result.classification, JobClass::Unknown);
     assert!(stats.work <= MAX_WORK);
 }
+
+fn engine_context(current: &str, proof: bool) -> EndpointContext {
+    let mut facts = vec![
+        EndpointFact {
+            kind: EndpointKind::SshDestination,
+            selector: "@local-addresses".into(),
+            endpoints: vec!["192.0.2.5".into()],
+        },
+        EndpointFact {
+            kind: EndpointKind::DockerContext,
+            selector: "@current".into(),
+            endpoints: vec![current.into()],
+        },
+    ];
+    if proof {
+        facts.push(EndpointFact {
+            kind: EndpointKind::DockerContext,
+            selector: "@local-proof/0".into(),
+            endpoints: vec![current.into()],
+        });
+    }
+    EndpointContext {
+        captured_at_ms: 10_000,
+        facts,
+        ..EndpointContext::default()
+    }
+}
+
+fn run_result(words: &[&str], context: &EndpointContext) -> crate::Classification {
+    let argv: Vec<OsString> = words.iter().map(OsString::from).collect();
+    crate::classify_argv_with_context(&argv, context, 10_000)
+}
+
+#[test]
+fn docker_run_on_a_proven_local_engine_is_a_local_container_job() {
+    let local = engine_context("unix:///fixture/docker.sock", true);
+    for words in [
+        &["docker", "run", "app:dev"][..],
+        &[
+            "docker", "run", "--rm", "-it", "-e", "A=1", "app:dev", "make", "-j",
+        ],
+        &["docker", "run", "-d", "--name=web", "-p", "80:80", "web"],
+    ] {
+        let result = run_result(words, &local);
+        assert_eq!(
+            (result.classification, result.locality, result.reason),
+            (
+                JobClass::Build,
+                crate::Locality::LocalContainer,
+                Reason::LocalEndpointBuild
+            ),
+            "{words:?}"
+        );
+        assert_eq!(result.uncertainty, crate::Uncertainty::None, "{words:?}");
+    }
+}
+
+#[test]
+fn docker_run_on_a_remote_engine_stays_remote_and_never_local() {
+    let remote = engine_context("tcp://192.0.2.30:2376", false);
+    let result = run_result(&["docker", "run", "--rm", "app:dev"], &remote);
+    assert_eq!(
+        (result.classification, result.locality, result.reason),
+        (
+            JobClass::RemoteExec,
+            crate::Locality::Remote,
+            Reason::RemoteEndpointExec
+        )
+    );
+}
+
+#[test]
+fn docker_run_with_an_unproven_or_unrecognised_form_stays_ambiguous() {
+    let unproven = engine_context("unix:///fixture/docker.sock", false);
+    let proven = engine_context("unix:///fixture/docker.sock", true);
+    let remote_ssh = engine_context("ssh://build01", true);
+    for (words, context) in [
+        // A Unix URI alone never proves a local engine.
+        (&["docker", "run", "app"][..], &unproven),
+        // No image, an unlisted option or a flag missing its value.
+        (&["docker", "run", "--rm"][..], &proven),
+        (&["docker", "run", "--privileged", "app"][..], &proven),
+        (&["docker", "run", "--name"][..], &proven),
+        (&["docker", "run", "-itd", "app"][..], &proven),
+        // The engine selected on the command line is not the captured one.
+        (
+            &["docker", "-H", "unix:///other.sock", "run", "app"][..],
+            &proven,
+        ),
+        (
+            &["docker", "--context", "missing", "run", "app"][..],
+            &proven,
+        ),
+        (&["docker", "run", "app"][..], &remote_ssh),
+    ] {
+        let result = run_result(words, context);
+        assert_eq!(
+            (result.classification, result.reason, result.uncertainty),
+            (
+                JobClass::Unknown,
+                Reason::EndpointAmbiguous,
+                crate::Uncertainty::Observe
+            ),
+            "{words:?}"
+        );
+    }
+}

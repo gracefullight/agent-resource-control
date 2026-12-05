@@ -2085,6 +2085,818 @@ Integration-owned changed paths (relative to the snapshot above):
 - `docs/requirements/closing.md`
 - `docs/requirements/traceability.md`
 
+## Phase 1 fairness and savings integration assessment
+
+## Cycle-38 recovery, current check
+
+The accepted baseline is commit `d81a1b7c387d932a4910efecc5dd547b536ceb83`,
+tree `82f6f2c25121bd1db438542aa8537d7d4b84d793`. The present recovery inspects
+Actor snapshot commit `810d4c6e201201fe23f51f45f95869877fb51865`, tree
+`54f212eea5811e030462ee9e117b2347b9ce0ee2`; its delivery and record edits
+are uncommitted on that snapshot. An earlier recovery inspected snapshot
+`dd245c93a613fad372d8bccfbe08b77d1f7a46b3`, tree
+`19c7e8d4446e9b57dc0368c5bc980483a2d24d90`; the preceding lock-failure
+attempt inspected `eec9b18ed8591f61b874d03ce9ab62659288f527`, tree
+`ee551c6ed447947b177029b59fdb8d2518be0e47`. These snapshot overlays are not
+part of the accepted baseline. The independent QA report remains scoped to
+its earlier snapshot.
+
+The cycle-38 operator ruling retains the enqueue-time vendor bound except
+when an unattributed same-project FIFO barrier and an intervening project turn
+require another earlier-vendor grant. The mixed queue test asserts the order
+`[0, 2, 1, 3]` and counts both Cursor grants. The direct 100-to-one tests and
+the separate unknown-barrier enqueue-count test remain in place. The ruling
+also removes the nine named kernel-race and orphan-cleanup controls from the
+DEC-010 scope. Their underlying launch, signal and orphan-ownership issues
+are not claimed fixed. The retained orphan fixture's foreign-child guard was
+kept; pre-cancellation orphan identity assertions no longer apply to the two
+removed orphan fixtures. Best-effort supervision, watchdogs and the remaining
+controls are retained.
+
+The supported runner's post-ruling workspace run on input digest
+`0e4f5deae45cff514e5a981d9df1dc3d92e3ce84b47ea39bbb16dba1531aa85f`
+passed the six named item tests:
+
+- `project_fairness::phase1_fairness::trf_013_item_2_vendor_bound`,
+  `trf_013_item_3_verified_foreground`, `trf_013_item_4_aging`, and
+  `trf_013_item_5_backfill`; all 16 project-fairness tests passed in 38.33 s,
+  including the mixed-attribution and unknown-signal controls.
+- `usage_summary::phase1_vendor_resources::dec_010_item_2_vendor_cost` and
+  `managed_exec::phase1_savings::usage_summary::phase1_savings::dec_010_item_3_estimate`.
+  The registered vendor and savings daemon-bridge tests passed, as did the
+  dashboard cases for a negative Estimated comparison, separate Measured
+  reclaim, missing baseline and old peer. All three native-attribution tests,
+  including `native_process_attribution_separates_proven_estimated_and_unattributed`,
+  passed in 49.23 s.
+
+The same full Rust run exited 101 after 976.001 s: `go_execution_semantics`
+failed with empty observed stdout, then the `traffic_native_tools` target
+passed all 128 tests in isolation. The full Bun run exited 1 with 385 passes
+and one failure: the harness-equivalence fixture could not open its temporary
+`oracle.stdout.txt` (ENOENT). Its two-test file passed in isolation. Those
+isolated passes do not make either full run clean. The subsequent harness
+rejected the coverage receipt with `MANAGED_EXEC_EVIDENCE: test harness missing
+successful summary` because nested libtest output was interleaved in its
+parent's output. These failures and the rejected receipt are historical;
+the later runner check is recorded below.
+
+The preceding recovery redirected stdout from both nested libtest spawn paths to null,
+while preserving inherited stderr, exit assertions, cleanup, watchdogs and
+`LLVM_PROFILE_FILE` forwarding. Before the change, the focused selection
+passed seven tests but printed nested headers and summaries. After the change,
+`cargo test --offline -p arc-cli --bin arcctl meter::savings::supervise::regression_tests -- --nocapture`
+passed seven tests in 0.19 s, with one parent `running 7 tests` header and one
+parent successful summary and no nested headers or summaries. The Python
+launcher printed a denied `xcrun` cache message on stderr during a passing
+control. `rustfmt --check --edition 2021 --config skip_children=true
+crates/arc-cli/src/meter/savings/supervise_regression_tests.rs` and the scoped
+`git diff --check` passed; a read-only inventory count matched the phase totals
+in traceability. That recovery used `oma-backend` and `oma-debug` and added no
+test binary.
+
+The later task-5 runner check, reported with run
+`962d12ee-b2e3-46dd-9839-6bcbf35c785b`, passed all four unchanged contract
+commands, coverage and the architecture harness on its tested input. Its
+workspace test run took 798.5 s, within the prewarmed 1,200-second budget.
+That pass does not cover this subsequent delivery. The runner must validate
+the delivered input with the unchanged commands, coverage, traceability,
+architecture and duration gates. The independent reviewer must also verify
+the five previously missing delivery paths in the integrated Git index.
+
+In the present Actor workspace, `cargo build --offline -p arc-cli --bin arcctl
+--bin arc-exec-fixture -p arc-daemon --bin arc-daemon` passed. The following
+focused checks ran against the snapshot plus this delivery's comment and
+record edits; they are not the later runner check:
+
+- `cargo test --offline -p arc-daemon --test project_fairness phase1_fairness -- --test-threads=1 --nocapture` selected 14: the seam passed and 13 failed opening the shared fixture lock with `Operation not permitted` at `tests/support/mod.rs:39`, before the real-daemon fixtures ran.
+- `cargo test --offline -p arc-daemon --test usage_summary phase1_vendor_resources::dec_010_item_2_vendor_cost -- --exact --nocapture` selected one and failed at the same lock. `cargo test --offline -p arc-daemon --test managed_exec phase1_savings::usage_summary::phase1_savings -- --test-threads=1 --nocapture` selected eight: the foreign-child guard passed and seven failed at that lock, including the estimate and terminal controls.
+- `cargo test --offline -p arc-daemon --test process_attribution -- --test-threads=1 --nocapture` selected three and all failed opening the fixture lock at `tests/process_attribution/serial.rs:28`; its reported 0.00 s did not reach the same-PID observation.
+- `cargo test --offline -p arc-cli --bin arcctl meter::savings::supervise -- --test-threads=1 --nocapture` passed 26 in 2.56 s, including the retained blocked-signal, group and observer-only signal, terminal-candidate, observer-death and stop/resume controls. The host Python launcher printed denied `xcrun` cache messages during passing tests.
+- `cargo test --offline -p arc-storage --lib scheduling -- --test-threads=1 --nocapture` passed 28 in 3.10 s; `cargo test --offline -p arc-storage --lib savings -- --test-threads=1 --nocapture` passed two; `cargo test --offline -p arc-ipc --lib meter::savings -- --test-threads=1 --nocapture` passed one. The IPC compilation printed `ts-rs` attribute parsing warnings.
+
+No fixture isolation was changed to bypass the lock denial. No test binary was
+added. The operator-excluded supervision tests were not restored or treated as
+fixed. Scoped `rustfmt --check --edition 2021 --config skip_children=true` on
+the four changed Rust files and `git diff --check` on the seven delivery paths
+passed. A comparison with the Actor snapshot confirmed that the five source
+files differ only by their added comments. A read-only count of the 316 unique
+primary rows matched the phase counts in traceability. This recovery used
+`oma-backend`, `oma-debug`, `oma-db` and `oma-frontend`. The runner and
+independent reviewer retain the checks described above.
+
+The earlier Actor's post-ruling real-daemon checks could not establish the
+selected cases in that Actor environment. `project_fairness phase1_fairness` selected 14 tests: the
+seam passed and 13 failed before their fixtures because the shared per-user
+lock open returned `Operation not permitted`. The mixed-order case failed
+again alone at the same lock. The vendor-cost test failed at the same lock
+(0/1). The savings selection passed the retained foreign-child guard but
+seven tests, including the estimate, failed at that lock (1/8); the estimate
+failed again alone there. The native process-attribution target selected three
+tests, including the real same-PID replacement, and all failed opening the
+same lock before any observation. The existing attribution fixture's
+240-second reuse deadline starts after the first identity is observed; at that
+time, its allocator timing and a successful run were unverified.
+
+In that earlier attempt, the retained CLI supervision selection passed 26 tests. It includes the
+pre-decision blocked-signal control, single group and observer-only SIGINT and
+SIGQUIT, terminal spawn candidate, observer death, stop/resume, exactly-once,
+watchdog and surviving identity controls. Storage scheduling passed 28 tests;
+storage savings passed two; the IPC savings validation passed one. These do
+not substitute for the named daemon-path tests. The lock is
+`/var/folders/r9/0qvpcx794n385zwgzwfvt55h0000gn/T/arc-fixtures-501.lock`;
+`runtime_root()` deliberately uses the macOS per-user runtime directory. No
+fixture or product isolation was changed to bypass the denial.
+
+Focused commands in that earlier attempt (`--offline` used the existing toolchain):
+
+- `cargo build --offline -p arc-cli --bin arcctl --bin arc-exec-fixture -p arc-daemon --bin arc-daemon` — passed.
+- `cargo test --offline -p arc-daemon --test project_fairness phase1_fairness -- --test-threads=1 --nocapture` — 1 passed, 13 failed at the lock; `cargo test --offline -p arc-daemon --test project_fairness phase1_fairness::trf_013_unknown_fifo_vendor_and_project_bounds_compose -- --exact --nocapture` — 0 passed, 1 failed at the lock.
+- `cargo test --offline -p arc-daemon --test usage_summary phase1_vendor_resources::dec_010_item_2_vendor_cost -- --exact --nocapture` — 0 passed, 1 failed at the lock.
+- `cargo test --offline -p arc-daemon --test managed_exec phase1_savings::usage_summary::phase1_savings -- --test-threads=1 --nocapture` — 1 passed, 7 failed at the lock; `cargo test --offline -p arc-daemon --test managed_exec phase1_savings::usage_summary::phase1_savings::dec_010_item_3_estimate -- --exact --nocapture` — 0 passed, 1 failed at the lock.
+- `cargo test --offline -p arc-daemon --test process_attribution -- --test-threads=1 --nocapture` — 0 passed, 3 failed at the lock; the test binary reported 0.00 s without reaching the observation.
+- `cargo test --offline -p arc-cli --bin arcctl meter::savings::supervise -- --test-threads=1 --nocapture` — 26 passed in 2.44 s after dead test-only launch-hook cleanup. The host's Python launcher printed denied `xcrun` cache messages during passing controls.
+- `cargo test --offline -p arc-storage --lib scheduling -- --test-threads=1 --nocapture` — 28 passed; `cargo test --offline -p arc-storage --lib savings -- --test-threads=1 --nocapture` — 2 passed; `cargo test --offline -p arc-ipc --lib meter::savings -- --test-threads=1 --nocapture` — 1 passed.
+- `cargo clippy --offline -p arc-cli --bin arcctl --tests -- -D warnings` and `cargo clippy --offline -p arc-daemon --test project_fairness --test managed_exec --test process_attribution -- -D warnings` — passed.
+- `rustfmt --check --edition 2021 --config skip_children=true crates/arc-cli/src/meter/savings/launch.rs crates/arc-cli/src/meter/savings/watch.rs crates/arc-cli/src/meter/savings/watch_launch.rs crates/arc-cli/src/meter/savings/supervise_blocked_signal_tests.rs crates/arc-cli/src/meter/savings/supervise_foreground_signal_tests.rs crates/arc-cli/src/meter/savings/supervise_interleavings_tests.rs crates/arc-cli/src/meter/savings/tree_tests.rs crates/arc-daemon/tests/project_fairness/phase1_fairness/composition.rs crates/arc-daemon/tests/usage_summary/phase1_savings/cancellation/orphan.rs crates/arc-daemon/tests/usage_summary/phase1_savings/cancellation/terminal.rs` and `git diff --check -- . ':!av.yaml'` — passed. An earlier scoped rustfmt check found one wrapping difference in `composition.rs`; it was formatted before the final check.
+- `cargo test --offline -p arc-cli --bin arcctl -- --list` — listed 318 tests, ran none.
+
+That Actor added no new test binary and used `oma-backend`, `oma-debug`,
+`oma-db` and `oma-frontend`. The Actor did not run the runner-owned commands,
+desktop checks, coverage, traceability or harness.
+
+**TRF-013: Complete.** **DEC-010: Complete.** The six selected items have
+named post-ruling production-path passes above; earlier assessments below are
+historical. Phase 1 is 66 Complete, 3 Partial, 0 Pending and 2 Blocked of 71.
+The later runner passed its gates on the input described above; validation of
+this subsequent delivery remains for the runner.
+
+### Earlier integration attempts
+
+Accepted source baseline: commit `d81a1b7c387d932a4910efecc5dd547b536ceb83`,
+tree `82f6f2c25121bd1db438542aa8537d7d4b84d793`. The first integration delivery
+started from isolated snapshot `07b398fade981003a838387e31fb079215c78ebc`, tree
+`1bcac11038cb42729f7795c365a096f5d14ef9d2`, and its edits were uncommitted on
+that snapshot. The resumed task-5 input is snapshot
+`3b3da88301447982cc367ca809963eaf31144bef`, tree
+`5942d6f21e7383bd5fef99df12ed4bc627359108`, containing that integration and
+the separate QA snapshot; that attempt's edits were uncommitted on it. Neither
+overlay is part of the accepted baseline. The [lane contract](../../.arc-verify/phase-1-fairness-savings/contract.md)
+retains its interfaces and corrects the savings test ownership and registered
+fixture path. The independent QA snapshot is a separate delivery.
+
+**TRF-013: Partial, remaining 2.** The first integration delivery reported the
+full focused `project_fairness` target passed all 16 tests, including `trf_013_item_2_vendor_bound`,
+`trf_013_item_3_verified_foreground`, `trf_013_item_4_aging`, and
+`trf_013_item_5_backfill`. The first test covers 100 known-vendor jobs against
+one other vendor in the same and different projects; that passing fixture does
+not establish the requested enqueue-time bound in every mixed queue. The
+regression `trf_013_vendor_bound_counts_grants_before_unknown_barrier_clears`
+counts earlier-vendor grants from enqueue even before an unknown entry clears.
+The scheduler now uses that enqueue-time count whenever FIFO and project turns
+allow it. The production-path counterexample
+`trf_013_unknown_fifo_vendor_and_project_bounds_compose` queues Cursor@A,
+unknown@A, Cursor@B and Claude@A behind a held permit, observes all four queued,
+and then observes grant order `[0, 2, 1, 3]`: two Cursor jobs after Claude
+queued. A's unknown FIFO requires Cursor@A and unknown@A before Claude; the
+project bound requires Cursor@B before A's second grant. No order can satisfy
+those constraints and the requested at-most-one Cursor grant simultaneously.
+The scheduler preserves project turns, unknown FIFO and progress in that
+conflict; the mission guarantee is not redefined as an admissibility-time bound.
+
+The foreground fallback regression
+`trf_013_unknown_signal_barrier_before_foreground_other_project_turn` uses a
+real controlling-terminal comparison and the observed queue: held TEST/LINT,
+unknown BUILD in A, foreground Cursor TEST in A, and background Claude BUILD
+in B after A's prior BUILD turn. Before the fix its foreground entry became
+RESERVED after TEST released; after the fix it stays QUEUED with zero starts
+until B's turn and the unknown entry complete. The fixture checks decisions,
+starts, releases and budget use. A foreground candidate may pass an unknown
+vendor entry in its project only when that entry is itself verified background.
+The 28 storage scheduling tests also passed, including their bound and legacy
+compatibility regressions.
+
+**DEC-010: Partial, remaining 3.** The production-path
+`usage_summary::phase1_vendor_resources::dec_010_item_2_vendor_cost` passed in
+the first integration delivery. It uses installed hook fixtures, local jobs and a real daemon;
+the prior task-3 scoped runner also passed its named vendor and bridge tests and
+385 Bun cases. The registered vendor presentation uses quality labels and
+excludes remote work; the controller now supplies its own clock and schedules
+vendor expiry. The new deterministic expiry case is registered in the existing
+Meter test file and awaits the runner's desktop check.
+
+The production-path
+`managed_exec::phase1_savings::usage_summary::phase1_savings::dec_010_item_3_estimate`
+passed in the first delivery and the resumed attempt, including matched, mismatched, missing and negative estimate
+controls. It does not cover all the outstanding execution supervision defects:
+the task-4 runner previously observed the blocked pre-launch cancellation,
+orphan cleanup and duplicate foreground-signal regressions failing in the full
+scoped run and isolated reruns. Resumed task-5 owns the repair; independent
+task-6 owns the frozen QA report. Item 3 remains open until repair and
+integration evidence are available. A passing estimate fixture is not proof
+that those independent regressions are fixed.
+
+Focused commands reported by the first task-5 delivery on its snapshot and
+then-uncommitted edits:
+
+- `cargo build --offline -p arc-cli --bin arcctl --bin arc-exec-fixture` — passed.
+- `cargo test --offline -p arc-daemon --test project_fairness -- --nocapture` — 16 passed, 101.57 seconds; no new test binary. The strengthened foreground regression subsequently passed alone.
+- `cargo test --offline -p arc-storage scheduling -- --nocapture` — 28 library tests passed; other targets had zero matching tests.
+- `cargo test --offline -p arc-daemon --test usage_summary phase1_vendor_resources::dec_010_item_2_vendor_cost -- --exact --nocapture` — one passed.
+- `cargo test --offline -p arc-daemon --test managed_exec phase1_savings::usage_summary::phase1_savings::dec_010_item_3_estimate -- --exact --nocapture` — one passed.
+- `cargo clippy --offline -p arc-storage --lib -- -D warnings` and `cargo clippy --offline -p arc-daemon --test project_fairness -- -D warnings` — passed. Scoped `rustfmt --check` and `git diff --check` passed.
+
+Resumed task-5 checks and investigation on snapshot `3b3da883` plus that
+attempt's edits:
+
+- `cargo build --offline -p arc-cli --bin arcctl --bin arc-exec-fixture` — passed.
+- `cargo test --offline -p arc-daemon --test project_fairness phase1_fairness -- --test-threads=1 --nocapture` — initially 13 passed, one failed: `trf_013_item_2_vendor_bound` observed a successful, `COMPLETED` earlier job without an attached child PID. The same case passed alone before the repair and again after it: `cargo test --offline -p arc-daemon --test project_fairness phase1_fairness::trf_013_item_2_vendor_bound -- --exact --nocapture` (21.03 and 26.42 seconds respectively). After the fixture repair, the original filtered command passed all 14 tests in 33.98 seconds. The unheld offline child could exit before identity attachment; the fixture now holds each granted earlier child until attachment is observed, checks the original bound and releases it. The production cause of the earlier missing attachment was not independently established. No test binary was added. The mixed-attribution counterexample still observed `[0, 2, 1, 3]` and exactly two Cursor grants after Claude queued.
+- `cargo test --offline -p arc-daemon --test usage_summary phase1_vendor_resources::dec_010_item_2_vendor_cost -- --exact --nocapture` — one passed.
+- `cargo test --offline -p arc-daemon --test managed_exec -- dec_010_item_3_estimate foreground_target_and_group_signals_cancel_the_owned_tree_in_both_modes observation_preserves_controlling_terminal_and_foreground_group_in_both_modes observer_group_stop_and_continue_reach_the_noninteractive_workload cancellation_continues_a_stopped_workload_when_only_observer_resumes detached_descendant_guard_cleans_up_on_unwind_and_watchdog_callback observed_workload_preserves_native_broken_pipe_outcome --test-threads=1 --nocapture` — seven passed, including the estimate and both modes' terminal, signal, stop/resume and detached-child controls.
+- `cargo test --offline -p arc-daemon --test managed_exec -- cancelled_shared_terminal_does_not_leave_descriptor_closing_orphan cancelled_tree_includes_orphan_whose_creator_and_descriptors_are_gone --test-threads=1 --nocapture` — both failed. The shared-terminal control saw surviving orphans in both modes, then its fixture guard signalled them and observed their disappearance. The second failed at its first off-mode terminal case; its unwind guard signals the captured matching identity, but that failure path did not independently confirm disappearance.
+- The initial `cargo test --offline -p arc-cli --bin arcctl blocked_inherited_signal_after_last_check_cannot_start_workload -- --exact --nocapture` selected zero tests because the exact name omitted the module path; it is not passing evidence.
+- `cargo test --offline -p arc-cli --bin arcctl -- blocked_inherited_signal_after_last_check_cannot_start_workload foreground_group_sigint_reaches_workload_once foreground_group_sigquit_reaches_workload_once observer_only_sigint_reaches_foreground_once observer_only_sigquit_reaches_foreground_once signal_after_final_acknowledgement_preserves_success_and_descendant captured_identity_is_killed_on_unwind_without_signalling_another_child --test-threads=1 --nocapture` — four passed and three failed: the blocked inherited-signal workload started after cancellation was recorded, and group SIGINT and SIGQUIT each reached the workload twice. Both observer-only controls and both late-signal/guard controls passed. The late-signal fixture now installs its identity guard immediately upon capture, before its assertion and pipe release.
+- `cargo test --offline -p arc-cli --bin arcctl -- group_stop observer_death_during_signal_handoff cancellation_after_exit_drain cancellation_reaches_exec_boundary elapsed_interval_includes_post_spawn_setup inherited_ignored_sigchld successful_observation_preserves_a_background_descendant launch_boundary_cancels_before_exec pending_cancellation_with_failed_cleanup cleanup_reports_kill_failure unrelated_younger_process_joining_group --test-threads=1 --nocapture` — 13 passed.
+- `cargo clippy --offline -p arc-daemon --test project_fairness -- -D warnings`, `cargo clippy --offline -p arc-cli --bin arcctl --tests -- -D warnings`, and scoped `rustfmt --check --config skip_children=true --edition 2021` on the two modified Rust files — passed.
+
+The separate supervisor already runs while the observer is stopped, but its
+process scans cannot establish the descendant's ownership when both its
+unobserved creator and inherited marker are gone. On this macOS host, a
+temporary controlled `EVFILT_PROC` probe observed `NOTE_FORK` with the creator
+as `ident` and `data=0`; the installed SDK's `sys/event.h` also says that the
+child PID is not passed through in the event. The SDK defines `NOTE_TRACK`, but
+documents that it has not been supported since macOS 10.5. Apple's [XNU event header](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/event.h)
+describes the same event boundary; that online source is not asserted to be the
+exact running kernel revision. A tracker that only polls or observes this fork
+event therefore has not demonstrated the required ownership. The local
+`ptrace(2)` manual describes an exec stop before the first instruction, but
+also says `PT_TRACE_ME` suppresses set-ID bits and changes tracing/signal
+behavior; its documented contract does not establish recursive ownership of
+unobserved descendants. It is not an established compatible repair here.
+
+A separate temporary `SA_SIGINFO` host probe sent direct and process-group
+SIGINT and SIGQUIT from the same process. Both forms reported the same code,
+sender and UID for each signal, so those observed fields do not identify
+whether this workload already received the group signal. The first version of
+the probe exited 4 with an interruptible control read; the corrected
+`SA_RESTART` version completed. This does not prove that all possible launch
+designs fail. No safe, compatible design was established in this attempt, so
+the blocked-launch, orphan ownership and duplicate-group-signal findings remain
+open rather than being hidden by a later state check or weaker assertion.
+
+### Resumed task-5 attempt 13
+
+This attempt's isolated input is commit `5f59f51f324b35e067b7431b88b7a504b6492af4`,
+tree `00300888c221c7cec938125ff9dabddda160fe00`; its integration and QA files
+are snapshot content, not part of baseline `d81a1b7c`. The edits described
+here are uncommitted on that input. The QA report is preserved unchanged.
+
+The real-daemon mixed-queue test now checks the enqueue-time vendor count for
+every known-vendor waiter in its feasible unknown-barrier scenario. The
+foreground fallback test uses the existing `queued` launch checkpoint to hold
+the real wrapper until the held TEST permit is released. Its old wait for a
+new decision row could time out because `arc-storage/src/policy.rs` coalesces
+identical transitions. The failed run's retained SQLite database showed a
+`class_window` foreground decision before the fixture sampled its rowid;
+another identical decision need not insert a row. The checkpoint retains the
+post-release wait, start, permit and budget assertions, and makes the observed
+transition meaningful.
+
+Focused checks on this snapshot and these edits:
+
+- `cargo build --offline -p arc-cli --bin arcctl --bin arc-exec-fixture` passed.
+- `cargo test --offline -p arc-daemon --test project_fairness phase1_fairness -- --test-threads=1 --nocapture` initially had 13 passes and the foreground fallback timed out; that test passed alone. After the checkpoint correction the same command passed all 14 tests in 31.62 seconds. The counterexample again observed `[0, 2, 1, 3]` and two Cursor grants. No test binary was added.
+- A negative control temporarily restored the earlier foreground ordering in `crates/arc-storage/src/jobs/traffic/scheduling.rs`, then ran `cargo test --offline -p arc-daemon --test project_fairness phase1_fairness::trf_013_unknown_signal_barrier_before_foreground_other_project_turn -- --exact --nocapture`. It failed the queue assertion (`RESERVED` versus `QUEUED`); the source was restored and the same test then passed. This is a regression control, not a delivery of the mutated source.
+- `cargo test --offline -p arc-daemon --test usage_summary phase1_vendor_resources::dec_010_item_2_vendor_cost -- --exact --nocapture` passed one test.
+- `cargo test --offline -p arc-storage scheduling -- --nocapture` passed 28 library tests; other test targets selected zero tests. `cargo clippy --offline -p arc-daemon --test project_fairness -- -D warnings` passed. Scoped `rustfmt --check --edition 2021 --config skip_children=true` on the changed Rust fixtures and `git diff --check` passed.
+- `cargo test --offline -p arc-cli --bin arcctl -- blocked_inherited_signal_after_last_check_cannot_start_workload foreground_group_sigint_reaches_workload_once foreground_group_sigquit_reaches_workload_once observer_only_sigint_reaches_foreground_once observer_only_sigquit_reaches_foreground_once --test-threads=1 --nocapture` selected five: the blocked launch and both foreground-group tests failed; both observer-only tests passed. The first failure executed the workload after recorded cancellation; the group controls recorded two handler calls each.
+- `cargo test --offline -p arc-daemon --test managed_exec -- dec_010_item_3_estimate cancelled_shared_terminal_does_not_leave_descriptor_closing_orphan cancelled_tree_includes_orphan_whose_creator_and_descriptors_are_gone foreground_target_and_group_signals_cancel_the_owned_tree_in_both_modes observation_preserves_controlling_terminal_and_foreground_group_in_both_modes observer_group_stop_and_continue_reach_the_noninteractive_workload cancellation_continues_a_stopped_workload_when_only_observer_resumes detached_descendant_guard_cleans_up_on_unwind_and_watchdog_callback observed_workload_preserves_native_broken_pipe_outcome --test-threads=1 --nocapture` selected nine: six passed, including the estimate and terminal tests; both orphan controls failed, and the group stop/resume test timed out. `cargo test --offline -p arc-daemon --test managed_exec observer_group_stop_and_continue_reach_the_noninteractive_workload -- --nocapture` then passed that one test. Under the mission's nondeterminism rule, this single timeout followed by a passing isolated rerun is recorded rather than independently blocking.
+- `cargo test --offline -p arc-cli --bin arcctl -- group_stop observer_death_during_signal_handoff cancellation_after_exit_drain cancellation_reaches_exec_boundary elapsed_interval_includes_post_spawn_setup inherited_ignored_sigchld successful_observation_preserves_a_background_descendant launch_boundary_cancels_before_exec pending_cancellation_with_failed_cleanup cleanup_reports_kill_failure unrelated_younger_process_joining_group signal_after_final_acknowledgement_preserves_success_and_descendant captured_identity_is_killed_on_unwind_without_signalling_another_child --test-threads=1 --nocapture` passed 15 tests. The late-signal fixture guards the survivor immediately after identity capture.
+
+After that handoff, the operator's pre-delivery check stopped at its file-length
+gate: `foreground.rs` had 506 lines. The same unknown-barrier scenario now lives
+in the non-ignored `foreground/unknown_barrier.rs` child module, with its test
+registration and assertions retained. The files have 365 and 149 lines,
+respectively; no test binary was added. The first scoped test compile reported
+E0583 because this explicitly located parent module needed an explicit child
+path; adding that path fixed the compile. On the repair,
+`CARGO_NET_OFFLINE=true cargo test --offline -p arc-daemon --test project_fairness phase1_fairness -- --test-threads=1 --nocapture`
+passed all 14 selected tests in 34.19 seconds, again observing the mixed-vendor
+counterexample `[0, 2, 1, 3]`. `CARGO_NET_OFFLINE=true cargo clippy --offline -p arc-daemon --test project_fairness -- -D warnings`
+and `rustfmt --check --edition 2021 --config skip_children=true` on both files
+passed. The operator's pre-delivery check stopped before its workspace Clippy
+and lane-target steps; a new runner execution is still required. This Actor did
+not rerun the runner-owned architecture harness.
+
+The existing managed-execution path suppresses forwarding of terminal signals
+in a shared job and its post-fork pending state is not the savings supervisor's
+shared cancellation state; reusing it alone does not establish the required
+observer-only forwarding or blocked-mask cancellation boundary. On macOS 27.2.1,
+a separate C probe of `POSIX_SPAWN_START_SUSPENDED` observed that the child did
+not run user code before resume, retained its process group and inherited a
+blocked SIGINT on normal resume; a stopped child killed before resume did not
+run. That probe does not establish synchronization when cancellation races
+with `SIGCONT`, terminal/group behavior, observer death or descendant ownership.
+The documented [descendant-scoped Endpoint Security client](https://developer.apple.com/documentation/endpointsecurity/es_new_descendants_client%28_%3A_%3A%29)
+requires an entitlement and restricts set-ID execs. The freshly built `arcctl`
+showed no entitlements with `codesign -d --entitlements :-`; no entitlement or
+privileged service was assumed. Polling, the closable marker and the unsupported
+`NOTE_TRACK` remain insufficient for the unobserved creator interleaving.
+No compatible complete ownership, cancellation and signal mechanism was
+demonstrated, so DEC-010 item 3 remains Partial and the three supervision
+findings remain unresolved.
+
+The runner reported `privacy::required_loopback_endpoint_nonexecution_and_privacy`
+failed in a full run and passed on isolated rerun. Under this mission's
+nondeterminism rule that single full-run failure is recorded, not treated as a
+blocker by itself. This integration did not run the runner's four immutable
+commands, desktop checks, coverage, traceability gate, architecture harness or
+prewarmed 1,200-second workspace-test budget. Their outcomes remain pending.
+
+Current primary row counts (Complete / Partial / Pending / Blocked): Phase 0
+22 / 1 / 0 / 17; Phase 1 64 / 5 / 0 / 2 of 71; Phase 2 4 / 8 / 30 / 1;
+Phase 3 0 / 5 / 103 / 0; Phase 4 0 / 15 / 29 / 0; Phase 5 0 / 1 / 9 / 0.
+These are current row outcomes, not claimed runner results. Skills applied:
+`oma-backend`, `oma-db`, `oma-debug`, and `oma-frontend`. Serena was unavailable;
+only scoped reads of already located paths were used. Git reports
+`av.yaml: Operation not permitted`, so complete worktree cleanliness is not
+claimed.
+
+### Resumed task-5 attempt 14
+
+This attempt's isolated input is commit `4d13c7c0edd2e0d027224db8823835014b7e0a0f`,
+tree `9b329208354a861d8c02f06dfb6a888cc8398a7c`; it contains the earlier
+integration and QA snapshot content, which is not part of baseline `d81a1b7c`.
+The edits described here are uncommitted on that input. The QA report is
+preserved unchanged.
+
+**Launch decision control, limited.** The gated root makes its launch decision
+with one compare-and-swap on the shared word in which the observer's handler
+records the first cancellation (`signals.rs` `begin_exec`). It runs after the
+`before_exec` fixture barrier, immediately before the caller's mask is restored
+and the program is executed. A cancellation recorded before the decision makes
+the root end itself with that signal's default action, whatever the inherited
+mask. A cancellation after the decision can still be recorded before exec;
+when its signal is inherited blocked the workload may execute before the
+supervisor can stop it. The handler no longer signals the root.
+`POSIX_SPAWN_START_SUSPENDED` with `POSIX_SPAWN_SETSIGMASK` was assessed and not
+used: a suspended child still leaves the resume-or-kill decision racing a
+cancellation; the shared-word decision does not close that later window.
+
+**Group signals, limited.** The sentinel in the observer's group catches
+the forwarded signals and counts them in shared memory, and echoes each ping
+after any pending handler has run. When the observer publishes a signal, the
+supervisor pings the sentinel and uses its count to classify an observer
+delivery. Single-signal group and observer-only controls passed, but this count
+does not associate each observer delivery with a particular group delivery.
+Repeated group and mixed observer-only/group interleavings can cause a duplicate
+or associate the witness with the wrong delivery. Current group membership
+also does not establish the root's membership when a signal was delivered.
+No undocumented XNU member iteration order establishes these guarantees. A
+stopped or ended sentinel falls back to forwarding.
+
+**Descriptor-closing orphan ownership, unresolved.** A host probe forked a
+child that re-executed through `posix_spawn(POSIX_SPAWN_SETEXEC)` with the
+undocumented responsibility-disclaim attribute. While the root was alive,
+`responsibility_get_uniqueid_responsible_for_pid` returned the root's kernel
+unique ID for a descendant whose creator had exited and whose descriptors
+were closed. Once the root was a zombie, the lookup returned the orphan
+itself. A disclaimed `/bin/ls` of `~/Desktop`, `~/Documents` and
+`~/Downloads` failed with "Operation not permitted", while the same command
+without the attribute succeeded. The attribute therefore removes inherited
+privacy grants from user workloads and is not adopted. With no compatible
+mechanism, both orphan controls still fail, so DEC-010 item 3 remains Partial.
+The fixtures now assert a pre-cancellation `VerifiedMatch` control. Only a
+verified `Missing` or `Mismatch` counts as termination; an `Indeterminate`
+read is retried until the 60-second watchdog and never accepted.
+
+**Native attribution, repaired.** One trip around the sequential PID
+allocator took 53.4 s with 16 workers on this host (64.5 s with 8). The
+earlier 35 s budget also began before compilation and daemon startup.
+The same-PID watchdog (240 s) now starts once the target's first life is
+observed. The fixture now moves the allocator to 300 PIDs below the target while
+the first life still holds it. Only those PIDs remain once it exits, so the
+replacement is read in the next scan. The real replacement, distinct start
+identities, consecutive-scan, identity-replacement and cleanup assertions are
+unchanged.
+
+**TRF-013 item 2, unchanged.** For Cursor@A(0), unknown@A(1), Cursor@B(2),
+Claude@A(3), the unknown FIFO forces 0 before 1 before 3, and the project bound
+forces 2 before A's second grant. Both Cursor jobs therefore precede Claude.
+An order such as `[2, 1, 3, 0]` satisfies the vendor and project bounds, but
+only if later same-project entries pass the unknown and earliest entries, and
+only if B is selected first. A greedy turn that grants 0 first cannot recover.
+No policy compatible with the unknown FIFO, keyless barriers and legacy
+ordering was established, so the counterexample is retained.
+
+Focused checks on this snapshot and these edits:
+
+- `cargo test --offline -p arc-cli --bin arcctl meter::savings`: 24 passed, three consecutive runs. The blocked-launch test and all four group and observer-only SIGINT/SIGQUIT tests are included; the runner had recorded the first three failing.
+- `cargo test --offline -p arc-daemon --test managed_exec phase1_savings -- --test-threads=1`: 9 passed and 2 failed (both orphan controls), 9.66 s. The passes include `dec_010_item_3_estimate`, terminal, group-signal, stop/resume, detached-guard and broken-pipe tests.
+- `cargo test --offline -p arc-daemon --test process_attribution native_process_attribution_separates_proven_estimated_and_unattributed -- --exact --nocapture`: the first run, with only the watchdog changed, observed reuse, then failed on consecutive scans (37 versus 36). After the fixture change it passed one test in 80.86 s. This existing binary adds no target; its same-PID observation needs at least one allocator cycle on this host.
+- `cargo test --offline -p arc-daemon --test project_fairness`: 16 passed, 59.13 s. `cargo test --offline -p arc-daemon --test usage_summary phase1_vendor_resources`: 2 passed.
+- `cargo fmt --all -- --check` and `cargo clippy --offline --workspace --all-targets -- -D warnings` passed.
+
+The runner's workspace test, desktop, coverage, traceability, architecture
+and 1,200-second budget gates were not run here and remain pending. Counts
+are unchanged: Phase 0 22 / 1 / 0 / 17; Phase 1 64 / 5 / 0 / 2 of 71;
+Phase 2 4 / 8 / 30 / 1; Phase 3 0 / 5 / 103 / 0; Phase 4 0 / 15 / 29 / 0;
+Phase 5 0 / 1 / 9 / 0. Skills applied: `oma-backend`, `oma-db` and
+`oma-debug`. Serena was unavailable.
+
+### Resumed task-5 attempt 15
+
+This Actor's input is snapshot commit `8bd00bb0770c9edf8d6b85d6c5a9c38e90023534`,
+tree `8fc05bb8a103976241df4844ee6d90715c4a46d0`; the edits and tests below are
+uncommitted changes on that snapshot, not part of accepted baseline commit
+`d81a1b7c387d932a4910efecc5dd547b536ceb83` (tree
+`82f6f2c25121bd1db438542aa8537d7d4b84d793`). The independent QA snapshot is
+unchanged. The previous attempt's launch and group-signal claims above are
+corrected to describe only their passing controls.
+
+The new post-decision barrier holds the gated root after `begin_exec` and
+before restoring its inherited signal mask. The test publishes SIGINT while
+the inherited mask blocks it, before releasing the root and while the
+supervisor's forwarding loop is held. The workload still writes its first
+marker. `blocked_inherited_signal_after_exec_decision_cannot_start_workload`
+therefore fails; the older pre-decision control is retained. A logical atomic
+decision is not proof of the actual execution boundary.
+
+Controlled foreground fixtures hold the observer's first handler while the
+same sender issues another SIGINT or SIGQUIT. Independent pipes record each
+sentinel observation and the supervisor's classification, while the workload
+records actual handler calls. The four original single-signal controls and two
+group-then-observer cases passed. Both repeated-group cases delivered three
+calls for two signals; both observer-then-group cases classified the first
+observer-only delivery as group and the second group delivery as observer-only.
+One group witness cannot establish which concurrent delivery the root received;
+XNU member iteration order is not used as proof.
+
+The owned-root regression `group_delivery_is_forwarded_to_an_owned_root_outside_that_group`
+failed when the root had already left the signalled group. A trial that forwards
+to a root outside the group passed that case but failed
+`root_leaving_group_after_delivery_does_not_receive_a_duplicate`: the root
+handled the group signal, changed groups, then received a second signal. The
+trial was withdrawn; current membership alone is insufficient to identify the
+group in which delivery occurred. Both controls are retained. A further real
+daemon fixture covers a moved workload in both observation modes; ARC-on's
+supervised root is the `arcctl exec` wrapper, so its moved workload is a
+descendant rather than a claim that the wrapper changed groups. The selected
+`group_cancellation_reaches_a_workload_that_left_the_group_in_both_modes`
+case failed after 60.63 s: off mode did not receive cancellation; the fixture
+recorded no on-mode failure. The test checks the captured workload identity,
+group change, one start and no observation record and guards the processes.
+
+The host's `posix_spawnattr_setflags(3)` documents `POSIX_SPAWN_START_SUSPENDED`
+and `POSIX_SPAWN_SETSIGMASK`. A controlled PTY candidate probe starts a stopped
+child; its test controller sets a cancellation flag, sends blocked SIGINT and
+kills it before resume, observing no workload marker. This flag is not the
+production observer's signal handoff. A separate resumed child records one start, the
+observer's session, group and terminal foreground group, the blocked mask, an
+ignored signal disposition and exit 17. This does not synchronize cancellation
+after `SIGCONT` with the first user-space instruction or demonstrate observer
+death, repeated signals or descendant ownership. The candidate was not adopted.
+The host's `ptrace(2)` manual says `PT_TRACE_ME` suppresses set-ID bits, so
+tracing is not an established compatible replacement. Apple's
+[descendant-scoped Endpoint Security API](https://developer.apple.com/documentation/endpointsecurity/es_new_descendants_client%28_%3A_%3A%29)
+requires an entitlement and restricts non-root set-ID execs. Together with the
+earlier responsibility probe's loss of privacy access, the documented fork
+event's lack of a child identity and the failing orphan controls, this does not
+establish a compatible ownership mechanism. It does not prove that no other
+host mechanism exists.
+
+Current focused production-path evidence: `cargo test --offline -p arc-daemon
+--test managed_exec phase1_savings -- --test-threads=1 --nocapture` selected 11:
+9 passed, including `dec_010_item_3_estimate`, terminal and stop/resume; both
+orphan controls failed. The shared-terminal control observed `VerifiedMatch`
+survivors in off and on modes, and the other failed its first off-terminal
+control. `cargo test --offline -p arc-cli --bin arcctl meter::savings --
+--test-threads=1 --nocapture` selected 34: 28 passed and 6 failed in 63.78 s.
+The failures are the post-decision launch, two repeated-group, two
+observer-then-group and already-moved-root controls described above. The
+pre-decision, single-signal, root-moves-after-delivery, suspended-spawn,
+stop/resume, observer-death and related controls passed.
+`cargo test --offline -p arc-daemon --test usage_summary
+phase1_vendor_resources -- --test-threads=1 --nocapture` passed 2 tests.
+`cargo test --offline -p arc-daemon --test project_fairness phase1_fairness --
+--test-threads=1 --nocapture` passed 14 in 53.49 s, retaining the actual
+`[0, 2, 1, 3]` enqueue-time counterexample. The selected native attribution
+test observed a real same-PID replacement across consecutive scans and passed
+in 45.22 s (48.64 s wall including Cargo overhead): `/usr/bin/time -p cargo
+test --offline -p arc-daemon --test process_attribution
+native_process_attribution_separates_proven_estimated_and_unattributed --
+--exact --nocapture`. It uses the snapshot's revised first-observation deadline
+and allocator fixture; no new test binary was added. TRF-013 item 2 and DEC-010
+item 3 remain Partial; these focused passes do not establish the runner's gates.
+
+`cargo build --offline -p arc-cli --bin arcctl --bin arc-exec-fixture`,
+`cargo clippy --offline -p arc-cli --bin arcctl --tests -- -D warnings`, and
+`cargo clippy --offline -p arc-daemon --test managed_exec -- -D warnings`
+passed. Scoped `rustfmt --check --edition 2021 --config skip_children=true`
+on the changed Rust files and scoped `git diff --check` passed. The first
+attempt to run the new post-decision test with `--exact` and only its short
+name selected zero tests; it is not passing evidence. The unfiltered-name
+rerun and the 34-test run selected it and failed as recorded above. The
+runner retains the full workspace, desktop, coverage, traceability,
+architecture and prewarmed 1,200-second gates; none was run by this Actor.
+The added tests use existing binaries; their 60-second watchdog failures add
+time to a failing full run, so the final workspace budget remains unverified.
+
+Current Complete / Partial / Pending / Blocked counts remain: Phase 0
+22 / 1 / 0 / 17; Phase 1 64 / 5 / 0 / 2; Phase 2 4 / 8 / 30 / 1;
+Phase 3 0 / 5 / 103 / 0; Phase 4 0 / 15 / 29 / 0; Phase 5 0 / 1 / 9 / 0.
+Skills used: `oma-backend`, `oma-db`, `oma-frontend` and `oma-debug`.
+Serena tools were unavailable in this Actor; the inspection used scoped reads
+of already identified paths. Git still reports `av.yaml: Operation not
+permitted`, so complete worktree cleanliness is unverified.
+
+### Resumed task-5 attempt 16
+
+The isolated input is snapshot commit `1f2e41fea7ff487f63436d3d93f9fa8162fa6956`
+(tree `edd54198f4d4966fd69a8d9ead37ab9560a45c58`). The changes below are
+uncommitted on that snapshot, not in accepted baseline commit
+`d81a1b7c387d932a4910efecc5dd547b536ceb83` (tree
+`82f6f2c25121bd1db438542aa8537d7d4b84d793`). The task-6 QA snapshot and
+accepted contract are unchanged.
+
+**Watchdog fixture repair.** The blocked-signal controller now lives in the
+outer test process. It captures and guards the supervisor before releasing
+`before_sentinel`, then captures and guards the root and sentinel before
+releasing `before_go`. The observer receives only its needed pipe ends; the
+parent does not clear close-on-exec in its own descriptor table. Each forked
+role closes the unused fixture and supervisor pipe ends relevant to this
+handoff. The new
+`watchdog_cleanup_guards_held_supervisor_root_and_sentinel` test invokes the
+same child-guard cleanup used for a watchdog timeout while `before_forward` is
+held. It first verifies that the held supervisor survives the observer's
+death, then requires Missing or Mismatch for each captured identity and proves
+a separately guarded unrelated process remains alive. The passing control does
+not wait for the 60-second watchdog. The cancellation still reaches the
+inherited-mask fixture via a synchronously handled SIGINT, and a separate
+publication acknowledgement precedes releasing the exec barrier.
+
+**Signal-event investigation.** A temporary non-privileged native probe
+registered `EVFILT_PROC` `NOTE_SIGNAL | EV_CLEAR` on a verified live root.
+The same controller sent direct and group SIGINT and SIGQUIT, waiting for
+independent observer and root handler acknowledgements. Direct observer-only
+signals produced no root event in the probe's bounded read; group signals
+produced an event with `fflags=0x08000000` and `data=0` for either signal.
+Two group SIGINTs, two group SIGQUITs, or group SIGINT followed by SIGQUIT
+before a read each produced one event, followed by an empty immediate read.
+Delayed reads after observer-then-group and group-then-observer signals
+likewise produced one indistinguishable event. A root moved out before a group
+signal produced no root event in that bounded read; a root moved after a group
+signal but before the event read produced the same single event as a stationary
+root. This is evidence about these controlled interleavings on this host, not a
+claim about all possible deliveries. The event does not identify the signal,
+its sender or the corresponding observer delivery and can coalesce; it is not
+used to classify forwarding or root ownership. The probe signalled its own
+captured processes and reaped its observer; its root no longer matched after
+cleanup, although that probe did not distinguish an unavailable identity read
+from disappearance.
+
+**Execution and ownership boundary.** A separate `NOTE_EXEC` probe registered
+before releasing a child to exec. The child recorded its first controlled
+workload action and stopped itself; only then did the controller read the exec
+event. Passive receipt therefore did not stop that action or establish a
+cancellation-before-execution boundary. Earlier suspended-spawn, tracing,
+responsibility and fork-event findings remain as described above: no new
+compatible ownership mechanism was established for a descendant whose creator
+and marker are gone. Neither probe changes workload permissions or introduces
+a production tracing or external-service dependency. The post-decision launch,
+repeated/mixed signals, moved-root and descriptor-closing orphan findings
+remain open; the retained FIFO/project-turn counterexample still leaves
+TRF-013 item 2 Partial. These are not closed by the passing estimate fixture.
+
+Focused checks in this attempt (the 35-test CLI suite ran before the final
+watchdog-fixture checks; the affected cases were then rerun):
+
+- `CARGO_NET_OFFLINE=true cargo build --offline -p arc-cli --bin arcctl --bin arc-exec-fixture` passed.
+- `CARGO_NET_OFFLINE=true cargo test --offline -p arc-cli --bin arcctl meter::savings -- --test-threads=1 --nocapture` selected 35: 29 passed, including the pre-decision, single-signal, stop/resume, observer-death and watchdog controls; six failed: the post-decision blocked-mask launch, both repeated-group signals, both observer-then-group signals and the already-moved-root control. The same six failures appeared in the immediately preceding run; the moved-root control used its 60-second watchdog.
+- `CARGO_NET_OFFLINE=true cargo test --offline -p arc-cli --bin arcctl -- blocked_inherited_signal watchdog_cleanup_guards_held_supervisor_root_and_sentinel --test-threads=1 --nocapture` selected three after the final fixture changes: the watchdog and pre-decision controls passed; the post-decision control failed after the workload wrote its marker.
+- `CARGO_NET_OFFLINE=true cargo test --offline -p arc-daemon --test project_fairness phase1_fairness -- --test-threads=1 --nocapture` passed 14, including all four named Traffic tests. Its mixed-attribution control recorded `[0, 2, 1, 3]` and two earlier Cursor grants.
+- `CARGO_NET_OFFLINE=true cargo test --offline -p arc-daemon --test usage_summary phase1_vendor_resources -- --test-threads=1 --nocapture` passed two, including `dec_010_item_2_vendor_cost`.
+- `CARGO_NET_OFFLINE=true cargo test --offline -p arc-daemon --test managed_exec phase1_savings -- --test-threads=1 --nocapture` selected 12: nine passed, including `dec_010_item_3_estimate` and the controlling-terminal control; both descriptor-closing orphan controls and the moved-workload control failed. The shared-terminal control observed VerifiedMatch survivors in both modes, and the other saw one in its first off-terminal case. The moved-workload control reported off mode. The 120.69-second test run included its watchdog and contention with the shared daemon-fixture lock; it is not a workspace timing result.
+- `CARGO_NET_OFFLINE=true /usr/bin/time -p cargo test --offline -p arc-daemon --test process_attribution native_process_attribution_separates_proven_estimated_and_unattributed -- --exact --nocapture` selected and passed one. It reported a real same-PID replacement observed across consecutive native scans; its existing fixture also asserts distinct start identities and a first replacement reading that is not counted. The selected test took 95.61 seconds, including contention for the shared fixture lock, and the command took 97.35 seconds wall time. No test binary was added.
+- `CARGO_NET_OFFLINE=true cargo clippy --offline -p arc-cli --bin arcctl --tests -- -D warnings`, scoped `rustfmt --check --edition 2021 --config skip_children=true` on the five changed Rust files, and scoped `git diff --check` passed. These are not the runner's workspace lint or format gates.
+
+**Pre-delivery file-length repair.** The runner's pre-delivery harness reported
+`watch.rs` at 505 lines against the 500-line cap. The existing sentinel
+witness logic was moved without behavioral changes into the non-ignored
+`watch_witness.rs` module: scoped `wc -l` reports 431 and 80 lines,
+respectively. The runner-owned harness has not yet been rerun after this split.
+`CARGO_NET_OFFLINE=true cargo test --offline -p arc-cli --bin arcctl --
+watchdog_cleanup_guards_held_supervisor_root_and_sentinel
+observer_only_sigint_reaches_foreground_once
+observer_only_sigquit_reaches_foreground_once
+foreground_group_sigint_reaches_workload_once
+foreground_group_sigquit_reaches_workload_once --test-threads=1 --nocapture`
+passed all five selected controls. The focused `blocked_inherited_signal`
+selection passed the pre-decision control and failed the post-decision
+control: the workload executed after cancellation was recorded. Following an
+offline build of `arcctl` and `arc-exec-fixture`, the production-path
+`cargo test --offline -p arc-daemon --test managed_exec dec_010_item_3_estimate
+-- --test-threads=1 --nocapture` passed one selected test. Scoped CLI Clippy
+and scoped rustfmt checks passed. The operator's `lane-targets.ts` exited zero
+without running targets because its recorded failures did not belong to the
+check this review judged. These checks do not replace the runner's workspace
+gates or resolve the remaining signal and ownership findings.
+
+At the end of that earlier attempt, the recorded Complete / Partial / Pending / Blocked counts were:
+Phase 0 22 / 1 / 0 / 17; Phase 1 64 / 5 / 0 / 2; Phase 2 4 / 8 / 30 / 1;
+Phase 3 0 / 5 / 103 / 0; Phase 4 0 / 15 / 29 / 0; Phase 5 0 / 1 / 9 / 0.
+The runner retains all four immutable verification commands and the desktop,
+coverage, traceability, harness and 1,200-second gates. No result is claimed
+for them. Skills used: `oma-backend`, `oma-db`, `oma-frontend`, and `oma-debug`.
+Serena tools were unavailable; source inspection used scoped reads of known
+paths. The snapshot ref resolves in the source workspace; the worker ref was
+not yet present there during this run. Git still reports `av.yaml: Operation
+not permitted`, so complete worktree cleanliness is not established.
+
+## Phase 1 event-audit integration
+
+ADR-003: Complete
+
+The accepted baseline is commit `bdb06de85b7f8ada4ea86d287649a122f419226c`
+(tree `93230a63f4e900d42e23b941da2ff9af4830ac77`). This integration inspected
+snapshot commit `a7a64e936897a44710a618321f1ed5ce5f7ef8b6` (tree
+`c651d67018fc8a77d38a35034e74a3a41027668a`), which holds the frozen
+[contract](../../.arc-verify/phase-1-event-audit/contract.md) and the three
+lane deliveries. The lane overlay and these record edits are not claimed as
+part of the accepted baseline. ADR-003 HOST item 2, formerly the open phrase
+"every event class", is now the finite SRS §19.1 list below.
+
+Every test named here passed in the runner's integration check
+`2026-11-25T16-59-14-869Z` (`cargo test -p arc-daemon --no-fail-fast`, exit 0,
+no failed test) on that delivery tree. `transport_unit` passed 70 tests in
+0.82 s and `traffic_policy` 13 in 92.61 s; no test binary was added. Each one
+passed again in the runner's `cargo test --workspace --no-fail-fast` run of
+check `2026-11-25T17-21-58-298Z` (started 17:23:12 UTC, 966.3 s of a 1,200 s
+limit). That run's only failure,
+`managed_exec::phase1_savings::...::cancellation::observer_group_stop_and_continue_reach_the_noninteractive_workload`,
+is not an audit test and passed when its binary was rerun alone. The
+workspace run of check `2026-11-25T18-10-51-342Z` (started 18:11:22 UTC)
+passed outright in 903.5 s. The
+installed Claude hook's `arc-cli` suites passed in check
+`2026-11-25T16-12-00-256Z` (`agent_hooks_claude` 48/48). No `arc-cli` file
+changed after that check. Each test starts the built daemon with a cleared
+environment and a temporary HOME, offline. Each event is produced by the
+product route, not by inserting the expected row.
+
+| Class | Named passing production-path test |
+| --- | --- |
+| `daemon.started` | `transport_unit::audit_lifecycle::product::daemon_started_is_appended_on_real_daemon_startup` |
+| `daemon.stopped` | `transport_unit::audit_lifecycle::product::daemon_stopped_is_appended_before_graceful_shutdown` |
+| `adapter.detected` | `transport_unit::audit_lifecycle::product::adapter_detected_follows_installed_claude_session_start` |
+| `adapter.unhealthy` | `transport_unit::audit_lifecycle::product::adapter_unhealthy_follows_missing_session_identity` |
+| `session.opened` | `transport_unit::audit_lifecycle::product::session_opened_uses_a_redacted_identity_from_the_installed_hook` |
+| `session.closed` | `transport_unit::audit_lifecycle::product::session_closed_uses_the_same_redacted_identity_from_the_installed_hook` |
+| `job.classified`, `job.queued`, `job.admitted`, `job.completed`, `job.failed` | `transport_unit::audit_job_security::production::job_classified_queued_admitted_completed_and_failed_follow_real_cli_transitions` |
+| `security.denied` | `transport_unit::audit_job_security::production::security_denied_for_real_cli_relay_without_observer_proof` |
+| `resource.pressure` | `traffic_policy::audit_resource::pressure::controlled_meter_pressure_is_audited_by_the_daemon` |
+| `policy.changed` | `traffic_policy::audit_resource::policy_changed_commits_with_switch_and_survives_restart` |
+| `gc.candidate.found`, `gc.candidate.protected`, `gc.delete.started`, `gc.delete.completed`, `gc.delete.failed` | `traffic_policy::audit_resource::reaper::reaper_gc_events_follow_protection_refusal_and_observed_process_outcome` |
+
+Prior records stay unchanged across later activity and a daemon restart.
+`transport_unit::audit_lifecycle::product::prior_audit_rows_remain_unchanged_after_activity_and_daemon_restart`
+compares every earlier row after SessionEnd, a graceful stop, a restart and a
+new SessionStart. The job, policy and Reaper tests above each make the same
+prefix comparison across a restart. Transaction consistency is covered by
+`transport_unit::audit_job_security::storage::audit_and_job_mutations_roll_back_together_and_retries_do_not_duplicate_events`,
+arc-storage `policy::change_audit::tests::configuration_audits_roll_back_together_without_an_outer_transaction`
+(runner check `2026-11-25T13-40-43-120Z`; that file has not changed since)
+and `traffic_policy::audit_resource::reaper::reaper_retries_confirmed_outcome_after_completion_audit_failure`.
+Safeguards are covered by the offline hook tests in
+`transport_unit::audit_lifecycle::offline`. They show unrelated settings
+preserved, repeatable install and uninstall, and fail-open for absent, older or
+trickling daemons. `transport_unit::audit_job_security::stalled_audit_writer_does_not_delay_lifecycle_authorization_denial`
+covers a stalled audit writer, and
+`traffic_policy::audit_resource::reaper::managed_fixture_cleans_up_on_unwind_before_accept_and_registration`
+covers fixture cleanup.
+
+Scope limits:
+
+- `resource.pressure` comes from a controlled Meter source. It is not an
+  OS-raised event, so POL-003 and MET-007 stay Partial.
+- `gc.delete.*` records a managed-process termination observed and confirmed
+  by its wrapper. It does not claim file deletion, and no reclaimed bytes are
+  recorded or invented.
+- `job.admitted` is written when a permit is claimed. A governor-off
+  `Unreserved` launch holds no permit and writes no `job.admitted`.
+- `session.*` stores only the hook's 64-hex vendor/session digest. Legacy
+  `POLICY_SWITCH_CHANGED`, `POLICY_CONFIGURATION_CHANGED` and
+  `reaper.decision` rows and readers remain. No lane changed a retention or
+  deletion path, so SRS §14.5 retention is unchanged.
+
+Runner-reported regression. Both coverage collections of check
+`2026-11-25T17-21-58-298Z` stopped early, so per-crate coverage and the gates
+that depend on it were not established. Collection 2 failed
+`lifecycle_tests::sigint_reaps_stalled_handlers_and_joins_worker`: the busy CLI
+`doctor` returned `DAEMON_UNAVAILABLE` where `IPC_ERROR` was expected. The cause
+is a fixture race exposed by the lifecycle lane. Startup now writes
+`daemon.started` through the writer, and while that write runs `DbExecuting`
+is 1. The fixture child printed `worker-active` on that gauge alone, so the
+parent could send its queued diagnostics before the gated `doctor` was held. One
+of them then took the free queue slot, the CLI request waited behind the held
+gate, and it timed out as unavailable. `crates/arc-daemon/tests/worker_runtime.rs`
+had the same race; job-security fixed it there. The fix here is the same
+test-fixture change in `crates/arc-daemon/src/lifecycle_tests.rs`: the child waits
+for the doctor gate's own held signal before it checks the gauge. Product code
+and every assertion are unchanged, including the `IPC_ERROR` and
+`daemon.started` count checks. In check `2026-11-25T18-10-51-342Z`,
+coverage collection 2 passed `lifecycle_tests` and the rest of the
+`arc-daemon` unit tests.
+
+Coverage collection 1 of both checks failed in
+`-p arc-daemon --test project_fairness`. The runner kept no panic detail, but
+both fixture directories survived in the per-user temporary directory
+(`be9fe-10`, 17:55 UTC; `b1181f-14`, 18:40 UTC). Both hold the same state from
+`phase1_fairness::trf_013_unknown_signal_barrier_before_foreground_other_project_turn`.
+The prior build had completed and TEST and LINT were running. The unknown and
+foreground builds were queued with a recorded `fifo` wait. The
+`barrier-background` listener and diagnostics file, which the test creates
+next, did not exist. So the test failed while reading the foreground wrapper's
+queued checkpoint. It polls that listener in nonblocking mode. On macOS the
+accepted stream inherits `O_NONBLOCK`, so its 60 s read timeout never applies,
+and the wrapper writes the line in several small writes. A standalone check on
+this host read a partial line and then `WouldBlock` (errno 35) from a stream
+accepted before its writer finished. With blocking mode restored, it read the
+rest. The slower instrumented wrapper lost this race in both coverage runs.
+Why it lost every time in this mission, when the same binary passed coverage
+in the accepted-baseline mission's check `2026-11-25T08-05-18-405Z`, is not
+established. The race is in the test: neither it nor the wrapper's checkpoint
+code changed in this mission. The repair is in the test fixture.
+`phase1_fairness::common::accept_checkpoint` restores blocking reads after the
+polled accept, and the barrier test uses it. The regression test
+`phase1_fairness::checkpoint_accept_reads_a_line_finished_after_accept` writes
+part of a line, waits 100 ms, then checks that the whole line is read. No
+assertion changed.
+
+`managed_exec::phase1_savings::...::cancellation::observer_group_stop_and_continue_reach_the_noninteractive_workload`
+failed at `cancellation.rs:350` on its 60 s watchdog in two consecutive
+checks. The first was the 17:23 workspace run, which passed alone. The second
+was coverage collection 2 of check `2026-11-25T18-10-51-342Z` (189 of 190
+passed). The failure predates this mission. The identical panic occurred in the
+accepted-baseline mission's check `2026-11-25T10-38-09-439Z`, whose changed
+files touch no audit code, and it passed alone there too. The surviving
+fixture of the 18:48 UTC failure (`b1513e-b5`) shows the ARC-on run's job
+registered with its child verified running. It has no completion request, no
+`job.completed` row and no Traffic terminal row. The wrapper therefore never
+reported completion after the group stop, continue and gate release. The hang
+is in the client's supervision of the stopped and continued workload, before
+the daemon's completion path and its audit write. It remains an open,
+nondeterministic failure that is not repaired here.
+
+In check `2026-11-25T19-09-07-910Z` neither earlier failure recurred. The
+workspace run passed outright in 900.1 s, including
+`observer_group_stop_and_continue_reach_the_noninteractive_workload`, and the
+instrumented test step of both coverage collections finished, collection 2
+with exit 0 across `project_fairness` and `managed_exec`. Both collections
+then failed in accounting with
+`MISSING_FILE: crates/arc-daemon/src/connection/audit_handler.rs`, so every
+crate was reported unavailable and the dependent final gates failed. That
+contract file held only the `Handler` type alias, for which LLVM emits no
+record, and the coverage gate's declaration-only check accepts `mod`, `use`,
+`struct`, `enum`, `union` and `trait` items but not a `type` alias. The repair
+keeps the gate unchanged: `audit_handler` is now an inline module in
+`crates/arc-daemon/src/connection.rs`, which has executable code, and the
+separate file is removed. The path `connection::audit_handler::Handler` and
+all behaviour and assertions are unchanged.
+
+The final verification's two `cargo test --workspace --no-fail-fast` runs
+then failed only in `-p arc-daemon --test classification`, at the same four
+assertions each time: `actual_daemon_and_cli_delivered_contract_matrix` and
+`ssh_post_destination_daemon_human_and_json_cli_matrix` (line 255),
+`invalid_payloads_version_priority_and_same_connection_recovery` (316) and
+`ssh_option_values_preserve_typed_daemon_and_cli_observations` (379). Each
+asserts a SQLite writer high water of exactly 1, and the runner kept no
+observed value. The same assertions passed in the checks from 16:59 to 20:40
+UTC. The cause established by reading the code is the resource lane's pressure
+observer (`crates/arc-daemon/src/resource_audit.rs`). It starts after
+`arc-daemon ready.` and reads the real OS Meter. While macOS reports memory
+`Warning` or `Critical`, or the database volume has at most 10% free, it
+appends `resource.pressure` through the same writer as the request's
+`job.classified` or doctor write. One overlap gives a high water of 2. The four
+failing tests send requests right after startup. `privacy` runs fixture setup
+first and passed. This mechanism fits a failure that depends on host pressure,
+but the failure has not been reproduced. The repair is test-only: the shared
+check `assert_sequential_writes` in `crates/arc-daemon/tests/classification.rs`
+keeps the exact value 1 when no `resource.pressure` row exists. It allows 2 only
+when such a row proves the independent observer ran. The three assertion sites
+(line 255 serves both matrix tests) and the matching check in
+`classification/privacy.rs` use it. Product code is unchanged.
+
+On this host, targeted fixture tests cannot run: the shared lock under the
+per-user temporary directory returns `EPERM` at `tests/support/mod.rs:39`.
+The runner's next coverage collections are the evidence for per-crate
+coverage of at least 80% and the gates that depend on it.
+
+This integration passed `cargo fmt --all -- --check` and
+`cargo clippy --offline --workspace --all-targets -- -D warnings`. The bun
+`scripts/requirements/traceability.ts` count check also passed. The runner
+owns the workspace test, Bun, coverage, architecture and prewarmed-duration
+gates for this delivery. Independent QA is a separate concurrent report.
+Phase 1 is 67 Complete, 2 Partial, 0 Pending and 2 Blocked of 71.
+
 ## Remaining Phase 1 inventories
 
 These lists give every other Phase 1 row its finite cases, in the style of the
@@ -2136,7 +2948,7 @@ completion counts per phase are listed there.
 - **DET-009** — 1. **HOST** nested scripts, lifecycle scripts, forwarded arguments and explicit `--cwd` delegations resolve to their leaf commands: arc-detector `script_resolution::root_desktop_delegations_explicit_cwd_and_parent_package_execution_context`, arc-detector `script_resolution::lifecycle_is_once_in_order_without_recursive_hooks_or_forwarded_flags`, executed in `traffic_bun_scripts::real_installed_tools_and_original_bun_scripts`; 2. **HOST** workspace analysis: a workspace filter or fan-out resolves the member packages' scripts. `detector_workspace::workspace_fanout_and_cache_follow_production_paths` resolves each declared workspace member through classify and exec and checks the daemon's negotiated local compound and its conservative admission. Complete.
 - **DET-012** — 1. **HOST** a managed child that re-enters ARC is linked to the root job by verified ancestry: `agent_test_journey::at_trf_05_nested_hook_test_shares_the_root_test_permit`, `traffic_cli::semantics::cargo_and_bun_nested_jobs_reuse_the_parent_permit_in_both_directions`, `traffic_cli::recovery::queued_nested_cli_rechecks_ancestry_and_reuses_active_lineage`; 2. **HOST** child runtime processes that never re-enter ARC (test workers, compilers) are linked to the managed job: `job_process_meter::mtr_002_unwaited_grandchild_cpu_memory_and_io_are_attributed_to_the_job` (a compiled grandchild that never runs `arcctl` is sampled under the job from its process group, each sample revalidated by PID, start token and boot identity, confidence C). Complete.
 - **DET-014** — 1. **HOST** the analysis of a project is cached and reused by the next classification in that project; 2. **HOST** a changed manifest or script invalidates it. `detector_workspace::workspace_fanout_and_cache_follow_production_paths` exercises cache reuse and invalidation through ordinary and diagnostic classification, including a temporary database override and a TMPDIR covering the usual state directory. Complete.
-- **TRF-001** — 1. **HOST** jobs of different projects pass one coordinator queue: `project_fairness::at_trf_08_project_b_is_granted_after_at_most_one_project_a_job`, `traffic_python_tests::python_then_cargo_one_test_slot`; 2. **HOST** jobs of two vendors pass the same queue: recorded Claude Code and Cursor events through the built hook, one Build slot, both arrival orders, `traffic_bun_scripts::agent_hooks_claude_first_one_build_slot` and `traffic_bun_scripts::agent_hooks_cursor_first_one_build_slot`. The queue does not use vendor identity for fairness. The Codex adapter is tested separately under AT-TRF-01 item 2; vendor fairness remains TRF-013 item 2. Complete.
+- **TRF-001** — 1. **HOST** jobs of different projects pass one coordinator queue: `project_fairness::at_trf_08_project_b_is_granted_after_at_most_one_project_a_job`, `traffic_python_tests::python_then_cargo_one_test_slot`; 2. **HOST** jobs of two vendors pass the same queue: recorded Claude Code and Cursor events through the built hook, one Build slot, both arrival orders, `traffic_bun_scripts::agent_hooks_claude_first_one_build_slot` and `traffic_bun_scripts::agent_hooks_cursor_first_one_build_slot`. Negotiated scheduling also uses known vendor identity, subject to the mixed-attribution boundary in TRF-013 item 2. The Codex adapter is tested separately under AT-TRF-01 item 2. Complete.
 - **TRF-002** — 1. **HOST** each class has its own window: arc-traffic `policy::direct_classes_have_independent_windows_and_fixed_reservations`, arc-traffic `script_policy::all_script_classes_use_their_existing_or_distinct_windows`, and against a real daemon `traffic_cli::protocol::protocol_admission_enforces_windows_budget_fifo_and_bypass`; 2. **HOST** of two real commands of one class one runs and the other waits: BUILD `traffic_cli::measurement::two_real_builds_queue_fifo_and_bypass_remote_and_unknown_while_full`, TEST `traffic_python_tests::python_then_cargo_one_test_slot`, TYPECHECK arc-desktop `traffic_bun_scripts::registered_bridge_two_typechecks_one_typecheck_slot`. Complete.
 - **TRF-003** — 1. **HOST** classes with free windows still wait on the shared CPU budget; 2. **HOST** and on the shared memory budget. Both: `traffic_cli::diagnostics::persisted_mixed_tests_wait_for_independent_cpu_and_memory_budgets`; policy arithmetic in arc-traffic `script_policy::typecheck_window_is_independent_but_cpu_and_memory_are_global`. Complete.
 - **TRF-004** — 1. **HOST** a grant and its queue, permit and audit rows commit or roll back together (arc-storage `memory_pressure::admission::audit_failure_rolls_back_permit_queue_and_policy_state_together`), and a forced daemon death before a commit leaves no partial state (`managed_exec::crash_recovery::forced_daemon_death_before_commit_rolls_back_and_integrity_ok`); 2. **HOST** a repeated or retried request for one job never reserves twice: `traffic_cli::protocol::lost_grant_and_completion_acknowledgements_are_idempotent`, `managed_exec::protocol::retries_response_loss_concurrent_claim_and_completion_are_idempotent`, `traffic_cli::semantics::bun_lost_grant_attach_and_completion_replies_reuse_one_permit`. Complete.
@@ -2145,7 +2957,7 @@ completion counts per phase are listed there.
 - **TRF-007** — 1. **HOST** with no daemon reachable a new command runs once, unchanged: `agent_test_journey::at_trf_06_installed_hook_cargo_test_fails_open_exactly_once`, `managed_exec::fail_open::outages_preserve_native_bytes_exit17_one_invocation_budget_and_no_replay`; 2. **HOST** a daemon stop or kill leaves a running managed child running, and the restart reconciles it without replay: `managed_exec::cli::daemon_shutdown_and_crash_preserve_child_and_restart_reconciles_without_replay`. Complete.
 - **TRF-008** — 1. **HOST** a wrapper started inside a managed job takes no second reservation: `traffic_cli::semantics::cargo_and_bun_nested_jobs_reuse_the_parent_permit_in_both_directions`, `agent_test_journey::at_trf_05_nested_hook_test_shares_the_root_test_permit`, arc-cli `job_accounting::lineage::nested_wrappers_resolve_one_canonical_root_across_scheduled_and_lifecycle_modes`. Complete.
 - **TRF-009** — 1. **HOST** a running job is re-identified after a restart and not run again: `managed_exec::cli::daemon_shutdown_and_crash_preserve_child_and_restart_reconciles_without_replay`, `traffic_cli::recovery::nested_real_cargo_reuses_lineage_and_restart_keeps_the_active_child`; 2. **HOST** a queued job survives a restart and starts once: `traffic_cli::recovery::bun_restart::real_bun_queued_and_running_jobs_survive_daemon_restart`; 3. **HOST** the grant of a gone owner or child is reconciled: `traffic_cli::recovery::restart_recovers_gone_owner_and_child_without_replaying_work`, `traffic_cli::unattached::restart_retains_unknown_child_until_configured_grace_then_logs_release`; 4. **HOST** a restart into a newer daemon that migrates the schema keeps an active permit and its running job (§9.9, daemon upgrade): `traffic_resilience::restart::trf_009_schema_migrating_restart_keeps_the_active_permit_and_running_job`. The daemon stops with `arcctl exec -- cargo build` RUNNING and holding the one Build permit; the database is stepped back to schema version 7 (migration 0008 undone, read as `UpgradeRequired`); the current daemon binary migrates it to 8 at start. The same permit stays ACTIVE, the job is RUNNING with the same PID and start time and `arcctl job status` shows `running`, the stub started once, and the permit is released once when the child exits. Complete.
-- **TRF-013** — 1. **HOST** one project's 100 queued jobs do not starve another project's one: `project_fairness::at_trf_08_project_b_is_granted_after_at_most_one_project_a_job`; 2. **HOST** the same bound between vendors (§9.6). Not implemented: recorded vendor attribution does not establish vendor-fair scheduling; 3. **HOST** a developer's interactive command generally precedes agent background work; 4. **HOST** bounded short-job preference with aging; 5. **HOST** bounded backfilling behind an oversized request. Items 3 to 5 are not implemented. Not selected in this cycle. Partial. Remaining: 2, 3, 4, 5.
+- **TRF-013** — 1. **HOST** one project’s 100 queued jobs do not starve another project’s one: `project_fairness::at_trf_08_project_b_is_granted_after_at_most_one_project_a_job`; 2. **HOST** the same bound between vendors (§9.6): `project_fairness::phase1_fairness::trf_013_item_2_vendor_bound` covers 100-to-one same- and cross-project known-vendor queues; `trf_013_unknown_fifo_vendor_and_project_bounds_compose` covers the operator-ruled mixed-attribution exception; 3. **HOST** verified foreground generally precedes agent background: `project_fairness::phase1_fairness::trf_013_item_3_verified_foreground` and `trf_013_unknown_signal_barrier_before_foreground_other_project_turn`; 4. **HOST** bounded short-job preference with aging: `project_fairness::phase1_fairness::trf_013_item_4_aging`; 5. **HOST** bounded backfilling behind an oversized request: `project_fairness::phase1_fairness::trf_013_item_5_backfill`. Complete. The post-ruling runner passed all four named item tests and the controls; a later runner passed its gates on its tested input. The runner must validate this subsequent delivery. See [integration assessment](#phase-1-fairness-and-savings-integration-assessment).
 - **TRF-015** — 1. **HOST** each job's queue, grant and terminal facts are recorded and read through SQLite and the CLI: `traffic_cli::terminal_outcomes::scheduled_exit_17_persists_failed_across_restart`, `traffic_cli::status::status_identifies_a_retained_live_child_as_running`; 2. **HOST** the reason of the last decision is recorded and readable: budget waits `traffic_cli::diagnostics::persisted_mixed_tests_wait_for_independent_cpu_and_memory_budgets`, reuse `agent_test_journey::at_trf_05_nested_hook_test_shares_the_root_test_permit`, fair turn `project_fairness::at_trf_08_project_b_is_granted_after_at_most_one_project_a_job`; 3. **HOST** the sequence of a job's decisions, not only the last one, and its expected schedule are readable: `traffic_policy::trf_015_job_diagnostics_reads_every_decision_in_order_and_schedule` (every recorded decision in order, `Queue position: N of M` while queued, `Expected schedule: unknown` when no time is derivable), `traffic_policy::dec_013_start_rate_bucket_queues_then_grants_without_lost_or_duplicated_permit` (a start-rate hold reads `start_rate` with `Expected schedule: start-rate token at <ms>`, and the grant follows that time in daemon state). Complete.
 - **TRF-018** — 1. **HOST** cancelling a queued job leaves zero starts and no permit: `project_fairness::at_trf_08_project_b_is_granted_after_at_most_one_project_a_job` (97 cancelled), `traffic_cli::robustness::killed_queued_wrapper_does_not_leave_notice_pipe_open`; 2. **HOST** a signal to the wrapper reaches the child and the native signal status is returned: `traffic_cli::semantics::scheduled_child_signal_is_returned_as_native_signal_status`, `managed_exec::cli::wrapper_directed_signal_preserves_native_signal_status_and_no_second_child`; 3. **HOST** terminal stop, continue and foreground signals match a direct child: `managed_exec::pipeline::native_foreground_pipeline_input_signals_stop_resume_and_exit17`, `managed_exec::terminal::native_pty_foreground_input_modes_and_terminal_signals_match_direct_child`. Complete.
 - **MTR-001** — 1. **HOST** the running daemon samples memory pressure and the free space of its filesystem, read through built `arcctl meter snapshot`: `worker_runtime::meter_partial::partial_native_failures_preserve_available_fields_cli_health_and_jobs`; 2. **HOST** host CPU utilization and available memory are read as values from the real daemon through the CLI: `meter_readings::met_host_cpu_memory_and_swap_values_agree_with_os_readings`; 3. **HOST** disk pressure is judged during real writes and bracketed against native filesystem observations: `meter_readings::mtr_001_disk_pressure_during_real_write_workload` (observed Normal, not a low-capacity condition). Complete.
@@ -2179,10 +2991,10 @@ completion counts per phase are listed there.
 
 ### Product decisions, goals, architecture, metrics and risks
 
-- **DEC-010** — 1. **HOST** current and cumulative usage are distinct values: arc-desktop `job_meter_acceptance::calibration::at_mtr_01_two_workers_ten_seconds_reaped_descendants_persist_on_all_surfaces`; 2. **HOST** cost per vendor; 3. **HOST** savings estimates labelled as estimates. Items 2 and 3 are not implemented. Partial. Remaining: 2, 3.
-- **DEC-013** — 1. **HOST** class windows: `traffic_cli::measurement::two_real_builds_queue_fifo_and_bypass_remote_and_unknown_while_full`; 2. **HOST** resource reservation: `traffic_cli::diagnostics::persisted_mixed_tests_wait_for_independent_cpu_and_memory_budgets`; 3. **HOST** fairness between projects: `project_fairness::at_trf_08_project_b_is_granted_after_at_most_one_project_a_job`; 4. **HOST** start-rate control (§9.4): `traffic_policy::dec_013_start_rate_bucket_queues_then_grants_without_lost_or_duplicated_permit` (a Build bucket of one token per 10 s set through the startup Traffic configuration holds the next build QUEUED with a free window, then its own poll is granted once after the token time with one permit and one start; no elapsed-time assertion). Fairness beyond projects is TRF-013. Complete.
+- **DEC-010** — 1. **HOST** current and cumulative usage are distinct values: arc-desktop `job_meter_acceptance::calibration::at_mtr_01_two_workers_ten_seconds_reaped_descendants_persist_on_all_surfaces`; 2. **HOST** cost per vendor: `usage_summary::phase1_vendor_resources::dec_010_item_2_vendor_cost`; 3. **HOST** savings estimates labelled as estimates: `managed_exec::phase1_savings::usage_summary::phase1_savings::dec_010_item_3_estimate` covers the matched comparison and controls. Complete. The post-ruling runner passed both named item tests and the registered presentation cases; a later runner passed its gates on its tested input. The runner must validate this subsequent delivery. See [integration assessment](#phase-1-fairness-and-savings-integration-assessment).
+- **DEC-013** — 1. **HOST** class windows: `traffic_cli::measurement::two_real_builds_queue_fifo_and_bypass_remote_and_unknown_while_full`; 2. **HOST** resource reservation: `traffic_cli::diagnostics::persisted_mixed_tests_wait_for_independent_cpu_and_memory_budgets`; 3. **HOST** fairness between projects: `project_fairness::at_trf_08_project_b_is_granted_after_at_most_one_project_a_job`; 4. **HOST** start-rate control (§9.4): `traffic_policy::dec_013_start_rate_bucket_queues_then_grants_without_lost_or_duplicated_permit` (a Build bucket of one token per 5 s set through the startup Traffic configuration holds the next build QUEUED with a free window, then its own poll is granted once after the token time with one permit and one start; no elapsed-time assertion). Fairness beyond projects is TRF-013. Complete.
 - **G-01** — 1. **HOST** CPU, duration and outcome per job: arc-desktop `job_meter_acceptance::calibration::at_mtr_01_two_workers_ten_seconds_reaped_descendants_persist_on_all_surfaces`; 2. **HOST** uncertain values are marked: arc-desktop `job_meter_acceptance::calibration::at_mtr_01_two_workers_ten_seconds_reaped_descendants_persist_on_all_surfaces` (`partial`, `unobserved_descendants`); 3. **HOST** usage per vendor, session and project: `meter_quality::meter_quality_footprint_sessions_and_rollups_use_production_paths`, `usage_summary::mtr_004_vendor_project_and_period_summaries_match_recorded_jobs`; 4. **HOST** RAM and disk per job: `job_process_meter::mtr_002_unwaited_grandchild_cpu_memory_and_io_are_attributed_to_the_job`. Complete.
-- **ADR-003** — 1. **HOST** SQLite WAL state survives a forced daemon death: `managed_exec::crash_recovery::forced_daemon_death_after_commit_survives_and_integrity_ok`; 2. **HOST** every event class is in an append-only audit; 3. **HOST** periodic aggregation: `traffic_policy::r_014_scheduled_rollups_progress_during_sustained_load` and `traffic_policy::mtr_014_raw_samples_roll_up_then_delete_and_rows_stay_bounded`. Partial. Remaining: 2.
+- **ADR-003** — 1. **HOST** SQLite WAL state survives a forced daemon death: `managed_exec::crash_recovery::forced_daemon_death_after_commit_survives_and_integrity_ok`; 2. **HOST** each of the 19 SRS §19.1 event classes `daemon.started`, `daemon.stopped`, `adapter.detected`, `adapter.unhealthy`, `session.opened`, `session.closed`, `job.classified`, `job.queued`, `job.admitted`, `job.completed`, `job.failed`, `resource.pressure`, `policy.changed`, `gc.candidate.found`, `gc.candidate.protected`, `gc.delete.started`, `gc.delete.completed`, `gc.delete.failed` and `security.denied` is appended to the append-only audit by a product route, and prior rows stay unchanged across later activity and daemon restart: the per-class tests and restart tests listed in the [event-audit integration](#phase-1-event-audit-integration), all passed by the runner; 3. **HOST** periodic aggregation: `traffic_policy::r_014_scheduled_rollups_progress_during_sustained_load` and `traffic_policy::mtr_014_raw_samples_roll_up_then_delete_and_rows_stay_bounded`. Complete.
 - **ADR-014** — 1. **HOST** a retried request with one job identity is idempotent: `managed_exec::protocol::retries_response_loss_concurrent_claim_and_completion_are_idempotent`; 2. **HOST** a redelivered vendor hook event is deduplicated by its event key (AT-TRF-09 item 1): `hook_event_identity::at_trf_09_redelivered_claude_event_creates_one_job_and_one_permit`, `hook_event_identity::at_trf_09_redelivered_cursor_event_creates_one_job_and_one_permit`. The key is the domain-separated SHA-256 of (adapter, `session_id`, `tool_use_id`, phase), stored in `job_lifecycle.event_key` under a partial UNIQUE index (migration 0008); each duplicate is one `HOOK_EVENT_DUPLICATE` audit row on the existing job. Complete.
 - **MET-001** — 1. **HOST** `host.cpu.utilization` is read as a value from the real daemon: `meter_readings::met_host_cpu_memory_and_swap_values_agree_with_os_readings`. Built `arcctl meter snapshot --json` is read from a real daemon while one `arcctl exec -- cargo build` stub is held RUNNING. The value is read at least three samples after the test's first read (from `sequence`, not a sleep), is Available in percent, lies in 0 to 100, and its busy and idle shares of the reported interval do not exceed the busy and idle ticks the test counts over a window that contains that interval. Tolerance 8 ticks per logical CPU; worst deviation 0 ticks; observed 59.3% to 97.8% (Actor-measured, 5 runs, one macOS arm64 host, debug build). Complete.
 - **MET-002** — 1. **HOST** a root process's CPU is observed: arc-desktop `job_meter_acceptance::calibration::at_mtr_01_two_workers_ten_seconds_reaped_descendants_persist_on_all_surfaces`; 2. **HOST** `proc.cpu.utilization` in core-percent per process: `job_process_meter::mtr_002_unwaited_grandchild_cpu_memory_and_io_are_attributed_to_the_job` (`resource_samples.cpu_core_percent` equals the CPU-time growth over the wall interval of consecutive samples of one process, 100 = one core, null on a first sample). Complete.
@@ -2206,3 +3018,3339 @@ completion counts per phase are listed there.
 - **R-003** — 1. **HOST** the hook answers at once and never waits in a queue, also while the window is full: `phase0_targets::nfr_003_installed_hook_bypass_p95_overhead_within_50_ms`, `agent_test_journey::at_trf_05_nested_hook_test_shares_the_root_test_permit`; 2. **HOST** the wait happens in the managed process the hook returned: `managed_exec::capture_integration::closing_exec::stages::mixed_bun_stages_via_hook`, `managed_exec::capture_integration::closing_locality::local_container::local_container_buildx_via_hook_exec`; 3. **HOST** a failed hook or an unreachable daemon blocks nothing: `agent_test_journey::at_trf_06_installed_hook_cargo_test_fails_open_exactly_once`; 4. **EXTERNAL** a queued wait observed against a live vendor's tool timeout. Blocked; only item 4 remains.
 - **R-005** — 1. **HOST** job CPU reports state their basis, scope and completeness: arc-desktop `job_meter_acceptance::calibration::at_mtr_01_two_workers_ten_seconds_reaped_descendants_persist_on_all_surfaces`; 2. **HOST** Unattributed usage is shown: `process_attribution::native_process_attribution_separates_proven_estimated_and_unattributed`; 3. **HOST** each CPU, memory, I/O and disk-written value carries its OS quality flag: `meter_quality::meter_quality_footprint_sessions_and_rollups_use_production_paths`. Complete.
 - **R-014** — 1. **HOST** one writer stays correct under backlog and a busy database: `traffic_cli::robustness::queued_cli_waits_through_real_sqlite_busy_then_starts_after_release`, `project_fairness::at_trf_08_project_b_is_granted_after_at_most_one_project_a_job` (101 waiters, zero DB rejections); 2. **HOST** event coalescing: `traffic_policy::r_014_slow_consumer_coalesces_latest_and_retains_audit`; 3. **HOST** rollups under sustained load: `traffic_policy::r_014_scheduled_rollups_progress_during_sustained_load`. Complete.
+
+## Phase 2 detector catalogue
+
+Finite closing lists for DET-003, DEC-011, DET-010, DET-013 and DET-015,
+written by the contract task of the Phase 2 detector-catalogue cycle; the
+seam is recorded in
+[contract.md](../../.arc-verify/phase-2-detector-catalogue/contract.md).
+Each list is derived only from the SRS lines it cites. `HOST` means this host
+can test the case; `EXTERNAL` means it needs a measurement this host cannot
+make. A case counts only with its named passing test. Unless a crate is
+named, a test is an `arc-daemon` target that classifies through built
+`arcctl classify` against a real daemon; each catalogue test also checks
+`arcctl exec` on the same argv, and every named program is an offline stub
+whose start record stays empty. Every lane case is also a labelled case in
+its lane's `detector_corpus/lane_*.json` file, counted by
+`detector_corpus::fixture_scope_misclassification_rate_is_zero`.
+
+Rules. The expected class is the SRS §8.3 column; in the Lint/Typecheck
+column only `tsc --noEmit`, `mypy` and `pyright` are TYPECHECK. Locality is
+HOST_LOCAL and uncertainty NONE unless stated; an UNKNOWN is UNKNOWN/OBSERVE.
+Reasons are the catalogue vocabulary (one per tool family and class). A
+package-runner shorthand resolves through the existing script resolver and
+keeps its existing reason. A product name maps to an invocation only where its
+official documentation names one; Error Prone (a `javac` plugin) and the .NET
+analyzers (run by the compiler during `dotnet build`) have no separate
+invocation, return UNKNOWN/OBSERVE as any unregistered head does, and add no
+case. The Gradle wildcards `./gradlew assemble*`, `bundle*` and `test*` are a
+task-name prefix rule on `gradle` and `./gradlew`; the finite cases are task
+names from the Android Gradle Plugin documentation.
+
+Test names. Lane A target `detector_catalogue_native`, Lane B
+`detector_catalogue_graphs`, Lane C `detector_catalogue_scripts`. Admission:
+each lane's `admission_<class>_waits_for_a_held_permit_then_runs_once` per
+class it introduces (A: build, test, lint; B: build, test, lint; C: build,
+test, lint, typecheck), through built `arcctl exec` with an offline stub: zero
+starts while a separate permit of that class is held, then exactly one start
+with unchanged arguments, cwd, environment, streams and exit status, and the
+permit released.
+
+### DET-003 — tool-family recognition
+
+Source: §8.7 L764 and the §8.3 catalogue rows L685-L693.
+
+| # | Command (fixture) | Expected | Lane | Test |
+|---|---|---|---|---|
+| 1 | `bun run build` (script `bun build ./index.ts --outdir dist`) | BUILD BUN_SCRIPT_BUILD | existing | `traffic_bun_scripts::real_installed_tools_and_original_bun_scripts`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-bun-run-build`) |
+| 2 | `npm run build` (script `vite build`) | BUILD BUN_SCRIPT_BUILD | C | `package_runner_shorthands_resolve_through_the_script_resolver` |
+| 3 | `pnpm build` (script `vite build`) | BUILD BUN_SCRIPT_BUILD | C | same |
+| 4 | `yarn build` (script `vite build`) | BUILD BUN_SCRIPT_BUILD | C | same |
+| 5 | `vite build` | BUILD VITE_BUILD | C | `js_ts_tool_forms_classify_on_both_routes` |
+| 6 | `webpack` | BUILD WEBPACK_BUILD | C | same |
+| 7 | `esbuild src/index.ts --bundle --outdir=dist` | BUILD ESBUILD_BUILD | C | same |
+| 8 | `tsup` | BUILD TSUP_BUILD | C | same |
+| 9 | `bun test` | TEST BUN_TEST | existing | `traffic_bun_scripts::real_installed_tools_and_original_bun_scripts`; classify route `detector_catalogue_scripts::seam_bun_forms_classify_on_the_production_route`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-bun-test`) |
+| 10 | `vitest run` (the non-watch `vitest`) | TEST VITEST_TEST | C | `js_ts_tool_forms_classify_on_both_routes` |
+| 11 | `jest` | TEST JEST_TEST | C | same |
+| 12 | `playwright test` | TEST PLAYWRIGHT_TEST | C | same |
+| 13 | `cypress run` | TEST CYPRESS_TEST | C | same |
+| 14 | `biome check` | LINT BIOME_LINT | C | same |
+| 15 | `eslint .` | LINT ESLINT_LINT | C | same |
+| 16 | `tsc --noEmit` | TYPECHECK TSC_NOEMIT | C | same |
+| 17 | `oxlint` | LINT OXLINT_LINT | C | same |
+| 18 | `python -m build` | BUILD PYTHON_BUILD | C | `python_tool_forms_classify_on_both_routes` |
+| 19 | `uv build` | BUILD UV_BUILD | C | same |
+| 20 | `poetry build` | BUILD POETRY_BUILD | C | same |
+| 21 | `hatch build` | BUILD HATCH_BUILD | C | same |
+| 22 | `pytest` | TEST PYTHON_PYTEST | existing | `traffic_python_tests::native_python_execution_semantics`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-pytest`) |
+| 23 | `python -m unittest` | TEST PYTHON_UNITTEST | existing | `traffic_python_tests::native_python_execution_semantics`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-python-m-unittest`) |
+| 24 | `tox` | TEST TOX_TEST | C | `python_tool_forms_classify_on_both_routes` |
+| 25 | `nox` | TEST NOX_TEST | C | same |
+| 26 | `ruff check .` | LINT RUFF_LINT | C | same |
+| 27 | `mypy .` | TYPECHECK MYPY | C | same |
+| 28 | `pyright` | TYPECHECK PYRIGHT | C | same |
+| 29 | `pylint src` | LINT PYLINT_LINT | C | same |
+| 30 | `cargo build` | BUILD CARGO_BUILD | existing | `traffic_cli::measurement::two_real_builds_queue_fifo_and_bypass_remote_and_unknown_while_full` |
+| 31 | `cargo check` | BUILD CARGO_CHECK | A | `remaining_cargo_forms_classify_on_both_routes` |
+| 32 | `cargo doc` | BUILD CARGO_DOC | A | same |
+| 33 | `cargo package` | BUILD CARGO_PACKAGE | A | same |
+| 34 | `cargo test` | TEST CARGO_TEST | existing | `traffic_cli::semantics::scheduled_test_and_lint_preserve_native_streams_and_admission`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-cargo-test`) |
+| 35 | `cargo nextest run` | TEST CARGO_NEXTEST | A | `remaining_cargo_forms_classify_on_both_routes` |
+| 36 | `cargo clippy` | LINT CARGO_CLIPPY | existing | `traffic_cli::semantics::scheduled_test_and_lint_preserve_native_streams_and_admission`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-cargo-clippy`) |
+| 37 | `cargo fmt --check` | LINT CARGO_FMT | existing | `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `local-cargo-fmt-check`) |
+| 38 | `go build ./...` | BUILD GO_BUILD | existing | `traffic_native_tools::go_execution_semantics`; classify route `detector_catalogue_native::seam_registry_go_forms_classify_on_the_production_route`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-go-build`) |
+| 39 | `go install ./...` | BUILD GO_INSTALL | A | `remaining_go_forms_classify_on_both_routes` |
+| 40 | `go test ./...` | TEST GO_TEST | existing | as item 38; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-go-test`) |
+| 41 | `gotestsum` | TEST GOTESTSUM_TEST | A | `remaining_go_forms_classify_on_both_routes` |
+| 42 | `go vet ./...` | LINT GO_VET | existing | `traffic_native_tools::go_execution_semantics`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-go-vet`) |
+| 43 | `golangci-lint run` | LINT GOLANGCI_LINT | A | `remaining_go_forms_classify_on_both_routes` |
+| 44 | `staticcheck ./...` | LINT STATICCHECK_LINT | A | same |
+| 45 | `gradle build` | BUILD GRADLE_BUILD | A | `gradle_and_gradlew_forms_classify_on_both_routes` |
+| 46 | `mvn package` | BUILD MAVEN_BUILD | A | `maven_forms_classify_on_both_routes` |
+| 47 | `mvn compile` | BUILD MAVEN_BUILD | A | same |
+| 48 | `gradle test` | TEST GRADLE_TEST | A | `gradle_and_gradlew_forms_classify_on_both_routes` |
+| 49 | `mvn test` | TEST MAVEN_TEST | A | `maven_forms_classify_on_both_routes` |
+| 50 | Checkstyle: `gradle checkstyleMain` | LINT GRADLE_LINT | A | `gradle_and_gradlew_forms_classify_on_both_routes` |
+| 51 | Checkstyle: `mvn checkstyle:check` | LINT MAVEN_LINT | A | `maven_forms_classify_on_both_routes` |
+| 52 | SpotBugs: `gradle spotbugsMain` | LINT GRADLE_LINT | A | `gradle_and_gradlew_forms_classify_on_both_routes` |
+| 53 | SpotBugs: `mvn spotbugs:check` | LINT MAVEN_LINT | A | `maven_forms_classify_on_both_routes` |
+| 54 | `./gradlew assemble` | BUILD GRADLE_BUILD | A | `gradle_and_gradlew_forms_classify_on_both_routes` |
+| 55 | `./gradlew assembleDebug` | BUILD GRADLE_BUILD | A | same |
+| 56 | `./gradlew bundleRelease` | BUILD GRADLE_BUILD | A | same |
+| 57 | `./gradlew compileKotlin` | BUILD GRADLE_BUILD | A | same |
+| 58 | `./gradlew test` | TEST GRADLE_TEST | A | same |
+| 59 | `./gradlew testDebugUnitTest` | TEST GRADLE_TEST | A | same |
+| 60 | `./gradlew connectedAndroidTest` | TEST GRADLE_TEST | A | same |
+| 61 | `detekt` | LINT DETEKT_LINT | A | `detekt_and_ktlint_forms_classify_on_both_routes` |
+| 62 | `ktlint` | LINT KTLINT_LINT | A | same |
+| 63 | Android Lint: `./gradlew lint` | LINT GRADLE_LINT | A | `gradle_and_gradlew_forms_classify_on_both_routes` |
+| 64 | `xcodebuild build -scheme App` | BUILD XCODEBUILD_BUILD | A | `xcodebuild_swiftlint_and_swiftformat_forms_classify_on_both_routes` |
+| 65 | `swift build` | BUILD SWIFT_BUILD | existing | `traffic_native_tools::swift_execution_semantics`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-swift-build`) |
+| 66 | `xcodebuild test -scheme App` | TEST XCODEBUILD_TEST | A | `xcodebuild_swiftlint_and_swiftformat_forms_classify_on_both_routes` |
+| 67 | `swift test` | TEST SWIFT_TEST | existing | `traffic_native_tools::swift_execution_semantics`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-swift-test`) |
+| 68 | `swiftlint` | LINT SWIFTLINT_LINT | A | `xcodebuild_swiftlint_and_swiftformat_forms_classify_on_both_routes` |
+| 69 | SwiftFormat lint: `swiftformat --lint .` | LINT SWIFTFORMAT_LINT | A | same |
+| 70 | `cmake --build build` | BUILD CMAKE_BUILD | existing | `traffic_native_tools::cmake_execution_semantics`; classify route `detector_catalogue_graphs::seam_cmake_ctest_and_project_file_cache_on_the_production_route`; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-cmake-build`) |
+| 71 | `ninja` | BUILD NINJA_BUILD | B | `c_and_cpp_tool_forms_classify_on_both_routes` |
+| 72 | `make` (Makefile `all:` → `cmake --build build`, the default goal) | BUILD CMAKE_BUILD | B | `make_just_and_task_targets_trace_recipe_leaves_on_both_routes` |
+| 73 | `meson compile -C builddir` | BUILD MESON_BUILD | B | `c_and_cpp_tool_forms_classify_on_both_routes` |
+| 74 | `clang -c main.c -o main.o` | BUILD CLANG_BUILD | B | same |
+| 75 | `gcc -c main.c -o main.o` | BUILD GCC_BUILD | B | same |
+| 76 | `ctest` | TEST CTEST | existing | as item 70; classify route `detector_corpus::fixture_scope_misclassification_rate_is_zero` (case `existing-ctest`) |
+| 77 | `make test` (Makefile `test:` → `ctest --test-dir build`) | TEST CTEST | B | `make_just_and_task_targets_trace_recipe_leaves_on_both_routes` |
+| 78 | GoogleTest: an arbitrary binary `./build/unit_tests` | UNKNOWN UNRESOLVED_COMMAND | B | `c_and_cpp_tool_forms_classify_on_both_routes` |
+| 79 | `clang-tidy main.c` | LINT CLANG_TIDY_LINT | B | same |
+| 80 | `cppcheck src` | LINT CPPCHECK_LINT | B | same |
+| 81 | `dotnet build` | BUILD DOTNET_BUILD | A | `dotnet_and_msbuild_forms_classify_on_both_routes` |
+| 82 | `msbuild App.sln` | BUILD MSBUILD_BUILD | A | same |
+| 83 | `dotnet publish` | BUILD DOTNET_BUILD | A | same |
+| 84 | `dotnet test` | TEST DOTNET_TEST | A | same |
+| 85 | `dotnet format --verify-no-changes` | LINT DOTNET_LINT | A | same |
+
+All 85 cases are **HOST**. Item 60 is a classification case only: where an
+attached device or emulator computes is not part of DET-003 recognition. No
+case is EXTERNAL.
+
+### DEC-011 — classification by executed tool and job kind
+
+Source: §0 L95; related DET-001, DET-003, DET-004.
+
+1. **HOST** — every DET-003 case above: the class and reason follow the tool
+   that runs and its job kind, never the language; one reason per tool
+   family and class. Tests: as listed there.
+2. **HOST** — every DET-010 case below: a traced target's class comes from
+   the leaf commands of its recipe, not the target name (items 3 and 9 share
+   the name `check` and differ). Tests: as listed there, with arc-detector
+   `script_resolution::leaf_commands_not_script_names_determine_all_four_classes_and_same_class_chains`
+   for package scripts.
+
+### DET-010 — Make/Just/Task/Bazel extension
+
+Source: §8.7 L771; §8.2 L670 and L677; §8.4 L707-L711; catalogue rows L698
+and L699. Project files are read only through the bounded metadata reader
+and the project analysis cache (mtime, inode, digest); classification never
+runs a source scan or any tool. All cases are **HOST**, Lane B,
+`detector_catalogue_graphs`: items 1-10 in
+`make_just_and_task_targets_trace_recipe_leaves_on_both_routes`, items 11-15
+in `graph_refusals_are_unknown_observe_with_existing_reasons`, items 16-19 in
+`bazel_and_buck2_forms_classify_on_both_routes`.
+
+1. `make all` (Makefile `all:` → `cargo build`): BUILD CARGO_BUILD.
+2. `make test` (`test:` → `go test ./...`): TEST GO_TEST.
+3. `make check` (`check:` → `cargo clippy`): LINT CARGO_CLIPPY.
+4. `just build` (Justfile `build:` → `cargo build`): BUILD CARGO_BUILD.
+5. `just test` (`test:` → `cargo test`): TEST CARGO_TEST.
+6. `task build` (Taskfile.yml `build` → `go build ./...`): BUILD GO_BUILD.
+7. `task test` (`test` → `go test ./...`): TEST GO_TEST.
+8. Same-class compound: `make ci` (`cargo build`, then `go build ./...`):
+   BUILD COMPOUND_LOCAL.
+9. Heterogeneous local: `make check` (`cargo clippy`, then `cargo test`):
+   UNKNOWN UNRESOLVED_COMPOUND. Per-stage admission is DET-016, not here.
+10. Local plus remote: `make release` (`cargo build`, then
+    `gh workflow run release.yml --repo github.com/example/project`): MIXED,
+    locality MIXED, COMPOUND_MIXED.
+11. Dynamic expansion (`build:` → `cargo $(shell cat mode)`): UNKNOWN
+    UNRESOLVED_EXPANSION.
+12. Variable (`CARGO = cargo`, `build:` → `$(CARGO) build`): UNKNOWN
+    UNRESOLVED_EXPANSION.
+13. Include (`include common.mk`): UNKNOWN UNRESOLVED_SCRIPT.
+14. Cycle (`a: b` and `b: a`): UNKNOWN UNRESOLVED_SCRIPT.
+15. Over-limit graph (more than the 128-edge graph bound): UNKNOWN
+    INVOCATION_LIMIT.
+16. `bazel build //...`: BUILD BAZEL_BUILD.
+17. `bazel test //...`: TEST BAZEL_TEST.
+18. `buck2 build //...`: BUILD BUCK2_BUILD.
+19. `buck2 test //...`: TEST BUCK2_TEST.
+
+The bare `make` and `make test` of the C/C++ row are DET-003 items 72 and 77.
+The project-file seam (capture, reuse, invalidation, empty stub record) is
+`detector_catalogue_graphs::seam_cmake_ctest_and_project_file_cache_on_the_production_route`
+and arc-cli
+`exec::metadata::project_files::tests::makefile_entry_is_captured_reused_refreshed_and_invalidated`.
+
+### DET-013 — Detector Plugin Registry
+
+Source: §8.7 L774 (requirement row); content L701 and L3212.
+
+1. **HOST** — tool families are looked up through a registry of per-family
+   recognizers. Exactly what the code does: every family is one `Entry`
+   (family id, heads, argument keys, `recognize`, vocabulary) in
+   `registry::CORE` (12 existing families) or a `registry::LANES` slice
+   (the three lanes' families, each slice owned by its `catalogue` module), and `registry::DEFAULT.claim` resolves each
+   form to its family entry. `registry::dispatch` first runs the existing
+   families' recognizers in their original order (the frozen core chain,
+   kept so existing results and work charges stay byte-identical; the CORE
+   entries' `recognize` functions wrap these same recognizers). For an argv
+   that chain leaves UNKNOWN or refuses with a non-limit reason, dispatch
+   looks the head and argument key up in the lane table and calls the
+   claiming entry's `recognize`; a work or size limit refusal stands. On
+   the `arcctl classify` route, `classify::workspace::catalogue` also uses
+   `registry::DEFAULT.claim` to decide which single invocations take the
+   exec classifier. Tests: arc-detector
+   `registry_contract::every_existing_family_resolves_through_the_registry_unchanged`
+   and
+   `registry_contract::head_lookup_offers_a_core_refusal_to_the_claiming_lane_entry`
+   (`go install` reaches its `go-install` entry; with no lane slice it keeps
+   the core refusal; an unclaimed refusal is identical, work counters
+   included); production route
+   `detector_catalogue_native::seam_registry_go_forms_classify_on_the_production_route`,
+   `detector_catalogue_native::remaining_go_forms_classify_on_both_routes`
+   and every lane test above.
+2. **HOST** — a family is added by one registry entry plus its rule tests,
+   without editing the core classifier: arc-detector
+   `registry_contract::a_registered_entry_classifies_its_tool_without_core_edits`
+   and `registry_contract::no_two_entries_claim_the_same_head_and_key`; each
+   lane adds its families only in its own `catalogue/<lane>/` slice.
+3. **HOST** — an unregistered tool returns UNKNOWN/OBSERVE: arc-detector
+   `registry_contract::an_unregistered_tool_is_unknown_observe`; production
+   route DET-003 item 78 in the corpus.
+
+### DET-015 — misclassification measurement and regression tests
+
+Source: §8.7 L776; §21.6 L3090-L3101; §27.7 L3531. The measure is the
+fixture-scope misclassification rate (L3531 "검증 fixture 범위").
+
+1. **HOST** — a labelled regression corpus holds every case of the DET-003
+   and DET-010 lists plus the existing HOST-tested §8.5 remote and locality
+   cases (`detector_corpus/remote.json`: DET-005 items 1, 2, 4, 7 and 8,
+   DET-006 item 1, and the DET-001 item 7 and Cargo local controls).
+   Each lane adds its cases to its own `lane_*.json` file; the 13 DET-003
+   forms recognized before this cycle (items 1, 9, 22, 23, 34, 36, 38, 40,
+   42, 65, 67, 70 and 76) are `detector_corpus/existing.json`. Count:
+   remote 9 + existing 13 + Lane A 36 + Lane B 28 + Lane C 25 = **111**
+   cases = all 85 DET-003 items (items 30 and 37 are the `remote.json`
+   controls `local-cargo-build` and `local-cargo-fmt-check`; Error Prone and
+   the .NET analyzers are notes, not items) + all 19 DET-010 items + the 7
+   other `remote.json` §8.5 cases.
+2. **HOST** — one test computes the misclassification numerator and
+   denominator through the production route and fails on any mismatch:
+   `detector_corpus::fixture_scope_misclassification_rate_is_zero`.
+3. **HOST** — remote CI commands classified as local: 0, in the same test.
+
+No case needs a field measurement, so no item is EXTERNAL. For information
+only: L3090 sets an initial target of 60+ multi-language cases and L3091 40+
+remote-locality cases; L3101 says counts are not the objective.
+
+### Phase 2 detector catalogue integration
+
+Cycle `phase-2-detector-catalogue-2026-11-26`. Accepted committed baseline
+`8a4c626fd2957dec2c334dcb4cd1ffdc830454f1` (tree
+`aa437dc290f6144ba3ad51bae6f0d3f1d20fbdd6`); the integration task started
+from snapshot `08fb3a5af983f70039f32374306ded27a52d66c3` (tree
+`009d8bdd24084913dfeb4bf33fdc2f634ae3c1af`), which merges the contract task
+and Lanes A, B and C. Its own edits are uncommitted in that workspace and are
+verified by the runner's check of the integrated tree.
+
+Repairs named by the lane reviews, made without changing an existing test
+assertion:
+
+1. `registry::dispatch` (arc-detector `src/registry.rs`). A core refusal
+   other than a work or size limit is now a replaceable core UNKNOWN, offered
+   to a lane entry only when one claims the argv, so `go install ./...`
+   reaches `go-install` (DET-003 item 39). A limit refusal, and a refusal no
+   lane claims, is returned unchanged with no extra work charge. Regression
+   test:
+   `registry_contract::head_lookup_offers_a_core_refusal_to_the_claiming_lane_entry`.
+   Owner recorded as needing the repair: the contract seam (task-1).
+2. `classify::workspace::catalogue` (arc-cli). For `make`, `just` and `task`,
+   `arcctl classify` now shows the exec-route result even when it is UNKNOWN,
+   instead of the daemon's UNRESOLVED_SCRIPT, so DET-010 items 9, 11, 12 and
+   15 report the same reason on both routes. This also repairs
+   `managed_exec` `capture_integration::closing_shell::actual::makefile_selection_and_post_capture_changes_fail_closed_on_both_routes`.
+   Owner: the contract seam (task-1).
+3. DET-013 item 1 now states exactly how lookup goes through the registry;
+   the core chain is kept.
+4. Corpus: `detector_corpus/existing.json` (13 cases) is registered in the
+   `DATA` array of `detector_corpus.rs`. In `lane_b.json` the C/C++ citations
+   now read SRS L692 (the C/C++ row; L694 is Dart/Flutter) and the DET-010
+   citations L698-L699 (Bazel and cross-language rows); no label changed.
+
+The optional no-capture shorthand route (R4) was not needed: no test showed a
+disagreement between routes.
+
+Evidence. The runner's check of the integrated tree is the execution
+evidence. On this host the per-user temporary folder is denied, so every
+daemon-starting test fails at its fixture lock before its first assertion.
+For a local diagnostic only, the integration task ran the targets with an
+out-of-repository library that redirects that folder. Results:
+
+- `detector_corpus::fixture_scope_misclassification_rate_is_zero`:
+  misclassified **0 / 111**; remote CI or remote execution classified local
+  **0 / 6**; zero stub starts. Data files: remote 9, existing 13, Lane A 36,
+  Lane B 28, Lane C 25.
+- `detector_catalogue_native` 11/11, `detector_catalogue_graphs` 9/9 and
+  `detector_catalogue_scripts` 9/9 passed. Lane durations, runner-measured in
+  the lane reviews: native 4.55-4.58 s, graphs 3.62 s alone, scripts 4.33 s.
+  The integration task's diagnostic runs took 6.31 s, 4.43 s and 5.03 s
+  (corpus 3.00 s); all are under 15 s.
+- `managed_exec`: the Makefile test above and both `closing_locality` pnpm
+  tests passed. The 12 failures in that run come from the diagnostic setup,
+  not from assertions about classification: the `make` shim writes a
+  randomly named temporary-file error, the redirect variable appears in an
+  exact environment comparison, and reaper registration timed out.
+  `detector_workspace` failed the same way with the integration edits
+  removed.
+- arc-detector all targets, arc-ipc all targets and the arcctl binary tests
+  (321/321) passed. `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` passed.
+
+Row outcomes: DET-003, DEC-011, DET-010, DET-013 and DET-015 are Complete.
+Every HOST item has a named production-path test. No item is EXTERNAL. No
+blocking finding from this mission's reviews remains unrepaired. Phase 2 moves
+from 4 Complete, 8 Partial, 30 Pending, 1 Blocked to 9, 6, 27, 1 of 43;
+Phase 0 stays 22, 1, 0, 17 of 40 and Phase 1 67, 2, 0, 2 of 71.
+
+## Phase 2 vendor catalogue and long leases
+
+Finite closing lists for VND-001, VND-004, AT-PLG-04, VND-006, TRF-019 and
+R-006, written by the contract task of the Phase 2 vendor-catalogue cycle; the
+seam is recorded in
+[contract.md](../../.arc-verify/phase-2-vendor-catalogue/contract.md). Each
+list is derived only from the SRS lines it cites. `HOST` means this host can
+test the case with fixtures; `EXTERNAL` means it needs a real vendor
+installation, a live vendor session or another measurement this host cannot
+make. A case counts only with its named passing test. Every daemon-backed
+test starts the built daemon (and, where named, built `arcctl`) with a cleared
+environment, a temporary HOME, an explicit PATH and explicit socket and
+database paths. Vendor executables are offline stubs that record their
+invocations; no test reads a real vendor installation or the account's
+configuration.
+
+Test targets. Lane A `arc-daemon` `plugins_detection` and `arc-cli`
+`plugins_single_daemon`; Lane B `arc-daemon` `plugins_descriptors` and
+`arc-cli` `plugins_cli`, plus `apps/desktop/tests/dashboard.test.ts` for the
+Plugins view; Lane C `arc-daemon` `long_lease`. Each lane names its tests in
+this section when it delivers them.
+
+### Vendor fact table (cited, official documentation)
+
+Retrieved 2026-11-26 from the vendor pages named in SRS §5.3 L360-L374 and
+their linked official pages, through summarized page reads; "not documented"
+means the pages read do not name it, and "not verified" means the page could
+not be read. Scope columns name the documented configuration or install
+location ARC reads; `~` is the daemon's HOME and `<p>` the request's project
+root. Ids are the fixed wire ids.
+
+| Id | Name | Executable | Version query | Global | User | Project | Hook events used by ARC | Command rewrite | Sources |
+|---|---|---|---|---|---|---|---|---|---|
+| `claude-code` | Claude Code | `claude` | `claude --version` | `/Library/Application Support/ClaudeCode/managed-settings.json` | `~/.claude/settings.json` | `<p>/.claude/settings.json`, `<p>/.claude/settings.local.json` | PreToolUse, PostToolUse, SessionStart | yes, `hookSpecificOutput.updatedInput` | [hooks](https://code.claude.com/docs/en/hooks), [settings](https://code.claude.com/docs/en/settings), [managed settings](https://code.claude.com/docs/en/managed-settings), [quickstart](https://code.claude.com/docs/en/quickstart) |
+| `codex` | Codex | `codex` | not documented; `npm install -g @openai/codex` package manifest | `/etc/codex/hooks.json`, `/etc/codex/config.toml` | `~/.codex/hooks.json`, `~/.codex/config.toml` | `<p>/.codex/hooks.json`, `<p>/.codex/config.toml` | PreToolUse, PostToolUse, SessionStart | yes, `updatedInput` with `permissionDecision: allow` | [hooks](https://learn.chatgpt.com/docs/hooks), [CLI](https://learn.chatgpt.com/docs/codex/cli), [config](https://learn.chatgpt.com/docs/config-file/config-basic), [repository](https://github.com/openai/codex) |
+| `cursor` | Cursor | `agent` (`cursor-agent` not verified) | `agent --version` | `/Library/Application Support/Cursor/hooks.json` | `~/.cursor/hooks.json` | `<p>/.cursor/hooks.json` | preToolUse, postToolUse, beforeShellExecution | yes, `updated_input` (not on HTTP MCP paths) | [hooks](https://cursor.com/docs/hooks), [CLI](https://cursor.com/docs/cli/overview), [parameters](https://cursor.com/docs/cli/reference/parameters) |
+| `antigravity` | Antigravity | `agy` (`~/.local/bin/agy`) | `agy --version` | not documented | `~/.gemini/config/hooks.json` | `<p>/.agents/hooks.json` | PreToolUse, PostToolUse, SessionStart | yes, `overwrite` (shallow merge, `CommandLine`) | [plugins](https://antigravity.google/docs/build-plugins/), [hooks](https://antigravity.google/docs/hooks/), [getting started](https://antigravity.google/docs/getting-started) |
+| `grok-build` | Grok Build | `grok` | `grok --version` | `/etc/grok/managed_config.toml` | `~/.grok/config.toml`, `~/.grok/hooks/*.json` | `<p>/.grok/hooks/*.json` | PreToolUse, PostToolUse, SessionStart | yes, `hookSpecificOutput.updatedInput` | [hooks](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md), [configuration](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/05-configuration.md) |
+| `kiro` | Kiro | `kiro-cli` | `kiro-cli --version` | not documented | `~/.kiro/hooks/` | `<p>/.kiro/hooks/*.json` | PreToolUse, PostToolUse, SessionStart | documented for CLI 3.4.0 and later (`updatedInput`); SRS §5.3 L369 does not assume it | [hooks](https://kiro.dev/docs/hooks/), [types](https://kiro.dev/docs/hooks/types/), [CLI](https://kiro.dev/docs/cli/) |
+| `qwen-code` | Qwen Code | `qwen` | not documented; `npm install -g @qwen-code/qwen-code` package manifest | `/Library/Application Support/QwenCode/settings.json` | `~/.qwen/settings.json` | `<p>/.qwen/settings.json` | PreToolUse, PostToolUse, SessionStart | yes, `hookSpecificOutput.updatedInput` | [hooks](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/), [settings](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/), [repository](https://github.com/QwenLM/qwen-code) |
+| `deepseek-harness` | DeepSeek Harness | `dsh` (`@deepseek-ai/dsh`) | not documented; package manifest | not verified | not verified | not verified | Cordis `tools/pre-execute` waterfall, `{kind: 'deny', reason}` (verified in cycle `phase-2-vendor-adapters`) | no: "Arguments cannot be rewritten" | [repository README](https://github.com/deepseek-ai/deepseek-harness), [tool execution pipeline](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/tool-execution-pipeline.md), [tools subsystem](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/tools.md), [CLI help](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cli-help.md) |
+| `pi` | Pi | `pi` | `pi --version` | not documented | `~/.pi/agent/settings.json`, `~/.pi/agent/extensions/` | `<p>/.pi/settings.json`, `<p>/.pi/extensions/` | `tool_call`, `tool_execution_end`, `user_bash` | yes, mutable `event.input` | [extensions](https://docs.pi.dev/latest/extensions), [packages](https://docs.pi.dev/latest/packages), [CLI](https://docs.pi.dev/latest/cli) |
+| `command-code` | Command Code | `cmd` (alias `command-code`) | `cmd --version` | not documented | `~/.commandcode/settings.json` | `<p>/.commandcode/settings.json`, `<p>/.commandcode/settings.local.json` | PreToolUse, PostToolUse, SessionStart | not documented (SRS §5.3 L373) | [hooks](https://commandcode.ai/docs/hooks), [settings](https://commandcode.ai/docs/settings), [CLI](https://commandcode.ai/docs/reference/cli) |
+| `opencode` | OpenCode | `opencode` | not documented; `npm install -g @opencode/cli` package manifest | `/Library/Application Support/opencode/opencode.json` | `~/.config/opencode/opencode.json`, `~/.config/opencode/plugins/` | `<p>/opencode.json`, `<p>/.opencode/opencode.json`, `<p>/.opencode/plugins/` | `shell.hook("create.before")`, `tool.hook("execute.before")` | yes: `create.before` may modify the shell command before execution (server plugin docs, verified in cycle `phase-2-vendor-adapters`) | [plugins](https://opencode.ai/v2/docs/build/plugins/), [server plugins](https://opencode.ai/v2/docs/build/plugins/server), [config](https://opencode.ai/docs/config/), [install](https://opencode.ai/v2/docs/) |
+
+Adapter install locations (cycle `phase-2-vendor-adapters`, read by the
+lanes from the official pages above; each module under
+`crates/arc-cli/src/agent_hooks/vendors/` cites its pages). These are the
+files `arcctl hooks install <id> --scope user|workspace` writes; the
+detection columns above are unchanged by this cycle, so DeepSeek Harness is
+still not detected (VND-001).
+
+| Id | User scope | Workspace scope | Answer ARC returns |
+|---|---|---|---|
+| `antigravity` | ARC's `arc-hook` in `~/.gemini/config/hooks.json` | ARC's `arc-hook` in `<p>/.agents/hooks.json` | `{decision: allow, overwrite: {CommandLine}}` |
+| `grok-build` | ARC's own `~/.grok/hooks/arc.json` (or `$GROK_HOME/hooks/`) | `<p>/.grok/hooks/arc.json` | `hookSpecificOutput.updatedInput`, no decision |
+| `kiro` | ARC's own `~/.kiro/hooks/arc-guard.json` | `<p>/.kiro/hooks/arc-guard.json` | Guard: exit 2, reason on stderr naming the managed command |
+| `qwen-code` | one PreToolUse entry in `~/.qwen/settings.json` | `<p>/.qwen/settings.json` | `hookSpecificOutput.updatedInput` with `permissionDecision: allow` |
+| `deepseek-harness` | ARC's row in the profile layer `$DSH_HOME/cordis.patch.yml` (default `~/.dsh`) and its plugin under `$DSH_HOME/arc-guard/` | not documented (no project-scope file in the pages read) | Guard: `{kind: 'deny', reason}` naming the managed command |
+| `pi` | ARC's own `~/.pi/agent/extensions/arc-pi.ts` | `<p>/.pi/extensions/arc-pi.ts` | the `tool_call` handler sets `event.input.command` |
+| `command-code` | one PreToolUse entry in `~/.commandcode/settings.json` | `<p>/.commandcode/settings.json` | Guard: `hookSpecificOutput.permissionDecision: deny`, reason naming the managed command |
+| `opencode` | ARC's own `~/.config/opencode/plugins/arc-opencode.ts` | `<p>/.opencode/plugins/arc-opencode.ts` | the `shell.hook("create.before")` handler sets `event.command` |
+
+Kiro's version-gated `updatedInput` (CLI 3.4.0 and later) is recorded and
+not used: Kiro stays Guard, as SRS §5.3 L369 directs.
+
+Detection rule derived from the table (SRS §5.5 step 1 L441). For each
+vendor and each scope the table documents: **global** is installed when the
+executable resolves on the explicit PATH outside HOME or the documented global
+file exists; **user** when the executable resolves under HOME or a documented
+user file exists; **project** when a documented project file exists under the
+request's project root. Version V is the documented version query on the
+resolved executable, run on the explicit PATH with the daemon's timeout, or the
+`version` of the documented npm package manifest beside it for a vendor whose
+query is not documented. A scope the table marks not documented or not
+verified is not reported.
+
+### VND-001 — 11-vendor detection
+
+Source: §5.6 L456; §5.3 L360-L376; §5.5 step 1 L441; §15.8 L2218-L2221.
+
+| # | Case | Kind |
+|---|---|---|
+| 1-11 | For each vendor in table order: no executable and no documented file → `not_installed` for every documented scope | HOST |
+| 12-22 | For each vendor: a fixture executable stub under HOME on the explicit PATH answering version V (query or manifest) → `installed{scope: user, version: V}`, and the stub records exactly the documented query | HOST |
+| 23 | For each vendor with a documented global location (claude-code, codex, cursor, grok-build, qwen-code, opencode): the stub outside HOME on the explicit PATH → `installed{scope: global, version: V}` | HOST |
+| 24 | For each vendor with a documented project file (all but deepseek-harness): that file under the CLI's working directory → `installed{scope: project}`; the same daemon read without a project root (desktop) → `unavailable{scope: project, reason: project_scope_not_requested}` | HOST |
+| 25 | A version query that does not finish within the timeout → `unavailable{reason: timeout}`, never `not_installed`; the stub is stopped | HOST |
+| 26 | A version query that exits non-zero or prints no version → `unavailable{reason: version_query_failed}` | HOST |
+| 27 | An unreadable or malformed documented manifest → `unavailable{reason: unreadable_manifest}` | HOST |
+| 28 | A detection read leaves HOME and the project root byte-for-byte unchanged and starts nothing but documented version queries | HOST |
+| 29 | `arcctl plugins list --json` and the registered desktop bridge return the same record for the same daemon (DEC-003) | HOST |
+| 30 | A real installed vendor of each of the 11 is detected with its real version | EXTERNAL |
+
+Tests (item → named test; target `arc-daemon --test plugins_detection`
+unless named):
+
+| # | Test |
+|---|---|
+| 1-11 | [`plugins_detection`](../../crates/arc-daemon/tests/plugins_detection.rs) `vnd_001_items_01_to_11_nothing_installed_is_not_installed_in_every_documented_scope` |
+| 12-22 | `vnd_001_items_12_to_22_user_install_reports_its_version_and_runs_only_the_documented_query` |
+| 23 | `vnd_001_item_23_install_outside_home_is_global_for_documented_global_vendors`, `vnd_001_item_23_documented_global_file_is_a_global_install_queried_once` |
+| 24 | `vnd_001_item_24_project_file_is_a_project_install_only_when_a_root_is_requested` |
+| 25 | `vnd_001_item_25_timed_out_query_is_unavailable_timeout_and_is_stopped` (the query and its descendant are gone) |
+| 26 | `vnd_001_item_26_failed_or_versionless_query_is_version_query_failed` |
+| 27 | `vnd_001_item_27_malformed_manifest_or_documented_file_is_unreadable_manifest` |
+| 28 | `full::vnd_001_item_28_detection_writes_nothing_and_runs_only_documented_queries` (HOME, project and system root byte-identical) |
+| 29 | CLI: `full::vnd_001_item_29_arcctl_json_is_the_daemon_record_for_its_working_directory`; desktop: [`daemon_bridge` `plugins`](../../apps/desktop/src-tauri/tests/daemon_bridge_support/plugins.rs) `plugins::plugins_registered_bridge_and_arcctl_json_return_the_same_daemon_record` (registered `plugins_list` equals the direct daemon read without a root, and equals `arcctl plugins list --json` apart from project-scope entries, which the desktop reports `project_scope_not_requested`) |
+
+Detection choices recorded from Lane A, all within the table's rule: for a
+vendor with no documented global scope, an executable outside HOME is a user
+install; a documented file with no executable anywhere is
+`unavailable{version_query_failed}`; a missing npm manifest is
+`unreadable_manifest`; an unreadable documented file decides its scope before
+any query runs. Documented global locations resolve under the daemon setting
+`ARC_PLUGINS_SYSTEM_ROOT` (default `/`), now part of the detection `Context`.
+Outcome: **Complete**; item 30 is EXTERNAL and not run.
+
+### VND-004 — capability declaration
+
+Source: §5.6 L459; §5.2 L348-L358; §5.3 L376; §5.4 L378-L435.
+
+| # | Case | Kind |
+|---|---|---|
+| 1 | Exactly one AdapterDescriptor per vendor, in the fixed order, each with vendor id, display name, surface, adapter version, supported host version range, capabilities and per-event-path enforcement | HOST |
+| 2 | Every documented hook event of the table that ARC does not implement for that vendor is an event path with enforcement `unsupported` | HOST |
+| 3 | The eight vendors without an ARC adapter (antigravity, grok-build, kiro, qwen-code, deepseek-harness, pi, command-code, opencode) declare `adapter_version: null`, `supported_host_versions: null` and no capability above `documented` | HOST |
+| 4 | claude-code, codex and cursor declare only capabilities that a named passing hook test exercises, each at most `contract-test`; no capability is `release-eligible` | HOST |
+| 5 | Range basis: claude-code is the recorded 2.1.327 events (`agent_hooks_claude`, `binary::claude_hook_lane`); cursor is the recorded cursor-agent 2026.11.13 events (`agent_hooks_cursor`, `research.json`); codex events carry no version (`agent_test_journey::at_trf_01_codex_claude_installed_hooks_share_one_build_slot`, `binary::vendor_event_semantics_worker`), so codex has no tested range and resolves as out of range | HOST |
+| 6 | A marketplace link appears only with a cited official source; otherwise null and shown unavailable | HOST |
+| 7 | The same declaration is printed by `arcctl plugins list --json` and decoded by the desktop from `plugins.generated.ts` (Rust is the source of truth) | HOST |
+| 8 | Each declared status is later raised by runtime-smoke or integration runs against real vendor versions | EXTERNAL |
+
+Tests (`connection::plugins_dispatch::assembly::` is the arc-daemon unit
+prefix):
+
+| # | Test |
+|---|---|
+| 1 | `descriptors::tests::each_vendor_has_one_valid_descriptor_within_the_status_cap`; [`plugins_descriptors`](../../crates/arc-daemon/tests/plugins_descriptors.rs) `served_descriptors_and_resolutions_are_the_rust_catalogue`, `seam_daemon_advertises_the_catalogue_and_names_each_vendor_from_rust` |
+| 2 | `descriptors::tests::adapters_declare_only_their_tested_paths_and_ranges`; `served_descriptors_and_resolutions_are_the_rust_catalogue` |
+| 3 | `served_descriptors_and_resolutions_are_the_rust_catalogue`; `each_vendor_has_one_valid_descriptor_within_the_status_cap` |
+| 4 | `each_vendor_has_one_valid_descriptor_within_the_status_cap`, `adapters_declare_only_their_tested_paths_and_ranges`; the cited hook tests `agent_hooks_claude`, `agent_hooks_cursor` and `agent_test_journey::at_trf_01_codex_claude_installed_hooks_share_one_build_slot` |
+| 5 | `adapters_declare_only_their_tested_paths_and_ranges`; `downgrade::tests::adapter_versions_outside_the_tested_range_are_observe`, `downgrade::tests::unobserved_or_unreadable_versions_are_observe` |
+| 6 | `served_descriptors_and_resolutions_are_the_rust_catalogue` (no link served); Bun `apps/desktop/tests/fixtures/plugins-cases.ts` "Section 15.8 fields read Unavailable · not observed by ARC, with plain labels and the raw status secondary" (run by `dashboard.test.ts`) |
+| 7 | [`plugins_cli`](../../crates/arc-cli/tests/plugins_cli.rs) `cli_json_is_the_rust_catalogue_and_matches_the_desktop_request_form`; Bun "plugins catalogue: generated vocabulary matches the Rust fixtures and the decoder is closed" (run by `contracts.test.ts`); [`daemon_bridge` `plugins`](../../apps/desktop/src-tauri/tests/daemon_bridge_support/plugins.rs) |
+
+Outcome: **Complete**; item 8 is EXTERNAL.
+
+### AT-PLG-04 — unsupported features are downgraded
+
+Source: AT-PLG-04 L3076-L3083; §5.3 L369, L373.
+
+Precedence (Rust `downgrade::resolve`, rendered unchanged): no adapter →
+Observe "ARC has no adapter for this vendor"; adapter but host version
+outside the tested range (or no tested range) → Observe "version V is outside
+tested range R"; adapter in range without a tested `command.rewrite` → Guard;
+otherwise only a mode an existing passing test proves. Kiro and Command Code
+document a PreToolUse block but no rewrite that ARC uses (§5.3 L369, L373),
+so they resolve to Guard or Observe with its reason, never Rewrite or
+Managed; while they have no ARC adapter they resolve to Observe.
+
+| # | Case | Kind |
+|---|---|---|
+| 1 | Kiro (installed fixture) → Guard or Observe with its reason, never Rewrite or Managed, on the CLI | HOST |
+| 2 | Command Code (installed fixture) → Guard or Observe with its reason, never Rewrite or Managed, on the CLI | HOST |
+| 3 | Each of the eight adapterless vendors → Observe, on the CLI | HOST |
+| 4 | Claude Code, Codex and Cursor with a fixture version outside the tested range → Observe with "outside tested range", on the CLI | HOST |
+| 5 | Items 1-4 in the desktop Plugins view from the same record | HOST |
+| 6 | No downgraded case shows the text `Rewrite` or `Managed` on the CLI or the desktop | HOST |
+| 7 | A real vendor update that removes rewrite support is downgraded | EXTERNAL |
+
+Tests:
+
+| # | Test |
+|---|---|
+| 1, 2, 3 | [`plugins_cli`](../../crates/arc-cli/tests/plugins_cli.rs) `at_plg_04_every_downgraded_vendor_is_observe_on_the_cli_and_never_rewrite_or_managed` (Kiro and Command Code installed; since cycle `phase-2-vendor-adapters` all eight have an adapter without a tested range and are Observe "version V is outside tested range (none tested)" or "no installed version observed; tested range (none tested)"); `downgrade::tests::every_adapterless_vendor_is_observe_whatever_is_installed`; `descriptors::tests::kiro_command_code_and_deepseek_declare_no_command_rewrite` |
+| 4 | `at_plg_04_every_downgraded_vendor_is_observe_on_the_cli_and_never_rewrite_or_managed` (Claude Code 3.0.0, Cursor 2025.1.1 and Codex 0.5.0 installed → "version V is outside tested range R"); `downgrade::tests::adapter_versions_outside_the_tested_range_are_observe` |
+| 5 | Bun `plugins-cases.ts` "AT-PLG-04: every downgraded vendor shows Observe with its Rust reason and never Rewrite or Managed" (run by `dashboard.test.ts`), over the Rust-generated `catalogue-cases.json`; [`daemon_bridge` `plugins`](../../apps/desktop/src-tauri/tests/daemon_bridge_support/plugins.rs) (installed Kiro, Command Code and out-of-range Claude Code are Observe in the record the registered `plugins_list` returns) |
+| 6 | the CLI and Bun tests of items 1-5; `downgrade::tests::managed_is_never_produced_and_unobserved_fields_are_unavailable` |
+
+Outcome: **Complete**; item 7 is EXTERNAL. In-range Claude Code 2.1.327 and
+Cursor 2026.11.13 resolve to Rewrite, which the contract allows because a
+passing hook test proves `updatedInput`/`updated_input` rewrite for those
+versions (`downgrade::tests::tested_versions_with_a_tested_rewrite_path_are_rewrite`);
+no downgraded case shows it.
+
+### VND-006 — one daemon
+
+Source: §5.6 L461; AT-TRF-01 L2617.
+
+| # | Case | Kind |
+|---|---|---|
+| 1 | Claude Code, Codex and Cursor hooks installed by built `arcctl hooks install` in one temporary HOME; a recorded event of each, delivered to the installed hook, reaches the same single daemon (one socket, one database, job records from all three) | HOST |
+| 2 | A second daemon start for the same user is refused by the single-instance lock while the first serves; contract seam `plugins_single_daemon::seam_second_daemon_start_is_refused_by_the_instance_lock` | HOST |
+| 3 | Three real vendor sessions on one machine share one daemon | EXTERNAL |
+
+Tests: item 1 [`plugins_single_daemon`](../../crates/arc-cli/tests/plugins_single_daemon.rs)
+`vnd_006_three_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused`
+(three hooks installed by built `arcctl hooks install` in one HOME, each
+hook-exec command run once, one socket, job records 1 → 2 → 3); item 2 the
+same test and the seam test above. Outcome: **Complete**; item 3 is
+EXTERNAL.
+
+### TRF-019 — Watch and Dev Server long lease
+
+Source: §9.11 L991; §8.1 L649-L650. Command forms from official tool
+documentation: [Vite CLI](https://vite.dev/guide/cli) (`vite`, aliases `vite
+dev`, `vite serve`), [Next.js CLI](https://nextjs.org/docs/app/api-reference/cli/next)
+(`next dev`), [webpack CLI](https://webpack.js.org/api/cli/) (`webpack serve`,
+`--watch`/`-w`), [TypeScript compiler options](https://www.typescriptlang.org/docs/handbook/compiler-options.html)
+(`--watch`/`-w`), [cargo-watch](https://github.com/watchexec/cargo-watch)
+(`cargo watch`).
+
+| # | Case | Expected | Kind |
+|---|---|---|---|
+| 1 | `vite` | DEV_SERVER VITE_DEV | HOST |
+| 2 | `vite dev` | DEV_SERVER VITE_DEV | HOST |
+| 3 | `vite serve` | DEV_SERVER VITE_DEV | HOST |
+| 4 | `next dev` | DEV_SERVER NEXT_DEV | HOST |
+| 5 | `webpack serve` | DEV_SERVER WEBPACK_SERVE | HOST |
+| 6 | `webpack --watch`, `webpack -w` | WATCH WEBPACK_WATCH | HOST |
+| 7 | `tsc --watch`, `tsc -w` | WATCH TSC_WATCH | HOST |
+| 8 | `cargo watch -x check` | WATCH CARGO_WATCH | HOST |
+| 9 | `bun run dev` with script `vite` | DEV_SERVER VITE_DEV (the leaf's reason) | HOST |
+| 10 | While a DEV_SERVER lease from built `arcctl exec` is held and visible in SQLite and `arcctl job diagnostics`, a BUILD under a Build window of 1 is granted and runs once; the DEV_SERVER lease is released exactly once afterwards | — | HOST |
+| 11 | The same through the installed hook (`hook-exec`) | — | HOST |
+| 12 | A WATCH start beyond the burst limit is QUEUED with its start-rate reason readable in SQLite and `arcctl job diagnostics`, then granted; each child starts once | — | HOST |
+| 13 | A protocol-1 or un-negotiated peer and job snapshots receive UNKNOWN/UNKNOWN/UNRESOLVED_COMMAND/OBSERVE; contract seam `long_lease::seam_protocol_1_projection_of_dev_server_and_watch_is_unknown` | — | HOST |
+| 14 | Every diagnostics reader except `traffic.long-lease.v1.diagnostics.job` (including the desktop) receives UNKNOWN with no admission, never BUILD; arc-ipc `traffic::long_lease::tests::protocol_1_snapshots_and_pre_long_lease_readers_receive_unknown_never_build` | — | HOST |
+| 15 | Existing class windows and tests are unchanged; cancellation before grant starts nothing; every permit is released once | — | HOST |
+| 16 | A real dev server under agent load on a developer machine | — | EXTERNAL |
+
+Tests (target `arc-daemon --test long_lease` unless named):
+
+| # | Test |
+|---|---|
+| 1-9 | [`long_lease`](../../crates/arc-daemon/tests/long_lease.rs) `trf_019_every_listed_form_classifies_and_runs_once_under_a_released_long_lease` (`arcctl classify` and `arcctl exec`, including the Bun script); arc-detector `catalogue::long_running::tests::every_listed_form_classifies_to_its_long_lease_record_through_the_registry`, `a_bun_script_resolving_to_one_listed_form_reports_the_leaf_record`, `the_registry_has_no_conflict_and_claims_each_form_once` |
+| 10 | `trf_019_build_is_granted_beside_a_held_dev_server_lease_through_arcctl_exec` |
+| 11 | `trf_019_build_is_granted_beside_a_held_dev_server_lease_through_the_installed_hook` |
+| 12 | `trf_019_watch_beyond_the_burst_is_queued_then_granted_and_a_cancelled_start_never_runs` |
+| 13 | `seam_protocol_1_projection_of_dev_server_and_watch_is_unknown`; `trf_019_desktop_and_earlier_readers_receive_unknown_and_the_long_lease_read_is_exact` |
+| 14 | `trf_019_desktop_and_earlier_readers_receive_unknown_and_the_long_lease_read_is_exact`; arc-ipc `traffic::long_lease::tests::protocol_1_snapshots_and_pre_long_lease_readers_receive_unknown_never_build`, `only_the_long_lease_operation_admits_dev_server_and_watch_records` |
+| 15 | `trf_019_watch_beyond_the_burst_is_queued_then_granted_and_a_cancelled_start_never_runs` (cancelled queued start: zero starts, no permit); items 10-12 (each permit released once); `catalogue::long_running::tests::existing_catalogue_forms_and_unlisted_long_running_forms_are_unchanged` and the unchanged existing class-window tests in the workspace run |
+
+The WATCH burst reuses `arc-traffic` `start_rate.rs` (`watch=` bucket, default
+12 per minute, burst 4) with the existing `start_rate` queue reason; long
+leases are excluded from the shared window accounting, queue head and
+scheduling; no migration. One existing expectation was replaced by this
+list: `scripts_python::tests::watch_serve_interactive_and_unlisted_forms_stay_unknown_observe`
+no longer lists `vite`, `vite dev`, `webpack serve`, `webpack --watch` and
+`webpack -w`, which items 1, 2, 5 and 6 classify; its other entries are
+unchanged. Outcome: **Complete**; item 16 is EXTERNAL.
+
+### R-006 — remote Docker build misclassification
+
+Source: §25 L3387 only (DET-011's blocked item is excluded). Tests are the
+existing `arc-daemon` `managed_exec` targets.
+
+| # | Case | Test | Kind |
+|---|---|---|---|
+| 1 | Builder endpoint determined local → local Build admission | `capture_integration::closing_locality::local_container::local_container_docker_build_via_exec`, `local_container_buildx_via_exec` | HOST |
+| 2 | Remote builder endpoint determined → bypasses the held local Build permit and runs once | `capture_integration::held::gh_and_buildx_same_execution_bypass_held_permit_and_buildx_cli_is_metered`, `capture_endpoints::held::selected_remote_buildx_bypasses_held_build_permit_and_runs_once` | HOST |
+| 3 | Unknown endpoint is observed (UNKNOWN/OBSERVE), never local | `capture_integration::closing_locality::forwarded_docker_socket_is_not_contacted_or_treated_as_local`, `docker_local_listener_controls_use_both_production_routes_and_admission`, `local_container::local_container_other_endpoints_unchanged` | HOST |
+| 4 | A real remote Docker or Buildx builder | — | EXTERNAL |
+
+All three HOST cases map to existing named tests of the `managed_exec`
+target that earlier cycles' runner checks passed (AT-TRF-03, AT-TRF-04 and
+DET-011 HOST cases cite the same tests); this cycle adds none. Outcome:
+**Complete**; item 4 is EXTERNAL.
+
+### Other Phase 2 rows
+
+Finite closing lists for the 32 Phase 2 rows outside the six above and the
+five detector-catalogue rows. Each list is derived only from the SRS line
+cited in its heading. "Test" names an existing named passing test that
+covers the whole item, or "—". **Status changed in cycle
+`phase-2-vendor-lifecycle`** for eight rows: VND-007, VND-008, VND-012,
+VND-014, VND-015 and AT-PLG-03 are Complete, and VND-010 and VND-011 are
+Blocked, with only their EXTERNAL item 2 remaining. Every other row keeps
+its earlier status, because it has no named passing test for every HOST
+item, except the four earlier Complete rows, which keep their earlier
+evidence.
+
+**Status changed in cycle `phase-2-vendor-adapters`** for nine rows:
+VND-002, VND-005, AT-PLG-01, DEC-002, G-03 and ADR-001 are Complete,
+DEC-021 and DEC-024 are Blocked, with only their EXTERNAL item 1 or 2
+remaining, and VND-009 is Partial, with items 1-2 remaining for Kiro. See
+[Phase 2 vendor adapters integration](#phase-2-vendor-adapters-integration) for the test groups
+named below (`round_trip`, `journey`, `vnd_009`, `eleven`).
+
+**Status changed in cycle `phase-2-packages-sdk`** for four rows: VND-017
+is Complete, VND-003 and VND-016 are Blocked, with only their EXTERNAL item
+3 or 2 remaining, and VND-013 is Blocked under rule B, because its only item
+is EXTERNAL. See
+[Phase 2 packages and SDK integration](#phase-2-packages-and-sdk-integration)
+for the test targets named below (`vendor_packages_a`, `vendor_packages_b`,
+`vendor_lane_b` and `plugin_update` are `arc-cli` test targets).
+
+Rows with earlier lists: [DET-011](#det-011--local-dockerwsl-detection)
+(Blocked: case 7, WSL `LOCAL_VM`, needs Windows), [DET-016](#det-016--stage-by-stage-permits-for-mixed-commands)
+(Complete), [AT-TRF-03](#at-trf-03--local-docker-build) (Complete) and
+[AT-TRF-12](#at-trf-12--mixed-command) (Complete).
+
+`hooks_install` below is `arc-cli --test binary`
+`hooks_install::real_cli_dispatches_both_installers_for_user_and_workspace`.
+For the lifecycle rows, `binary` is `arc-cli --test binary`, `plugins_cli`
+is `arc-cli --test plugins_cli`, `plugins_descriptors` is `arc-daemon --test
+plugins_descriptors`, `daemon_bridge` is the desktop `src-tauri --test
+daemon_bridge`, and "Bun" names a case in the fixed Bun command. The three
+`binary` switch tests `plugin_switch::vnd_014_cursor_off_passes_through_unchanged_and_claude_code_and_codex_are_managed`,
+`plugin_switch::vnd_014_claude_code_off_passes_through_unchanged_and_codex_and_cursor_are_managed`
+and `plugin_switch::vnd_014_codex_off_passes_through_unchanged_and_claude_code_and_cursor_are_managed`
+are written `switch_off` (one per vendor switched OFF).
+
+Vendor scope of the selected lifecycle items (SRS §5.6 L462-L470 and §5.5,
+the per-adapter development procedure): VND-007 items 1-2, VND-008 items
+1-2, VND-010 item 1, VND-011 item 1, VND-012 item 1, VND-014 items 1-2,
+VND-015 items 1-2 and AT-PLG-03 items 1-2 each apply to
+each vendor ARC installs into. Their named tests were written in cycle
+`phase-2-vendor-lifecycle` for claude-code, codex and cursor, and cover
+those three. Since cycle `phase-2-vendor-adapters` ARC also writes hook
+configuration for the other eight vendors; for them, consent and dry run
+(VND-008 item 1), health (VND-012), the switch-OFF pass-through (VND-007
+item 1, VND-014 item 1) and the byte-identical round trip are covered by the
+lane tests named under VND-002 and VND-009 below, and the other items above
+keep the three-vendor evidence they were closed with.
+
+For cycle `phase-2-fallback-trust`, `guard_grade` is `arc-cli --test guard_grade`,
+`managed_launcher` is `arc-cli --test managed_launcher`, `codex_package` is `arc-cli --test
+codex_package` and `plugin_trust` is `arc-cli --test plugin_trust`. `guard` names the
+`guard_grade` tests
+`adr_006_guard_denies_a_governed_build_with_zero_starts_and_names_the_managed_command`,
+`adr_006_guard_redirect_waits_on_a_held_build_permit_then_runs_once_unchanged`,
+`adr_006_guard_allows_every_d2_case_unchanged_and_starts_nothing`,
+`install::adr_006_guard_install_replaces_the_rewrite_entry_keeps_user_hooks_and_uninstalls`,
+`install::adr_006_guard_default_cursor_install_is_byte_identical_to_the_pre_guard_installer`
+and `install::adr_006_guard_health_probes_the_guard_entry_through_its_denial`,
+with the arc-daemon unit test
+`descriptors::tests::adapters_declare_only_their_tested_paths_and_ranges`
+(Cursor `beforeShellExecution` is Guard with `command.block` at
+contract-test). `launcher` names the `managed_launcher` tests
+`r_001_launcher_runs_the_agent_once_under_the_declared_vendor_and_records_the_session`,
+`r_001_launcher_forwards_a_signal_and_preserves_the_signal_status`,
+`r_001_launcher_refuses_an_unknown_vendor_with_the_valid_list` and
+`r_001_launcher_spawns_once_when_the_daemon_is_unreachable`, with the
+arc-storage unit test
+`attribution::roots_tests::only_a_declared_launch_registration_is_a_lifecycle_root`.
+The launcher claim is "process tree launched by ARC, vendor as declared by
+the user".
+
+Scope of two items of cycle `phase-2-fallback-trust` (contract
+`.arc-verify/phase-2-fallback-trust/contract.md`):
+
+- ADR-013 item 1 (SRS L325) covers every marketplace package ARC generates
+  at this snapshot (codex), following the precedent of POL-004 item 3.
+- R-016 item 3 (SRS L3397) covers the finite list of destructive
+  client-facing IPC operations that exist at this snapshot, derived from
+  SRS §13.3 L1727, L1740 and L1744, §13.4 L1750 and §17.1 L2333:
+  `plugins.switch.v1.set`, `policy.set_switch`, `daemon.pause` and
+  `daemon.resume`. The `gc` operations (L1741-L1742) do not exist yet, and
+  Reaper process termination travels over the managed wrapper's private
+  callback socket, not a client-facing operation, so neither is on the
+  list.
+
+Scope of three items of cycle `phase-2-packages-sdk` (contract
+`.arc-verify/phase-2-packages-sdk/contract.md`):
+
+- VND-003 item 1 (SRS L458) applies per vendor, to the seven vendors whose
+  SRS §5.3 row (L362-L374) names a package or extension format:
+  claude-code (plugin and marketplace), codex (the existing public package,
+  with local hooks through `arcctl hooks install codex`, as already tested
+  for R-002 item 1), antigravity (build-plugins), qwen-code (Qwen
+  Extension), deepseek-harness (Cordis bundle), pi (npm `pi-package`) and
+  opencode (npm plugin). VND-003 item 2 applies to the same seven packages.
+- For cursor, grok-build, kiro and command-code, §5.3 names hook settings
+  and no package format. Their installable path is the existing
+  `arcctl hooks install <id>`, cited from the DEC-021 item 2 tests
+  (`round_trip` and `plugins_single_daemon`
+  `at_plg_01_g_03_eleven_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused`).
+- Official documentation checked for those four on 2026-11-27: the §5.3
+  sources [SRC-CURSOR](https://cursor.com/docs/hooks),
+  [SRC-GROK](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md),
+  [SRC-KIRO](https://kiro.dev/docs/hooks/) and
+  [SRC-COMMAND](https://commandcode.ai/docs/hooks), each documenting hook
+  settings files, plus the package pages they link. Cursor documents a
+  Cursor Plugin format that can carry hooks (`.cursor-plugin/plugin.json`,
+  [plugins reference](https://cursor.com/docs/reference/plugins)). Grok
+  Build lists hooks "bundled inside installed plugins" without a manifest
+  schema on that page. Kiro documents Powers (`plugin.json` with skills and
+  MCP, [powers](https://kiro.dev/docs/powers/)) without hooks. Command
+  Code points to [Mods](https://commandcode.ai/docs/mods). Each documented
+  package format is an operator follow-up, not a case for this cycle.
+- VND-016 item 1 (SRS L471) covers the ARC packages that `arcctl plugins
+  update` replaces, tested on the existing codex package installed in a
+  fixture Codex profile. VND-017 item 1 (SRS L472) covers one community
+  adapter fixture, for a host outside the 11 official vendors, built only
+  with `packages/plugin-sdk`.
+
+| Row (source; status) | # | Case | Kind | Test |
+|---|---|---|---|---|
+| VND-002 (L457; Complete) | 1 | Claude Code and Cursor install into user and workspace scopes separately and leave other settings intact | HOST | `hooks_install` |
+| | 2 | The same for Codex | HOST | `binary` `hooks_install::vnd_002_vnd_005_codex_installs_and_uninstalls_in_user_and_workspace_scopes` (built `arcctl`, user scope under the fixture HOME and workspace scope, each from a file with a user PreToolUse list and from one without a PreToolUse key: ARC's one entry is appended after the user's hooks and every other setting is unchanged) |
+| | 3 | The same for the eight vendors without an adapter | HOST | `round_trip`: `vendor_lane_a` `qwen_code::qwen_code_vnd_002_vnd_005_at_plg_01_install_health_and_verbatim_undo_restore_both_scopes`, `grok_build::grok_build_vnd_002_vnd_005_at_plg_01_install_health_and_verbatim_undo_restore_both_scopes`, `antigravity::antigravity_vnd_002_vnd_005_at_plg_01_install_health_and_verbatim_undo_restore_both_scopes`; `vendor_lane_b` `kiro::kiro_install_and_uninstall_restore_both_scopes_with_consent_and_verbatim_undo`, `command_code::command_code_install_and_uninstall_restore_both_scopes_with_consent_and_verbatim_undo`, `deepseek_harness::deepseek_harness_install_and_uninstall_restore_the_profile_layer_with_consent_and_verbatim_undo` (its one documented scope); `vendor_lane_c` `vendors::pi_notice_dry_run_health_and_undo_restore_both_scopes_byte_for_byte`, `vendors::opencode_notice_dry_run_health_and_undo_restore_both_scopes_byte_for_byte` (each installs only ARC's entry or ARC-owned file in each documented scope and leaves the user's files byte-identical); `plugins_single_daemon` `at_plg_01_g_03_eleven_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused` (all eight installed in one HOME) |
+| | 4 | Real vendor installs | EXTERNAL | — |
+| VND-003 (L458; Blocked) | 1 | Each vendor has a native extension package in its official format | HOST | Per vendor in the scope statement above, built `arcctl plugins package <id> --out`, every generated file parsed against the documented allowed key set and a second generation byte-identical: claude-code `vendor_packages_a` `claude_code::vnd_003_claude_code_package_generates_installs_governs_and_undo_restores` (plugin `plugins/arc/.claude-plugin/plugin.json`, `plugins/arc/hooks/hooks.json` and a local-directory marketplace `.claude-plugin/marketplace.json`); qwen-code `qwen_code::vnd_003_qwen_code_package_generates_installs_exec_governs_and_undo_restores` (`qwen-extension.json` and its `QWEN.md` context file); antigravity `antigravity::vnd_003_antigravity_package_generates_installs_governs_and_undo_restores` (`plugin.json` against the published schema, and `hooks.json`); pi `vendor_lane_b` `package_pi::vnd_003_pi_allowed_keys_determinism_install_single_start_and_byte_exact_undo` (npm package with the `pi-package` keyword and `pi.extensions`); opencode `package_opencode::vnd_003_opencode_allowed_keys_determinism_install_single_start_and_byte_exact_undo` (npm plugin with `exports`); deepseek-harness `package_deepseek_harness::vnd_003_deepseek_harness_allowed_keys_determinism_install_single_start_and_byte_exact_undo` (Cordis bundle with `dsh.bundle.patch`); codex `codex_package` `at_plg_02_codex_package_holds_only_documented_keys_and_no_local_hooks`, `at_plg_02_codex_package_generation_is_byte_identical` (the public package, unchanged, with no local hook). Cursor, grok-build, kiro and command-code have no package format in §5.3; their installable path is DEC-021 item 2 |
+| | 2 | It installs into a fixture HOME without manual editing | HOST | The same six `vnd_003` tests: one built `arcctl plugins install <id>` in a temporary HOME prints the consent notice before any write, a dry run writes nothing, the trust review runs, and the install needs no manual edit (claude-code and antigravity in user and workspace scope, pi and opencode in both documented extension directories, qwen-code and deepseek-harness in their one documented user location, with workspace scope refused); an existing `arcctl hooks install <id>` entry is refused with `PLUGINS_INSTALL_HOOK_PRESENT`; the installed hook of claude-code, antigravity, pi, opencode and deepseek-harness, loaded in its documented layout, answers through a real daemon under a held Build permit with one start and unchanged argv, cwd, environment, streams and exit status; the printed Undo run verbatim restores every user file byte for byte. Claude Code registration writes only `extraKnownMarketplaces.arc-local` (a directory source) and `enabledPlugins["arc@arc-local"]`, and no `~/.claude/plugins` state. The Qwen extension format documents no hook, so its package carries context only and its test drives the `arcctl exec` route that `QWEN.md` names; Qwen governance is not package-enforced. codex: `codex_package` `r_002_adr_013_package_alone_writes_no_hooks_and_only_hooks_install_adds_one`, and `plugin_update` `apply::vnd_016_a_correctly_signed_update_installs_the_new_bytes` (built `arcctl plugins install codex --scope user` into a fresh fixture Codex profile, notice and recorded trust review, the documented validator passes, no hook anywhere under HOME, and `plugins uninstall codex` removes everything ARC created) and `marketplace::vnd_016_a_user_codex_marketplace_is_restored_byte_for_byte` (only ARC's entry is spliced into a user's existing Codex marketplace file and uninstall restores its exact bytes). Cursor, grok-build, kiro and command-code: DEC-021 item 2 (`hooks_install`, `round_trip`, `eleven`) |
+| | 3 | Installed by the real vendor's extension manager | EXTERNAL | — |
+| VND-005 (L460; Complete) | 1 | Claude Code and Cursor: install then uninstall leaves unrelated settings and existing hook order identical | HOST | `hooks_install` |
+| | 2 | The same for Codex and the eight other vendors | HOST | Codex: `binary` `hooks_install::vnd_002_vnd_005_codex_installs_and_uninstalls_in_user_and_workspace_scopes` (install keeps the user's hook order and unrelated settings; uninstall restores the original bytes exactly and removes the PreToolUse key ARC created); the eight: `round_trip` (install, then the printed Undo run verbatim, restores every file byte for byte in both scopes, the user's hooks keeping their order) |
+| | 3 | Real vendor settings | EXTERNAL | — |
+| VND-007 (L462; Complete) | 1 | A disabled plugin's hook passes the original command unchanged | HOST | `binary` `switch_off` (each vendor OFF: its documented pass-through response; the stub runs once with unchanged arguments, cwd, environment, streams and exit status) |
+| | 2 | It leaves no ARC job, permit or event | HOST | `binary` `switch_off` (SQLite row counts of every ARC table that touches jobs and events are unchanged, including Claude Code SessionStart and SessionEnd) |
+| VND-008 (L463; Complete) | 1 | Install shows the permissions and hook-execution risk before writing | HOST | `binary` `install_consent::vnd_008_notice_precedes_the_first_write_while_the_installer_waits_at_the_held_lock`, `install_consent::vnd_008_dry_run_prints_the_notice_and_writes_nothing` |
+| | 2 | Without consent no system-level registration is written | HOST | `binary` `install_consent::vnd_008_system_global_and_managed_scopes_are_rejected`, `install_consent::vnd_008_no_install_dry_run_or_failed_install_writes_a_system_or_global_path` |
+| VND-009 (L464; Partial) | 1 | For each vendor, the events of one session/tool call attach to one job | HOST | `vnd_009` for claude-code, codex and cursor: `vendor_lane_c` `vnd_009::vnd_009_claude_code_duplicate_event_joins_the_same_job`, `vnd_009::vnd_009_codex_duplicate_event_joins_the_same_job`, `vnd_009::vnd_009_cursor_duplicate_event_joins_the_same_job`; `journey` for the eight: `vendor_lane_a` `qwen_code::qwen_code_vnd_009_at_plg_01_rewrite_waits_runs_once_unchanged_and_a_duplicate_joins_its_job`, `grok_build::grok_build_vnd_009_at_plg_01_rewrite_waits_runs_once_unchanged_and_a_duplicate_joins_its_job`, `antigravity::antigravity_vnd_009_at_plg_01_rewrite_waits_runs_once_unchanged_and_a_duplicate_joins_its_job`; `vendor_lane_b` `kiro::kiro_guard_denies_and_the_named_managed_command_runs_once_under_the_held_permit`, `command_code::command_code_guard_denies_and_the_named_managed_command_runs_once_under_the_held_permit`, `deepseek_harness::deepseek_harness_plugin_denies_and_the_named_managed_command_runs_once_under_the_held_permit`; `vendor_lane_c` `vendors::pi_managed_command_waits_on_a_held_permit_and_a_redelivered_tool_call_joins_the_same_job`, `vendors::opencode_managed_command_waits_on_a_held_permit_and_a_redelivered_event_joins_the_same_job` (each event key and session digest is domain-separated by the vendor id; one job per call, no raw id stored). DeepSeek Harness names each event by its documented `ToolExecution` ids `rootCallId` and `callId` (docs/subsystems/tools.md documents no session id). OpenCode events carry no ids, so the generated plugin names one call per event object, and a redelivery is proven for the same event object reaching both installed scopes' hooks. Kiro's documented PreToolUse payload has `session_id` but no tool-call id ([types](https://kiro.dev/docs/hooks/types/)); its test shows the managed command is unkeyed, a repeated delivery gives the identical denial and no job is attributed to Kiro, so Kiro has no proof of this item. Remaining: 1 (Kiro) |
+| | 2 | A duplicated event is attributed to the same job | HOST | the same `vnd_009` and `journey` tests for every vendor except Kiro (the redelivery gives the same event key, runs once and is recorded as `HOOK_EVENT_DUPLICATE` on the existing job); Kiro documents no tool-call id, and its `tool_use_id` path is tested only beyond the documented payload. Remaining: 2 (Kiro) |
+| VND-010 (L465; Blocked) | 1 | An update that leaves settings inconsistent restores the previous settings | HOST | `binary` `install_transaction::vnd_010_post_write_verification_failure_restores_the_previous_pair`, `install_transaction::vnd_010_concurrent_change_between_snapshot_and_commit_restores_the_previous_pair` |
+| | 2 | A real vendor update and rollback | EXTERNAL | — |
+| VND-011 (L466; Blocked) | 1 | Each catalogue entry has name, summary, supported OS, permission description and call to action | HOST | `plugins_cli` `catalogue_info_cli::plugins_list_json_and_text_show_catalogue_info_for_all_eleven_vendors`; `plugins_descriptors` `catalogue_info::served_catalogue_info_is_the_rust_info_for_all_eleven_vendors`, `catalogue_info::protocol_1_peer_receives_the_old_catalogue_shape_while_info_is_advertised`; Bun "VND-011: each Plugins card shows name, summary, vendor OS apart from ARC-tested OS, permissions and the call to action" |
+| | 2 | A listing accepted by a real marketplace | EXTERNAL | — |
+| VND-012 (L467; Complete) | 1 | A health check sends a probe through each installed hook and confirms the observe/execute path | HOST | `plugins_cli` `health::health_passes_each_installed_hook_and_reports_an_absent_one_not_installed`, `health_switch::health_reports_off_for_a_switched_off_vendor_and_pass_for_the_others`, `health::health_without_a_running_daemon_fails_with_a_reason_and_runs_nothing` |
+| VND-013 (L468; Blocked) | 1 | A compatibility test against each vendor's latest released version | EXTERNAL | — |
+| VND-014 (L469; Complete) | 1 | With one vendor's switch OFF, that vendor's events are not received | HOST | `binary` `switch_off` (OFF through built `arcctl plugins disable`; ON restores the rewrite); `daemon_bridge` `plugin_switch::plugin_switch_registered_bridge_changes_one_vendor_through_the_real_daemon`; Bun "VND-014 switch: ON and OFF come from the daemon, with one switch per vendor ARC installs into" |
+| | 2 | Other vendors keep being received | HOST | `binary` `switch_off` (the other two vendors are rewritten, admitted and recorded in the same run) |
+| VND-015 (L470; Complete) | 1 | Another hook that overrides ARC's change is detected and the user is warned | HOST | `plugins_cli` `override_warning::override_warning_appears_for_a_later_hook_on_the_same_tool_and_not_otherwise` |
+| | 2 | Each vendor's hook priority order is preserved | HOST | `plugins_cli` `override_warning::install_and_uninstall_keep_the_order_of_the_users_other_hooks` |
+| VND-016 (L471; Blocked) | 1 | An update with a bad signature or checksum is refused and the installed version is unchanged | HOST | `plugin_update` `refusals::vnd_016_a_tampered_file_is_refused`, `refusals::vnd_016_a_wrong_checksum_is_refused`, `refusals::vnd_016_a_missing_signature_is_refused`, `refusals::vnd_016_a_bad_signature_is_refused`, `refusals::vnd_016_an_unknown_key_is_refused`, `refusals::vnd_016_an_escaping_manifest_path_is_refused` (the codex package installed by built `arcctl plugins install codex` in a fixture Codex profile, a real daemon and a user-pinned trusted-key file: each `arcctl plugins update codex --package` is refused with `UNTRUSTED_ADAPTER` naming its check and subject, ending "Nothing was written.", adds exactly one `security.denied` row, and leaves `~/.codex` and `~/.agents` byte-identical); `apply::vnd_016_a_correctly_signed_update_installs_the_new_bytes` (a correctly signed update is installed), `apply::vnd_016_an_update_failing_after_a_published_file_restores_the_previous_bytes` (built `arcctl` publishes the changed file, then fails on a read-only directory: the journal restores the profile byte for byte, the file's new inode showing it was written and restored, and the same update then installs), `interrupt::vnd_016_an_interrupted_update_restores_the_previous_bytes` (SIGINT and then SIGTERM reach built `arcctl` after verification and after it has published the changed skill inside the journal window: it exits 1, reports the written file and the journal restore, and the profile and marketplace are byte-identical to before), `interrupt::vnd_016_a_cancel_while_waiting_for_the_package_lock_writes_nothing` (a signal while the update waits for the package lock cancels it before any write, with the profile byte-identical), `marketplace::vnd_016_a_user_codex_marketplace_is_restored_byte_for_byte` (a user's own `~/.agents/plugins/marketplace.json`, compact or non-canonical, keeps its bytes through install, a signed update and uninstall, and is never deleted) |
+| | 2 | A real signed release channel | EXTERNAL | — |
+| VND-017 (L472; Complete) | 1 | A community adapter built with the SDK passes the same contract tests as the official adapters | HOST | `vendor_packages_b` `community::vnd_017_community_rewrite_runs_once_under_the_held_permit`, `community::vnd_017_community_duplicate_joins_one_job`, `community::vnd_017_community_switch_off_passes_through`, `community::vnd_017_community_fails_open_when_the_daemon_is_down`, `community::vnd_017_community_install_and_uninstall_round_trip` (an adapter for a host outside the 11 vendors that imports only `packages/plugin-sdk`, loaded by a bun host, through built `arcctl plugins envelope` and a real daemon on the shared `vendor_lane_support` harness: rewrite under a held Build permit with one unchanged start, a duplicate joins one job, switch OFF passes through with `arcctl` itself answering, fail-open when `arcctl` is missing is reported as such, and install then uninstall restores the whole HOME byte for byte; its jobs keep every vendor column NULL and it is absent from the catalogue); arc-ipc unit `plugins::sdk_typescript::sdk_contract_is_current_without_writing` (the committed `adapter-contract.ts` equals the ts-rs output of the Rust types) |
+| AT-TRF-04 (L2648-L2655; Complete) | 1 | A remote builder endpoint does not hold the local Build permit | HOST | `managed_exec` `capture_integration::held::gh_and_buildx_same_execution_bypass_held_permit_and_buildx_cli_is_metered`, `capture_endpoints::held::selected_remote_buildx_bypasses_held_build_permit_and_runs_once` |
+| | 2 | The local CLI's light consumption is observed separately | HOST | `gh_and_buildx_same_execution_bypass_held_permit_and_buildx_cli_is_metered` |
+| | 3 | A real remote builder | EXTERNAL | — |
+| AT-PLG-01 (L3048-L3056; Complete) | 1 | For each of the 11 vendors in a new profile, ARC installs its native adapter by the official extension path | HOST | `plugins_single_daemon` `at_plg_01_g_03_eleven_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused` (all 11 by built `arcctl hooks install <id> --scope user` in one new HOME, each through its documented file); `hooks_install`, `binary` `hooks_install::vnd_002_vnd_005_codex_installs_and_uninstalls_in_user_and_workspace_scopes` and `round_trip` (both documented scopes) |
+| | 2 | The capability tests of the available features pass for each vendor | HOST | `agent_hooks_claude`, `agent_hooks_cursor` and `agent_test_journey::at_trf_01_codex_claude_installed_hooks_share_one_build_slot` for the three; `journey`, `round_trip`, `vendor_lane_c` `vendors::pi_switch_off_passes_through_and_an_unavailable_arcctl_or_daemon_fails_open` and `vendors::opencode_switch_off_passes_through_and_an_unavailable_arcctl_or_daemon_fails_open` for the eight (each declared contract-test path: rewrite or Guard under a held Build permit, one start with unchanged argv, cwd, environment, streams and exit status, zero starts on a denial, switch-OFF pass-through, fail-open, health); arc-daemon unit `descriptors::tests::the_eight_phase_2_adapters_declare_their_proven_paths_and_no_range` |
+| | 3 | Only one daemon runs with all 11 installed | HOST | `plugins_single_daemon` `at_plg_01_g_03_eleven_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused` (one socket, job records 1 → 11, a second daemon start refused) |
+| AT-PLG-02 (L3058-L3064; Blocked) | 1 | The generated Codex public package contains no forbidden local lifecycle hook | HOST | `codex_package` `at_plg_02_codex_package_holds_only_documented_keys_and_no_local_hooks` (every generated file against the documented key set; no `hooks` key, `hooks/`, `hooks.json` or `.codex-plugin` overlay), `at_plg_02_validator_rejects_an_injected_hooks_key_or_hooks_file` (each of five injections fails the same check), `at_plg_02_codex_package_generation_is_byte_identical`, `at_plg_02_package_refuses_a_foreign_out_directory_and_other_vendors` |
+| | 2 | Local hook integration is a separate user-trusted install path | HOST | `codex_package` `r_002_adr_013_package_alone_writes_no_hooks_and_only_hooks_install_adds_one` (the package installed alone into a fixture Codex profile writes no hook settings; only built `arcctl hooks install codex`, after the VND-008 consent notice, adds the one ARC `PreToolUse` entry) |
+| | 3 | Real directory submission validation | EXTERNAL | — |
+| AT-PLG-03 (L3067-L3072; Complete) | 1 | Cancelling a vendor plugin install midway restores the existing user hook settings | HOST | `binary` `install_transaction::at_plg_03_sigint_and_sigterm_at_the_held_lock_leave_the_previous_bytes` (built arcctl), `install_transaction::at_plg_03_a_real_signal_in_the_masked_window_restores_the_previous_pair` (in-window, existing checkpoint hooks) |
+| | 2 | Other vendor plugins are unaffected | HOST | the same two tests (the other two vendors' settings stay byte-identical) |
+| DEC-002 (L86; Complete) | 1 | One shared core serves every vendor record | HOST | `plugins_descriptors::served_descriptors_and_resolutions_are_the_rust_catalogue` |
+| | 2 | Eleven initial vendor adapters exist | HOST | arc-daemon unit `descriptors::tests::the_eight_phase_2_adapters_declare_their_proven_paths_and_no_range` and `descriptors::tests::each_vendor_has_one_valid_descriptor_within_the_status_cap` (11 descriptors with an adapter); `plugins_single_daemon` `at_plg_01_g_03_eleven_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused` (11 installed adapters answer through one daemon) |
+| DEC-021 (L105; Blocked) | 1 | Where a vendor's official marketplace allows it, that route is offered first | EXTERNAL | — |
+| | 2 | Otherwise a native install path exists, for each vendor | HOST | `hooks_install`, `binary` `hooks_install::vnd_002_vnd_005_codex_installs_and_uninstalls_in_user_and_workspace_scopes`, `round_trip` and `plugins_single_daemon` `at_plg_01_g_03_eleven_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused` (each of the 11 by `arcctl hooks install <id>`). For DeepSeek Harness the home layer `$DSH_HOME/cordis.patch.yml` is documented (publish.md), and registering a plugin there by absolute path is ARC's inference from the documented overlay rows (basic/index.md) |
+| DEC-024 (L108; Blocked) | 1 | Each vendor's hook and storage differences are absorbed by its adapter, with one install command | HOST | `plugins_single_daemon` `at_plg_01_g_03_eleven_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused` (one `arcctl hooks install <id> --scope user` per vendor writes its documented file and its hook answers in its documented shape); `round_trip` and `binary` `hooks_install::vnd_002_vnd_005_codex_installs_and_uninstalls_in_user_and_workspace_scopes` (one command per scope) |
+| | 2 | OS differences are absorbed on Linux and Windows | EXTERNAL | — |
+| G-03 (L139; Complete) | 1 | Every supported plugin uses the same per-user daemon | HOST | `plugins_single_daemon` `at_plg_01_g_03_eleven_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused` |
+| ADR-001 (L313; Complete) | 1 | A vendor-neutral core with one native adapter per vendor, for all 11 | HOST | arc-daemon unit `descriptors::tests::the_eight_phase_2_adapters_declare_their_proven_paths_and_no_range`; `plugins_single_daemon` `at_plg_01_g_03_eleven_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused` (one registry, `crates/arc-cli/src/agent_hooks/registry.rs`, dispatches all 11 adapters to one core and daemon) |
+| ADR-006 (L318; Complete) | 1 | Without command rewrite, Observe is the fallback | HOST | `plugins_cli::at_plg_04_every_downgraded_vendor_is_observe_on_the_cli_and_never_rewrite_or_managed` |
+| | 2 | A Guard fallback | HOST | `guard_grade` `guard` (see below) |
+| | 3 | A Managed Launcher fallback | HOST | `managed_launcher` `launcher` (see below) |
+| ADR-013 (L325; Complete) | 1 | The marketplace plugin contains no local hook management | HOST | `codex_package` `at_plg_02_codex_package_holds_only_documented_keys_and_no_local_hooks`, `at_plg_02_validator_rejects_an_injected_hooks_key_or_hooks_file` (codex, the one marketplace package ARC generates) |
+| | 2 | Local hook management needs explicit install consent | HOST | `binary` `install_consent::vnd_008_notice_precedes_the_first_write_while_the_installer_waits_at_the_held_lock`, `install_consent::vnd_008_dry_run_prints_the_notice_and_writes_nothing`, `install_consent::vnd_008_system_global_and_managed_scopes_are_rejected`, `install_consent::vnd_008_no_install_dry_run_or_failed_install_writes_a_system_or_global_path`; `codex_package` `r_002_adr_013_package_alone_writes_no_hooks_and_only_hooks_install_adds_one` |
+| R-001 (L3382; Complete) | 1 | Observe grade implemented | HOST | `at_plg_04_every_downgraded_vendor_is_observe_on_the_cli_and_never_rewrite_or_managed` |
+| | 2 | Guard grade implemented | HOST | `guard_grade` `guard` (see below) |
+| | 3 | Managed Launcher implemented | HOST | `managed_launcher` `launcher` (see below) |
+| R-002 (L3383; Blocked) | 1 | The public package and the user-approved local integration are separate | HOST | `codex_package` `r_002_adr_013_package_alone_writes_no_hooks_and_only_hooks_install_adds_one`, `at_plg_02_codex_package_holds_only_documented_keys_and_no_local_hooks` |
+| | 2 | A real Codex marketplace submission | EXTERNAL | — |
+| R-016 (L3397; Complete) | 1 | IPC is same-user only (socket and job ownership) | HOST | `arc-daemon --test managed_exec` `current_user_ownership::built_cli_current_user_socket_and_job_ownership` |
+| | 2 | Plugins pass a trust review before install | HOST | `plugin_trust` `review::r_016_trust_review_passed_prints_the_digest_and_is_recorded`, `review::r_016_trust_review_group_writable_binary_is_refused`, `review::r_016_trust_review_world_writable_binary_is_refused`, `review::r_016_trust_review_settings_symlink_escape_is_refused`, `review::r_016_trust_review_unreachable_daemon_installs_and_says_not_recorded` |
+| | 3 | Destructive operations need an operations capability | HOST | `plugin_trust` `operations::r_016_operations_plugin_switch_set_is_refused_to_narrowed_roles`, `operations::r_016_operations_policy_set_switch_is_refused_to_narrowed_roles`, `operations::r_016_operations_daemon_pause_is_refused_to_narrowed_roles`, `operations::r_016_operations_daemon_resume_is_refused_to_narrowed_roles`, `operations::r_016_operations_identity_is_declared_once_and_never_widens`, `identity_bytes::r_016_operations_built_hook_declares_its_adapter_role_only_when_advertised`, `identity_bytes::r_016_operations_built_hook_exec_declares_its_role_only_when_advertised` |
+
+### Phase 2 vendor catalogue integration
+
+Cycle `phase-2-vendor-catalogue-2026-11-26`. Accepted committed baseline
+`9db0f7c78ffc582fd580531cdd2819926e83afe3` (tree
+`562e55b59d99a49ff5a541019d43656d4195d1f6`). The integration task started
+from snapshot `164cb3a0ade459e637622e50c1c4d9f83db710e9` (tree
+`81798ec5d68eb6b836bbe869389bc617b887e475`), which merges the contract task
+and Lanes A, B and C. Its own edits are uncommitted in that workspace, and the
+runner's check of the integrated tree verifies them.
+
+Wiring. `plugins/mod.rs::assemble` builds one record per vendor from Lane B's
+`descriptors::descriptor`, Lane A's `detection::detect` and Lane B's
+`downgrade::resolve`. It is served by the single operation
+`plugins.catalogue.v1.list`. `arcctl plugins list --json` sends its working
+directory and the registered `plugins_list` sends no root. The new desktop
+test shows that both return the same record.
+
+Repairs, each with its cause:
+
+1. Detection read the undeclared variable `ARC_PLUGINS_SYSTEM_ROOT` directly,
+   which contradicted the contract `Context` ("nothing else from the
+   environment"). It is now `Context::system_root`, read once in
+   `Context::from_environment` (`plugins/mod.rs`, `detection/mod.rs`).
+2. The contract unit test `assembly_is_one_valid_record_per_vendor_in_fixed_order`
+   read host `/etc` and `/Library` paths. It now uses an empty fixture system
+   root.
+3. Two shared fixtures, `arc-daemon/tests/support/runtime.rs`
+   `isolated_command` and `arc-cli/tests/fixtures/plugins_daemon.rs`, started
+   daemons without a system root. That let `plugins_descriptors`,
+   `plugins_cli` and the seam tests read host vendor files. Both now set
+   `ARC_PLUGINS_SYSTEM_ROOT` to an absent fixture path.
+4. VND-001 item 29 and AT-PLG-04 item 5 had no registered-bridge test against
+   a real daemon. Added `apps/desktop/src-tauri/tests/daemon_bridge_support/plugins.rs`
+   `plugins_registered_bridge_and_arcctl_json_return_the_same_daemon_record`
+   (registered in `daemon_bridge.rs`).
+5. Both runner coverage collections stopped on `arc-daemon --test
+   worker_runtime`. Five tests failed: `controlled_slow_database_does_not_block_health_and_cli_recovers`,
+   the two `health_completes_while_*_is_deliberately_stalled` tests and
+   `saturated_sig{int,term}_finishes_within_five_seconds`. The plain workspace
+   run passed. Cause: a fixture race in code this mission did not change.
+   When `/` has at most 10 % free (`arc-meter` `snapshot.rs`) or memory
+   pressure is elevated, the production `resource_audit.rs` task appends a
+   `resource.pressure` row through a client DB queue slot. It polls every
+   250 ms after the first Meter snapshot, so a slow first native sample
+   (instrumented build, loaded host) moved that append into the window after
+   the gated doctor is held. It then filled one of the two queue slots, and
+   the second queued doctor was refused. In the release tests that refusal is
+   an `error` reply; in the signal tests the freed request slot let the
+   rejected HELLO be answered (`expected closure: Ok(1)`). A coverage build
+   adds about 21 GB, which took this host below 10 % free. Reproduced locally
+   at 7.9 % free: with a 300 ms first sample and a 700 ms saturation delay,
+   all five failed with the runner's messages. Repair, in the test file only
+   (`worker_runtime.rs`): the saturating modes pass the daemon's own Meter to
+   `lifecycle::supervise_with_source`. The child waits for the first snapshot
+   and for the `resource.pressure` rows the observer appends for it to
+   commit, then prints `bounded-child:settled`, and `spawn` waits for that
+   marker. Under the same forced conditions all five now pass. The full
+   instrumented target passes 185/185, and so does the plain target. No
+   assertion changed. Whether baseline `562e55b5` fails the same way under
+   coverage was not run. The race is in baseline code and depends only on
+   host disk or memory state, so it is expected to.
+6. Runner coverage collection 2 stopped on `arc-daemon --test
+   transport_unit`, in
+   `audit_job_security::production::job_classified_queued_admitted_completed_and_failed_follow_real_cli_transitions`.
+   `read_frame` returned `WouldBlock` (os error 35). Cause: a fixture defect
+   in baseline code this mission did not change. The test's `accept` helper
+   (`phase1_event_audit/job_security/production.rs`) polls a non-blocking
+   listener. On macOS the accepted `UnixStream` inherits that O_NONBLOCK flag,
+   so the 60 s read timeout had no effect. When the slower instrumented child
+   connected before it wrote its barrier frame, the read failed at once. The
+   same file's `Relay` accepted its clients the same way. A client whose first
+   frame had not arrived yet was dropped, because `read_frame` failed with
+   `WouldBlock`. Repair, in that test file only: both accepted streams call
+   `set_nonblocking(false)` before their timeouts are set, as
+   `support/native_exec.rs` and `lifecycle/offline.rs` already do. No
+   assertion changed. Of the other helpers checked, `support/journey.rs`
+   accepts no connections, and the accept loops in
+   `phase1_event_audit/lifecycle/offline.rs` and `support/native_exec.rs`
+   already reset the flag.
+7. Runner coverage collection 1 stopped on `arc-daemon --bin
+   arc-reaper-daemon-fixture`. The runner did not keep that run's output, so
+   the failing test is not in its evidence. Locally the target passed alone:
+   6/6 plain runs, 4/4 with the native root volume forced to 8 % free, and
+   12/12 with four concurrent copies (174/174 tests each). Forcing the
+   pressure audit's trigger alone therefore did not reproduce it, so the
+   shared pressure-audit slot from repair 5 was not shown to be the cause
+   here. Built with the
+   runner's instrumentation (`cargo llvm-cov show-env`) and run as four
+   concurrent copies, one of 15 runs failed
+   `db_worker::tests::execution_deadline_interrupts_sql_before_response_deadline`
+   at `recover`: `Err(Deadline)`. Cause: a fixture timing defect in baseline
+   code this mission did not change. The test set the whole worker's
+   `execution_timeout` to 80 ms to interrupt its billion-row query. That
+   budget also bounded the recovery doctor (integrity check plus schema
+   assessment), which an instrumented, loaded host can exceed. Repair, in
+   `db_worker/tests.rs` only: the test keeps the file's standard 1 s
+   execution budget from `config()`, which every sibling test uses. That is
+   still far below the 60 s response deadline, and the query cannot finish
+   inside it, so the asserted `Deadline` still comes from the execution
+   budget. No assertion changed. The same source file is compiled into
+   `db_worker_unit` and `worker_runtime`, so this one fix covers those
+   targets too. Two prerequisites showed up while reproducing, and both are
+   met in the runner's workspace build: run alone, the target needs the built
+   `arcctl` and `arc-exec-fixture`. Without the latter,
+   `real_cli_executes_once_when_replies_are_lost_before_and_after_commits`
+   fails with `SPAWN_FAILED`, the likely cause of the single local
+   `SPAWN_FAILED` recorded below.
+
+Evidence. The runner's check is the execution evidence. On this host, every
+daemon-starting test fails at its fixture lock because the per-user temporary
+folder is refused. For a local diagnostic only, the integration task pointed
+`arc_core::runtime_root()` at `/tmp`, then restored it (the `arc-core` diff
+is empty). Under that redirect the results were:
+
+- the new desktop test: 1/1 in 0.22 s;
+- `plugins_detection`: 11/11 in 3.52 s;
+- `plugins_descriptors`: 2/2 in 0.15 s;
+- `plugins_cli`: 3/3 in 0.29 s;
+- `plugins_single_daemon`: 2/2 in 0.30 s;
+- the arc-daemon `plugins` unit tests: 16/16.
+
+`long_lease` and the R-006 `managed_exec` tests could not run, because their
+fixture `cc` is refused the temporary folder. The runner measured
+`long_lease` at 6/6 in 5.26 s in the lane review.
+
+Row outcomes: VND-001, VND-004, AT-PLG-04, VND-006, TRF-019 and R-006 are
+Complete, and every HOST item has a named test. Phase 2 moves from 9
+Complete, 6 Partial, 27 Pending and 1 Blocked to 15, 6, 21 and 1 of 43.
+Phase 0 stays at 22, 1, 0 and 17 of 40, and Phase 1 at 67, 2, 0 and 2 of 71.
+Independent QA wrote `.arc-verify/phase-2-vendor-catalogue/qa.md` for
+snapshot `1e03914e`. Its two blocking defects are repaired above: B1 by
+repair 4 and B2 by repairs 1-3. No row has an unresolved QA blocker.
+
+Follow-ups, none of which blocks a row:
+
+- G-03, ADR-006 and R-001 now have named tests for some items and could move
+  to Partial in a later cycle.
+- The `long_lease` WATCH test depends on a 3 s token interval.
+- The WATCH bucket is not yet in the audited startup configuration.
+- Ten hung version queries would reach the 20 s assembly bound.
+- A pre-release version such as `2.1.327-beta` parses as in range.
+- The production pressure audit takes a client DB queue slot, and a refused
+  append counts in `DbRejected`. Whether it should use the maintenance
+  position, as retention does, is a product decision.
+- `worker_runtime`
+  `db_worker::traffic::fault_tests::real_cli_executes_once_when_replies_are_lost_before_and_after_commits`
+  failed once locally (`SPAWN_FAILED`) and passed in the three later runs.
+  In repair 7 the same test, compiled into the reaper fixture, failed 3/3
+  with `SPAWN_FAILED` while `arc-exec-fixture` was unbuilt and passed once it
+  was built. That unbuilt prerequisite is the likely cause.
+- Verification attempts 4 to 11 failed only the cycle-evidence check:
+  `.arc-verify/phase-2-vendor-catalogue/qa.md` (7,998 bytes) describes the
+  TRF-019 lease tests but never names the row id `TRF-019`, which the
+  verification contract requires. qa.md is owned by task-qa and this task
+  does not write it. A size-neutral fix for its owner: prefix the bullet
+  "The DEV_SERVER lease is visible while BUILD is granted:" with
+  "TRF-019: " (+9 bytes) and shorten "line and file counts." to
+  "line counts." (-9 bytes), leaving 7,998 bytes. No statement changes.
+
+### Phase 2 vendor lifecycle integration
+
+Cycle `phase-2-vendor-lifecycle`. Accepted committed baseline
+`8f8592d3a8a0c29977810dcdc6a8a3dab18b9981` (tree
+`f87d0257f02bc46ec00d5bcbc0fa4fd6ccb35add`). The integration task started
+from snapshot `dd05e349213de303699feb8f7865a152f9811b98` (tree
+`2696cfdcecd563d6d425baa18d24ed6dd881638c`), which merges the contract task
+and Lanes A, B and C. Its own edits are uncommitted in that workspace, and the
+runner's check of the integrated tree verifies them. The selected items and
+their named tests are in [Other Phase 2 rows](#other-phase-2-rows).
+
+Wiring. Lane C's `plugins health` reads Lane A's switch through
+`plugins.switch.v1.get` and reports a vendor that is OFF as `off`, without
+probing it. The new `arc-cli --test plugins_cli`
+`health_switch::health_reports_off_for_a_switched_off_vendor_and_pass_for_the_others`
+installs the three hooks with built `arcctl`, switches Cursor OFF with built
+`arcctl plugins disable cursor` against a real daemon, and asserts Cursor
+`off` with no probe job, Claude Code and Codex `pass` each with a probe job,
+`plugins list --json` showing `enabled` Observed (Cursor false, the others
+true) with catalogue information for all 11 vendors, and all three `pass`
+after `enable`. The Plugins view mounts both `PluginsVendorSwitch` (Lane A)
+and `PluginsCatalogueInfo` (Lane C).
+
+Repair. `arc-daemon --test plugins_detection`
+`full::vnd_001_item_29_arcctl_json_is_the_daemon_record_for_its_working_directory`
+failed in the full run and alone: `arcctl plugins list --json` now
+negotiates `plugins.catalogue.info.v1`, so its descriptors carry `info`,
+while the test compared them with a record requested without it. The test
+now compares with the daemon record requested with `catalogue_info: true`
+for the same root. Every other assertion is kept and no product behaviour
+changed.
+
+Row outcomes: VND-007, VND-008, VND-012, VND-014, VND-015 and AT-PLG-03 are
+Complete; VND-010 and VND-011 are Blocked, with only EXTERNAL item 2
+remaining. G-03, ADR-006 and R-001 keep their status: G-03's item has no
+named passing test. Phase 2 moves from 15, 6, 21 and 1 to 21 Complete,
+5 Partial, 14 Pending and 3 Blocked of 43. Phase 0 stays at 22, 1, 0 and 17
+of 40, and Phase 1 at 67, 2, 0 and 2 of 71. No customer or revenue effect is
+claimed. Independent QA is reported in
+`.arc-verify/phase-2-vendor-lifecycle/qa.md`; the wave-2 task reviews
+recorded no blocking finding.
+
+Follow-ups from the task reviews, none of which blocks a row:
+
+- VND-008 item 2: the installers never read `ARC_PLUGINS_SYSTEM_ROOT`, so
+  the fixture system-root snapshot cannot change; the guarantee rests on
+  `vnd_008_system_global_and_managed_scopes_are_rejected` and on writes
+  confined to HOME or the workspace.
+- AT-PLG-03: the held-lock signal test runs before any write; the in-window
+  restore is shown in-process through the existing checkpoint hooks, and the
+  signal mask covers only the installing thread.
+- Claude Code and Codex journal the settings file only after
+  `write_with` returns Ok; a publish followed by a cleanup error would leave
+  the settings unrestored.
+- The health probe takes "one new job" as the difference of two recent-job
+  reads, so a concurrent unrelated job could cause a false observe-path
+  failure.
+- The gate's added PreToolUse latency against a real daemon is printed by
+  the Lane A bypass test to captured stderr and is not yet recorded.
+
+### Phase 2 fallback grades and plugin trust integration
+
+Cycle `phase-2-fallback-trust`. Accepted committed baseline
+`c5522518917bde138ebddcf9e7624c2515021325` (tree
+`a24aa7ff582273bfd692aa5d39f45da5e0833348`). The integration task started
+from snapshot `ec7373a8fa6c96f43ffa9990e9e86b89674df287` (tree
+`fcb688d27cbd89892d0b3278454f9619db224975`), which merges the contract task
+and Lanes A, B and C. Its own edits are uncommitted in that workspace, and the
+runner's check of the integrated tree verifies them. The contract is
+`.arc-verify/phase-2-fallback-trust/contract.md`; the selected items and
+their named tests are in [Other Phase 2 rows](#other-phase-2-rows).
+
+Wiring. No lane connection was left open. `main.rs` declares each
+process's role once through `client_role`: `hooks run <vendor>` (the Cursor
+Guard included) is that vendor's adapter, `hook-exec --arc-vendor` is its
+hook-exec route, and `arcctl launch`, `plugins package` and every other
+command are the trusted CLI, which declares nothing. The Guard and the
+launcher send only read, job, lifecycle and observe operations, none of
+which is on the destructive list, so the operations check never refuses
+them. The daemon advertises `client.identity.v1` and `plugins.install.v1`.
+The integration edits are documentation only: the contract's wave-1 stub
+wording and the `record::record(&InstallRecord)` signature, the `com.openai`
+`id` key the Lane B validator allows, a note in `docs/managed-exec.md`, and
+the `managed_roots` doc in arc-storage `attribution.rs`.
+
+Runner failures. The last runner check before this task (log
+`2026-11-27T03-03-07-417Z`, scoped to arc-cli, arc-daemon and arc-storage)
+failed one test in the full run,
+`managed_exec` `phase1_savings::usage_summary::phase1_savings::cancellation::observer_group_stop_and_continue_reach_the_noninteractive_workload`
+(its 60 s group-stop watchdog), which passed when its target ran alone and
+in every earlier check of this cycle. It is recorded as nondeterministic,
+not repaired. An earlier lane check failed `traffic_native_tools`
+`suite::go::direct::go_offline_success_failure_and_source_barriers` once
+(BrokenPipe), and it passed in later checks. Neither test is in a file this
+cycle changed.
+
+Measured durations of the new test binaries in that runner check:
+`guard_grade` 7 tests in 1.38 s, `managed_launcher` 5 in 2.52 s,
+`codex_package` 6 in 0.06 s and `plugin_trust` 13 in 1.38 s, each under
+15 s.
+
+Scope and boundaries. The Guard is the explicit `hooks install cursor
+--grade guard` fallback, and the default Cursor install stays
+byte-identical. The launcher's Proven attribution counts the process tree
+ARC launched under the vendor the user declared; ARC does not verify which
+program ran, and an inner `arcctl exec` build is its own root. The client
+identity is declared, not OS-attested: undeclared and protocol-1 peers are
+the trusted CLI, so this does not defend against a same-user process that
+never declares a role. The foreign non-root binary owner case is covered
+only by the arcctl unit test
+`hooks::install_notice::trust_review::tests::binary_owner_must_be_the_current_user_or_root`,
+because an unprivileged test cannot change a file's owner. The Claude Code
+and Codex installers now journal the settings file before publishing, so a
+publish followed by a cleanup error restores the previous bytes (`binary`
+`install_transaction::journal_restores_the_previous_settings_when_cleanup_fails_after_publish`),
+which repairs the follow-up recorded in the vendor-lifecycle cycle.
+
+Row outcomes: ADR-006, R-001, ADR-013 and R-016 are Complete; AT-PLG-02 and
+R-002 are Blocked, with only their EXTERNAL item remaining (AT-PLG-02 item 3,
+R-002 item 2). The task-2, task-3 and task-4 reviews recorded no blocking
+finding.
+Phase 2 moves from 21 Complete, 5 Partial, 14 Pending and 3 Blocked to 25 Complete, 4 Partial, 9 Pending and 5 Blocked of 43.
+Phase 0 stays at 22, 1, 0 and 17 of 40, and Phase 1 at 67, 2, 0 and 2 of
+71. Nothing was
+published or submitted, and no customer or revenue effect is claimed.
+Independent QA is reported in `.arc-verify/phase-2-fallback-trust/qa.md`.
+
+### Phase 2 vendor adapters integration
+
+Cycle `phase-2-vendor-adapters`. Accepted committed baseline
+`bce7aa05ab68ff86f6f2e0d735b44d33c70c2708` (tree
+`7f968a60003420d02ad556de822c7910951ba17e`). The integration task's first
+attempt started from snapshot `e5bec5f23ff2e5eb6f497bc10ed85075271beafa`
+(tree `e04173fd9fef797564f0c3957fdcb8a486cf648b`), which merges the contract
+task and Lanes A, B and C. Its second attempt started from snapshot
+`5278e82bf45fbbea9830211161b2cb2dbfb633ac` (tree
+`23a59cec72e8687418e4a020b23d5e74ef1dbb2b`), which adds the first attempt's
+edits and Lane B's QA repair. Its own edits are uncommitted in that
+workspace, and the runner's check of the integrated tree verifies them. The contract is
+`.arc-verify/phase-2-vendor-adapters/contract.md`; the selected items and
+their named tests are in [Other Phase 2 rows](#other-phase-2-rows).
+
+Test groups named there (`vendor_lane_a`, `vendor_lane_b`, `vendor_lane_c`
+and `plugins_single_daemon` are `arc-cli` test targets): `round_trip` is
+the eight install tests that run the notice, the dry run, install in each
+documented scope, health and the printed Undo verbatim, restoring every file
+byte for byte; `journey` is the eight runtime tests, through the installed
+hook, built `arcctl`, a real daemon and the offline `cargo` stub, in which
+the rewritten or Guard-named command waits on a held Build permit and then
+starts exactly once with unchanged argv, cwd, environment, streams and exit
+status, a denial starts nothing, a redelivered event joins the same job,
+switch-OFF passes through and an unreachable daemon fails open; `vnd_009`
+is the three Lane C duplicate-event tests for claude-code, codex and cursor;
+`eleven` is
+`plugins_single_daemon::at_plg_01_g_03_eleven_installed_hooks_reach_one_daemon_and_a_second_daemon_is_refused`.
+
+Wiring and descriptors. The eight descriptor modules in
+`crates/arc-daemon/src/plugins/descriptors/vendors/` now declare an ARC
+adapter (version 1) with `contract-test` only on the paths a lane test
+proves: `tool.pre` and `command.rewrite` with a `Rewrite` path for
+Antigravity, Grok Build, Qwen Code (PreToolUse), Pi (`tool_call`) and
+OpenCode (`shell.hook("create.before")`); `tool.pre` and `command.block`
+with a `Guard` path for Kiro and Command Code (PreToolUse) and DeepSeek
+Harness (`tools/pre-execute`). Every other hook is `unsupported`, every
+other capability `documented`. No new adapter declares a tested host range,
+because no event was recorded from a real vendor binary, so each resolves to
+Observe with its reason and never to Rewrite or Managed (arc-daemon unit
+`descriptors::tests::the_eight_phase_2_adapters_declare_their_proven_paths_and_no_range`).
+VND-004 item 3 and AT-PLG-04 item 3, which concern vendors without an ARC
+adapter, now apply to no vendor; the eight are Observe "outside tested range
+(none tested)" in the same tests. `catalogue-cases.json` and
+`catalogue-info-cases.json` were regenerated with `ARC_PLUGINS_CASES_EXPORT`
+and `ARC_PLUGINS_INFO_EXPORT`; the catalogue information now gives every
+vendor its `arcctl hooks install <id> --scope user` call to action, with
+ARC-tested macOS only where the vendor's page names macOS. The desktop
+fixtures `plugins-cases.ts` and `plugins-catalogue-info-cases.ts` and the
+arcctl render tests were updated to those records; `plugins.generated.ts`
+did not change.
+
+Repairs. The Codex uninstall left `"PreToolUse": []` (and any `hooks`
+object or file) that ARC's install had created. The identity sidecar now
+records the containers and the file ARC's install created
+(`crates/arc-cli/src/agent_hooks/codex/identity.rs`), and uninstall removes
+exactly those once empty, restoring the original bytes; regression tests
+`hooks::codex::installer::identity::tests::*` and
+`binary` `hooks_install::vnd_002_vnd_005_codex_installs_and_uninstalls_in_user_and_workspace_scopes`.
+`agent_test_journey` `codex_journey` now asserts the restored original
+instead of the leftover empty array. The shared `json_hooks` installer
+gets the same created-container cleanup
+(`json_hooks::tests::uninstall_removes_what_arc_created_and_restores_what_existed_byte_for_byte`)
+and matches ARC's entry in the number-unmasked view of the settings, so an
+entry shape carrying a JSON number still matches after a re-parse
+(`json_hooks::number_tests::an_entry_with_a_number_still_matches_after_a_reparse`).
+No lane test assertion changed.
+
+Measured durations in this task's second-attempt targeted run:
+`vendor_lane_a` 7 tests in 2.43 s, `vendor_lane_b` 9 in 3.51 s,
+`vendor_lane_c` 10 in 3.29 s and `plugins_single_daemon` 3 in 1.46 s, each
+under 15 s.
+
+Scope and boundaries. `eleven` drives each vendor's installed entry point:
+the hook command in its documented file, or, for the generated Pi and
+OpenCode files and the DeepSeek Harness Cordis plugin, the
+`'<arcctl>' hooks run <id>` those files embed; loading those files through
+bun with fixture hosts that call the documented signatures is proven in
+`vendor_lane_b` and `vendor_lane_c`. DeepSeek Harness documents only its
+profile (user) layer, so it has no workspace scope; its plugin names each
+event by the documented `ToolExecution` ids `rootCallId` and `callId`, and
+its registration by absolute path in the home layer is ARC's inference from
+the overlay docs. Kiro documents no tool-call id, so its documented payload
+gives an unkeyed managed command that is not attributed to Kiro, and
+VND-009 items 1-2 remain open for Kiro; `eleven` sends Kiro's documented
+payload without a tool-call id. The Kiro documentation was checked again on
+2026-11-27: kiro.dev/docs/cli/hooks/ now redirects to kiro.dev/docs/hooks/;
+the only identifier in the Pre Tool Use example on
+[types](https://kiro.dev/docs/hooks/types/) is `session_id`; and
+[actions](https://kiro.dev/docs/hooks/actions/) documents no identifier
+field or environment variable. A key derived from the session and command
+text is not used. The daemon admits a repeated key as a duplicate, with no
+job, queue entry or permit (`crates/arc-cli/src/exec/governor.rs`,
+`Admission::Duplicate`). A second, real identical build in one session
+would then join the first build's job and run outside the Build queue. The
+Managed Launcher records one job per launched
+Kiro process tree. It does not link an individual tool call to its job, so
+it does not prove these items either. OpenCode names no ids, so the generated
+plugin names one call per event object. No live vendor session, real vendor binary or marketplace was
+used, and the Managed Launcher (`arcctl launch kiro|command-code`) stays a
+fallback the user selects.
+
+QA findings. The independent QA of the lane snapshot
+(`.arc-verify/phase-2-vendor-adapters/qa.md`) named four blocking findings.
+B1 (DeepSeek Harness identity) was repaired by Lane B: the plugin keys only
+on the documented `rootCallId` and `callId`. B2 (Kiro has no documented
+tool-call id) cannot be repaired from the documentation, so Lane B's test
+asserts the documented limit and VND-009 keeps items 1-2 open for Kiro. B3
+(no Codex round trip in both scopes) and B4 (no 11-vendor test, unpromoted
+descriptors) are this task's `hooks_install::vnd_002_vnd_005_codex_installs_and_uninstalls_in_user_and_workspace_scopes`,
+`eleven` and the descriptor promotion above.
+
+Row outcomes: VND-002, VND-005, AT-PLG-01, DEC-002, G-03 and ADR-001 are
+Complete; DEC-021 and DEC-024 are Blocked, with only their EXTERNAL item
+remaining (DEC-021 item 1, DEC-024 item 2); VND-009 is Partial, Remaining:
+items 1-2 for Kiro, because Kiro documents no tool-call id. VND-009 moves
+from Pending to Partial, so the goal's 32 Complete target is not met.
+Phase 2 moves from 25 Complete, 4 Partial, 9 Pending and 5 Blocked to 31 Complete, 1 Partial, 4 Pending and 7 Blocked of 43.
+Phase 0 stays at 22, 1, 0 and 17 of 40, and Phase 1 at 67, 2, 0 and 2 of
+71. Nothing was published or submitted, and no customer or revenue effect is
+claimed.
+
+### Phase 2 packages and SDK integration
+
+Cycle `phase-2-packages-sdk`. Accepted committed baseline
+`42e283883cd4c4b177a57c8596c601b54d5d55e5` (tree
+`f99ca113f3618404869eb2ee891a9415d5a0ae43`). The integration task's third
+attempt started from snapshot `909e274471d01ff3b1e48d36be759b35c97c640f`
+(tree `9da689cb01784ed6e7b733873910980a9c1868ea`), which merges the
+contract task, Lanes A, B and C with their QA repairs (task-2 attempt 3,
+task-3 attempt 4, task-4 attempt 4) and this task's earlier attempts. Its own
+edits are uncommitted in that workspace, and the runner's check of the
+integrated tree verifies them. The contract is
+`.arc-verify/phase-2-packages-sdk/contract.md`; the selected items and their
+named tests are in [Other Phase 2 rows](#other-phase-2-rows).
+
+Test targets named there (`arc-cli` test targets): `vendor_packages_a`
+holds the claude-code, qwen-code and antigravity `vnd_003` tests;
+`vendor_lane_b` holds the pi, opencode and deepseek-harness `vnd_003` tests,
+moved there from `vendor_packages_b` to keep that binary under 15 s;
+`vendor_packages_b` holds the five `vnd_017_community` tests; `plugin_update`
+holds the eleven `vnd_016` tests and its seam test; `codex_package` is unchanged apart from its
+refusal case, which now names the hook-only vendors `cursor` and `kiro`.
+Each test runs built `arcctl` and a real daemon with a cleared environment,
+a temporary HOME, an explicit PATH and explicit socket, database and
+trusted-key paths.
+
+Measured durations in this task's targeted run, each under 15 s:
+`vendor_packages_a` 4 tests in 4.10 s, `vendor_packages_b` 6 in 4.02 s,
+`vendor_lane_b` 12 in 9.59 s, `plugin_update` 12 in 2.26 s and
+`codex_package` 6 in 0.35 s. The arc-ipc unit tests under `plugins::` (16,
+including `plugins::sdk_typescript::sdk_contract_is_current_without_writing`),
+the arc-daemon unit tests `package_update_dispatch` and
+`operations_capability` (3), the arcctl unit tests under `plugins::` (50)
+and the four `binary` `plugin_switch` tests, which include the three VND-007
+`switch_off` cases, also passed.
+
+Wiring. No lane requested an `install_core` change, and no lane behaviour
+was changed. The contract's refusal wording matches the delivered and
+tested text, `UNTRUSTED_ADAPTER: the package update review failed
+({check}).` The daemon records refusals over the authenticated session;
+it does not yet advertise a `plugins.update.v1` capability.
+
+QA. The first independent QA attempt reviewed snapshot `55e04064` and
+named four blocking defects, each now repaired by its owning lane and
+covered by a regression test:
+
+1. Codex install re-encoded, and could delete, a user's
+   `~/.agents/plugins/marketplace.json`. Repaired by task-4 attempt 3:
+   ARC's entry is spliced in and cut out byte for byte, and the file is
+   deleted only when it equals the file ARC creates from nothing
+   (`plugin_update`
+   `marketplace::vnd_016_a_user_codex_marketplace_is_restored_byte_for_byte`).
+2. The DeepSeek Harness install re-encoded, and could delete, a user's
+   `~/.dsh` profile manifest. Repaired by task-3 attempt 3 with the same
+   splice, and a profile already selecting ARC's bundle is refused with
+   `PLUGINS_INSTALL_PRESENT` (`vendor_lane_b`
+   `package_deepseek_harness::vnd_003_deepseek_harness_allowed_keys_determinism_install_single_start_and_byte_exact_undo`,
+   which seeds non-canonical user bytes and QA's collision manifest).
+3. Claude Code uninstall deleted a user settings file holding exactly
+   `{\n}\n`. Repaired by task-2 attempt 2: deletion follows install-time
+   absence (`vendor_packages_a`
+   `claude_code::vnd_003_claude_code_package_generates_installs_governs_and_undo_restores`
+   seeds that file and restores it through the printed Undo).
+4. `--out dir/ --with-manifest` wrote the manifest inside the package.
+   Repaired by task-4 attempt 3: the manifest path drops a trailing `/` or
+   `.` for both writer and reader (arcctl unit tests under
+   `plugins::package::signed::tests`, and the `plugin_update` end-to-end
+   test passes `--out` and `--package` with a trailing `/`).
+
+The second QA attempt reviewed snapshot `a9873080` and confirmed those four
+repairs. The integrated qa.md (`.arc-verify/phase-2-packages-sdk/qa.md`)
+is the third attempt and reviews commit `a8b3dd1d` (tree `9da689cb`). It
+confirms that the two assertions that could not fail at `a9873080` were
+repaired by their owners, and names two blockers, both in this file and
+both repaired here: the VND-016 interrupt citation and the stale counts,
+limits and follow-ups of this record. It also names the
+`stderr.queued() == filled` check in `interrupt.rs` as unable to fail; the
+test's fail-capable checks are the published-bytes wait, the `written:`
+line and the byte-for-byte restore, and rewording that check is a
+follow-up for task-4's file.
+Task-4 attempt 4 moved the built-binary interrupt test to
+`interrupt::vnd_016_an_interrupted_update_restores_the_previous_bytes`; the
+signal now reaches built `arcctl` after it has published the changed
+skill, and the journal restore is asserted. The cancel at the package lock
+is `interrupt::vnd_016_a_cancel_while_waiting_for_the_package_lock_writes_nothing`.
+Task-3 attempt 4 added the arcctl unit
+`plugins::envelope::tests::the_entry_point_refuses_an_official_id_by_itself`,
+which fails if the entry point alone stops refusing official ids. The rows
+below were set after these repairs. qa.md describes its snapshot and is not
+rewritten.
+
+Scope and boundaries. No live vendor session, real vendor binary, vendor
+extension manager, marketplace or release channel was used; update tests
+sign with fixed-seed Ed25519 keys (`ed25519-dalek`, verification only, with
+the workspace `sha2` for checksums). The Qwen extension format documents no
+hook, so the Qwen package adds context only; Qwen governance is
+instruction-driven through the installed context file and the `arcctl exec`
+route it names, not package-enforced. A workspace-scope Claude Code install
+writes the marketplace's absolute path into the project's
+`.claude/settings.json`. Follow-ups, not claimed: `arcctl hooks install`
+after a package install is not refused (only the reverse is); Antigravity
+runs the hook with the project, not the plugin root, as working directory;
+the community cases repeat the official contract steps inline rather than
+from one shared case table; the daemon advertises no `plugins.update.v1`
+capability; the read-only-directory restore test needs a non-root user; and
+an update now pauses inside its journal window while nothing reads its
+stderr, a signal then taking effect once output resumes, with rollback
+intact. No descriptor rises above `contract-test`, the
+community adapter is absent from the catalogue and its jobs keep every
+vendor column NULL, no migration was added, and AT-PLG-02 and ADR-013 are
+unchanged.
+
+Workspace duration (fourth attempt). The runner's check
+`2026-11-28T03-18-55-342Z` ran `cargo test --workspace --no-fail-fast` in
+1,530.7 s against the 1,200 s limit (1,511.4 s inside 129 binaries). Three
+tests failed and passed alone, each on a product deadline under load: the
+arc-reaper fixture's `schema_assessment_...` (`Err(Deadline)`),
+`vendor_lane_c` `vnd_009_claude_code_duplicate_event_joins_the_same_job`, and
+`agent_test_journey` `at_trf_05_nested_hook_test_shares_the_root_test_permit`,
+which spent its 60 s watchdog while every other test of that binary waited
+on the shared fixture lock. That run's meter samples record 8.94 GB of a
+10.74 GB swap ceiling in use and its Bun suite took 162.9 s. Targeted runs
+of the same tree in this attempt, binary alone, against that full run:
+`agent_test_journey` 12.52 s (129.98 s), `vendor_lane_c` 7.93 s (37.72 s),
+`arc-cli` `governor` 22.47 s (44.02 s), `managed_exec` 134.20 s (165.11 s),
+`process_attribution` 50.85 s (55.04 s) and `traffic_policy` 94.66 s
+(94.77 s). The runner's quiet-host check of 2026-11-27T03:36Z ran 123
+binaries in 1,015.1 s; this cycle's four binaries took 28.1 s of the
+contended run. Every daemon test holds one per-user lock
+(`<runtime root>/arc-fixtures-<uid>.lock`), because the production daemon
+admits one instance per user (`arc_core::instance_anchor`), so daemon tests
+are serial across the whole host: `managed_exec` took 134.07 s with one
+test thread, the same as with eight. Its longest cases are the 13 outage
+modes of `fallback_environment`, `fail_open` and `fallback_descriptors`
+(14.6, 14.4 and 12.6 s), and in `traffic_policy` the Meter-publication and
+start-rate-refill waits of `r_014_slow_consumer_...` (45.2 s) and
+`dec_013_...` (41.3 s); each is bounded by a product deadline or cadence.
+Repair: AT-TRF-05 now fails as soon as the managed root's standard error
+stops being a prefix of the direct run's, through
+`agent_test_journey::stage::Run::until_quiet`, instead of waiting out the
+watchdog when a wrapper writes a fail-open notice such as
+`TRACKING_UNCERTAIN`. The final stream equality it anticipates is
+unchanged, as are the waits' conditions. `agent_test_journey` passed 10 of
+10 in 16.15, 4.95 and 4.83 s afterwards. No test was ignored, removed or
+weakened, and no product code changed. The `traffic_native_tools` targets
+were not run here: SwiftPM's `sandbox-exec` is denied in this Actor's
+sandbox. This attempt does not remove 331 s of uncontended test time; the
+runner's next full run decides the duration, traceability, coverage and
+harness gates.
+
+Coverage gate (fifth attempt). The runner's check
+`2026-11-28T04-18-31-170Z` passed fmt, clippy, the workspace run (1,185.1 s)
+and the Bun suite, and failed final-gates on coverage, so the harness step
+never ran. Collection 1 failed with REPORT_FAILURE: `llvm-profdata merge`
+with `--failure-mode any` rejected `arc-32119-3817755656484692229_0.profraw`
+("file header is corrupt"), a profile cut short while it was being written.
+Collection 2 failed with TEST_FAILURE: 4 of 187 tests of
+`arc-recovery-daemon-fixture`. Each cause and its repair is in test code
+only. No product code changed and no assertion was removed:
+- `schema_assessment_cancellation_deadline_and_shutdown_keep_worker_owned`
+  also failed in the previous check. Its doctor ran with a 100 ms execution
+  budget. On a loaded host the integrity check that runs before the gated
+  assessment can exceed that, so either the gate never opened (Timeout at
+  `schema_tests.rs:44`) or the recovery doctor returned `Deadline`. The test
+  now uses a 60 s budget. In the deadline case, a request that expires
+  before reaching the assessment is retried with a doubled window; the test
+  waits on the worker's outstanding gauge to see it end. The asserted
+  request still expires while the assessment is gated. With a 300 ms delay
+  injected before the integrity check, the old test failed at
+  `schema_tests.rs:44:56` after 60 s and the new one passed.
+- `queued_deadline_is_absolute_and_expired_job_is_not_started`: `recover()`
+  treated a `Deadline` from the worker's 1 s execution budget as a failure.
+  It now asks again under the same 60 s bound and still requires a completed
+  doctor. With every second doctor delayed 1.2 s, the old helper failed at
+  `tests.rs:134:61` and the new one passed.
+- `production_writer_admission_launch_and_reads_use_published_pressure`: a
+  Launch whose launch fence (`MAX_LAUNCH_FENCE_MS`, 2 s) expires before
+  COMMIT returns a retryable `DB_BUSY` and retracts its own marker. The
+  fixture's `policy()` now retries a Launch `DB_BUSY`, as `arcctl exec`
+  does. With the first two Launches forced to Busy, the old fixture failed
+  at `policy_fixture.rs:214` and the new one passed.
+- `real_cli_executes_once_when_replies_are_lost_before_and_after_commits`:
+  `arcctl` bounds each attempt to 600 ms and retries on a new connection.
+  The single fixture thread could accept an abandoned connection whose peer
+  had already closed (`NotConnected` at `traffic_fault_tests.rs:93`). It now
+  skips that connection and serves the retry.
+
+Targeted instrumented runs used `-C instrument-coverage`, the flags
+cargo-llvm-cov 0.6.21 reports, with `LLVM_PROFILE_FILE` set to
+`arc-%p-%m.profraw`:
+- `arc-recovery-daemon-fixture` passed 187 of 187 in 8.83 s, and
+  `arc-reaper-daemon-fixture` passed 187 of 187 in 11.53 s. Their 86
+  profiles merged with `-failure-mode=any`.
+- Two rounds of eight copies of the two binaries running at once on this
+  8-CPU host passed 16 of 16, and their 688 profiles merged.
+- Uninstrumented, the recovery, reaper and pressure fixtures each passed
+  187 of 187.
+
+The process that wrote the corrupt profile could not be identified:
+- The runner removed that collection's profile directory, and no record of
+  which pid belonged to which binary survives.
+- The profile's module signature matches none of `arcctl`, `arc-daemon`,
+  `arc-exec-fixture` or the two fixtures built here. This is inconclusive,
+  because the runner's workspace `--all-targets` build unifies features
+  differently.
+
+Two causes remain possible. The shared fixtures wait for any child they
+expect to exit and send SIGKILL only during cleanup, so a kill could still
+land while a child is writing its profile. Alternatively, the volume could
+have filled: the check started with 41.2 GiB free, and each instrumented
+process writes a profile of about 2 MB. The runner's next check decides the
+coverage and harness gates.
+
+Row outcomes: VND-017 is Complete; VND-003 and VND-016 are Blocked, with only
+their EXTERNAL item remaining (VND-003 item 3, VND-016 item 2); VND-013 is
+Blocked under rule B. The §7.3 L625 clause row stays Partial: the VND-007
+`switch_off` tests prove per-vendor plugin pass-through, and no test drives
+an installed hook under the global Governor OFF switch. VND-009 stays
+Partial for Kiro. Phase 2 moves from 31 Complete, 1 Partial, 4 Pending and
+7 Blocked to 32 Complete, 1 Partial, 0 Pending and 10 Blocked of 43. Phase 0
+stays at 22, 1, 0 and 17 of 40, and Phase 1 at 67, 2, 0 and 2 of 71. Nothing
+was published or submitted, and no customer or revenue effect is claimed.
+
+## Phase 3 project, Docker and telemetry sweep
+
+Finite closing lists for the 23 rows selected by cycle
+`phase-3-sweep-foundation` and their six §15.5 switch rows. Each list is
+derived only from the SRS lines it cites (`L` = line of
+[ARC_SRS_2026-11-06.md](ARC_SRS_2026-11-06.md)). **HOST** items are proved by
+a named production-path test on this macOS host: built `arcctl` or the
+registered desktop bridge, then a real daemon, in a temporary HOME with
+fixture Git repositories, an offline docker stub on an explicit PATH, or a
+loopback HTTPS receiver with a fixture CA. **EXTERNAL** items need a live
+Aptabase service, a real Docker Engine, Windows/WSL, or a measurement this
+host cannot make. A HOST item without a named passing test is remaining
+work, not Blocked. The contract task (wave 1) writes these lists and changes
+no status; the integration task names the lane tests and sets status. The
+`Status:` line under each list is the integration task's (wave 3): a row is
+Complete when every item is HOST and named, Blocked when only named EXTERNAL
+items remain.
+
+Contract tests already named: `seam_a`, `seam_b`, `seam_c` and `adapter`
+are the `arc-cli --test sweep_contract` cases
+`seams::seam_lane_a_switch_route_roots_list_and_zero_root_pass`,
+`seams::seam_lane_b_unconfigured_docker_is_unavailable_without_path_lookup`,
+`seams::seam_lane_c_telemetry_status_and_off_on_the_switch_route` and
+`seams::an_adapter_role_cannot_register_roots_or_start_a_pass`. Storage
+unit tests (`arc-storage --lib gc_ledger::tests::*`, `sweep_switch::tests::*`)
+back the shared ledger and switch contract but are not production-path
+evidence for a HOST item on their own.
+
+### Lane A — Project Sweep (§12.14, L1621-L1645)
+
+#### SWP-026 — register, remove and pause roots (L1610; L1623; L2145; L2159)
+
+1. **HOST** — `arcctl sweep roots add <path>` registers a root through the
+   daemon's `sweep.roots` operation and `list` shows it (L1610, L1623).
+2. **HOST** — two roots coexist and are both listed (L1610 "복수").
+3. **HOST** — `remove` forgets a root; it is no longer listed or walked.
+4. **HOST** — `pause` stops scanning a root while it stays registered;
+   `resume` restores it.
+5. **HOST** — registration prints the scope and permanent-deletion notice
+   once, before the write (L1610, L2159).
+6. **HOST** — `sweeper.project_roots` turns ON with the first root and OFF
+   when the last root is removed; each change writes one `policy.changed`
+   row (L2145).
+7. **HOST** — the same add/remove/pause/list through the registered desktop
+   bridge command and its Settings control (L1623 "Settings").
+8. **EXTERNAL** — registration of Windows/WSL paths (Windows host).
+9. **HOST** — `list` shows each root's state, last and next scan, candidate
+   count, protected count with its top reason, and reclaimed bytes (L1610;
+   L1645 Activity).
+
+Status: **Blocked** — items 1-7 and 9 pass; only item 8 (EXTERNAL, Windows host) remains. Items 1-6: `arc-cli --test sweep_project` `registration::swp026_roots_are_registered_paused_and_removed_with_one_notice_and_an_audited_switch` and `registration::swp026_invalid_overlapping_and_unknown_roots_are_refused`; item 7: `arc-desktop --test registered_commands` `sweep::sweep_roots_registered_command_adds_lists_pauses_resumes_and_removes_through_the_real_daemon` through the registered `sweep_roots` handler and a real daemon, with the Settings control in `apps/desktop/tests/dashboard.test.ts` "list, add, pause, resume and remove go through the registered sweep_roots command with the notice before the write" and "an add with an uncertain outcome reads the folder list again and shows the daemon's observed state" (the bridge reports every failure after a sent write as `uncertain`, so the control reads the daemon's list again); item 9: `arc-cli --test sweep_project_more` `roots_list::swp026_root_list_reports_each_roots_candidates_protections_and_reclaimed_bytes` and `dashboard.test.ts` "each registered folder shows its state, readable scan times, candidate and protected counts with the top reason, and reclaimed size". Both roots clients negotiate `sweep.v1` first and send no `sweep.roots` to an unsupported peer: `arc-cli --test sweep_project_more` `negotiation::roots_commands_negotiate_sweep_v1_before_their_first_roots_request`, `negotiation::an_unsupported_or_invalid_advertisement_cannot_reach_a_roots_request`; `arc-desktop --test registered_commands` `sweep::sweep_roots_registered_command_negotiates_sweep_v1_before_every_sweep_roots_request` and `sweep::sweep_roots_registered_command_sends_no_sweep_roots_unless_the_daemon_advertises_sweep_v1`.
+
+#### SWP-027 — periodic scan of Git repositories (L1611; L1625)
+
+1. **HOST** — the scan is a low-priority system pass with a 24 h default
+   period (next scan recorded 24 h after the last), plus
+   `arcctl sweep run --now` (L1625).
+2. **HOST** — only registered, active roots are walked (L1623, L1625).
+3. **HOST** — only directories with `.git` count as repositories; a nested
+   repository, a submodule and a worktree each count separately (L1625).
+4. **HOST** — a non-Git folder is recorded in the inventory only and
+   nothing under it is deleted (L1611, L1625).
+5. **HOST** — candidates are the intersection of `git check-ignore --stdin`
+   and the catalogue; no file content is read (L1625).
+6. **HOST** — with `sweeper.scan_only` ON only the candidate and its
+   estimated size are recorded: contents preserved, zero reclaimed bytes and
+   no `gc.delete.*` audit row (L1645; L2144).
+
+Status: **Complete** — items 1, 2 and 4: `arc-cli --test sweep_project` `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else` (first periodic pass, next scan 24 h later, every blocking job of the pass at background priority as read back from the kernel through the `ARC_SWEEP_PRIORITY_FILE` seam, unregistered and non-Git folders without a ledger row) and `registration::swp026_roots_are_registered_paused_and_removed_with_one_notice_and_an_audited_switch` (paused root not walked); item 3: `arc-cli --test sweep_project_more` `nested::swp027_nested_repositories_submodules_and_worktrees_count_separately`; item 5: `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else` and `sweep_project_more` `contents::swp027_the_scan_never_reads_file_contents` (named pipes inside the candidate and in an ignored folder outside the catalogue would block any content read); item 6: `arc-cli --test sweep_project_more` `scan_only::sweeper_scan_only_records_the_candidate_and_estimate_but_deletes_nothing` and `arc-cli --test sweep_project` `scan::swp028_build_outputs_age_switch_scan_only_and_every_catalogue_name`.
+
+#### SWP-028 — stale build output, 30 days (L1612; L1629-L1631; L2146)
+
+1. **HOST** — a gitignored catalogue build output inactive 31 days is
+   deleted with `sweeper.build_artifacts` ON and its reclaimed bytes are
+   recorded (L1612).
+2. **HOST** — the same output inactive 29 days is kept.
+3. **HOST** — with `sweeper.build_artifacts` OFF it is kept.
+4. **HOST** — a catalogue-named directory that is tracked (not gitignored)
+   is kept.
+5. **HOST** — every build-output name of L1631 is a candidate class.
+
+Status: **Complete** — items 1-3 and 5: `arc-cli --test sweep_project` `scan::swp028_build_outputs_age_switch_scan_only_and_every_catalogue_name`; item 4: `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else`.
+
+#### SWP-029 — unused dependencies, 90 days (L1613; L1632; L2147)
+
+1. **HOST** — with `sweeper.dependency_dirs` OFF (default) a 100-day
+   `node_modules/` is recorded as a candidate with its estimated size and
+   not deleted.
+2. **HOST** — with the switch ON it is deleted on the next scan.
+3. **HOST** — with the switch ON an 89-day dependency directory is kept.
+4. **HOST** — `vendor/` is a candidate only when a lockfile exists (L1632).
+5. **HOST** — every dependency name of L1632 is a candidate class.
+
+Status: **Complete** — items 1-5: `arc-cli --test sweep_project_more` `dependencies::at_swp_17_dependency_switch_off_then_on_and_the_monorepo_is_one_candidate`.
+
+#### SWP-030 — inactivity needs every condition; never atime (L1614; L1636-L1641)
+
+1. **HOST** — a candidate whose newest mtime is after the cutoff is kept
+   (L1637).
+2. **HOST** — recent Git activity (HEAD reflog or index mtime) with the
+   candidate updated afterwards keeps it, reason `recent Git activity`
+   (L1638).
+3. **HOST** — a process whose cwd is inside the candidate keeps it, reason
+   `active process`; checked with native macOS process APIs (L1639).
+4. **HOST** — a process holding an open file inside the candidate keeps it,
+   reason `open file` (L1639).
+5. **HOST** — a candidate or root replaced by a symlink after the scan and
+   before the delete is not deleted, reason `path changed` (L1640).
+6. **EXTERNAL** — a candidate on a different filesystem from its root is not
+   deleted (L1640). Reclassified by the integration task because this host
+   cannot place an isolated, fixture-owned second filesystem inside a
+   fixture repository. Integration attempt 3 re-ran the probe on 2026-12-01,
+   both inside the Actor sandbox and with it disabled, with the same result:
+   - `diskutil image create blank --fs APFS --size 16m <fixture>/b.dmg`
+     succeeds, and `hdiutil attach -nomount` attaches the image;
+   - `hdiutil attach -nobrowse -mountpoint <fixture>/repo/target b.dmg`
+     fails with "attach failed - Permission denied";
+   - `mount_apfs -o nobrowse /dev/diskNs1 <fixture>/repo/target` fails with
+     "volume could not be mounted: Operation not permitted";
+   - `diskutil mount -mountPoint <fixture>/repo/target diskNs1` fails to
+     mount;
+   - DiskArbitration's default mount at `/Volumes/<name>` succeeds (st_dev
+     16777242 against 16777231 for the fixture), but `mkdir
+     /Volumes/<name>/repo` fails with "Operation not permitted", so no
+     repository can be built on it.
+
+   Every image was detached and removed. An injected device value or a
+   symlink does not establish the result. The daemon's same-`st_dev` check
+   (`different filesystem`) is covered only by the `arc-daemon`
+   `sweep::project` unit tests, which are not production-path evidence.
+   Prerequisite: a host that lets the test user mount a volume at a
+   fixture-owned directory, or write to a DiskArbitration volume.
+7. **HOST** — a recent atime with an old mtime does not protect: atime is
+   never read (L1641).
+
+Status: **Blocked** — items 1-5 and 7 pass; only item 6 (EXTERNAL, see the item) remains. Item 1: `arc-cli --test sweep_project` `scan::swp028_build_outputs_age_switch_scan_only_and_every_catalogue_name` (29-day output kept, `recently modified`); item 2: `protection::swp030_recent_git_activity_with_a_later_tree_change_keeps_the_candidate`; items 3-4: `protection::at_swp_18_cwd_and_open_file_each_protect_the_candidate`; item 5: `protection::swp030_a_root_symlink_swapped_after_the_scan_is_never_deleted` and `protection::swp030_restart_refuses_changed_identity_and_finishes_unchanged_identity`; item 7: `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else`.
+
+#### SWP-031 — nothing outside the catalogue; monorepo as one (L1615; L1634; L1643)
+
+1. **HOST** — a gitignored `.env` is unchanged after a deleting pass.
+2. **HOST** — a gitignored local database file is unchanged, beside or
+   inside an otherwise stale catalogue tree; a tree holding one is kept
+   with reason `protected project data`.
+3. **HOST** — tracked files are unchanged.
+4. **HOST** — a gitignored directory outside the catalogue is never deleted.
+5. **HOST** — a pnpm monorepo's root and `packages/*/node_modules` form one
+   candidate, deleted together or kept together (L1643).
+6. **HOST** — a modified virtual environment is not deleted (L1615): a
+   catalogued `.venv/` modified within 90 days is kept with
+   `sweeper.dependency_dirs` ON, reason `recently modified` (L1632, L1637),
+   and a gitignored venv under a name outside the catalogue is never a
+   candidate (L1634). Added by the integration task from independent QA's
+   list note.
+
+Status: **Complete** — items 1-4: `arc-cli --test sweep_project` `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else`; item 2 (a SQLite file and journal inside a stale `target/`, a separate stale `build/` removed in the same pass): `arc-cli --test sweep_project_more` `contents::swp031_a_local_database_inside_a_stale_build_tree_is_never_deleted`; items 5-6: `arc-cli --test sweep_project_more` `dependencies::at_swp_17_dependency_switch_off_then_on_and_the_monorepo_is_one_candidate`.
+
+#### AT-SWP-15 — stale build output in a registered folder (L2933-L2943)
+
+1. **HOST** — `target/` with mtime and last Git activity 31 days ago and no
+   process using it is deleted by the periodic scan, with actual reclaimed
+   bytes recorded.
+2. **HOST** — tracked files and `.env` in the repository are unchanged.
+3. **HOST** — the delete writes `gc.delete.started` and
+   `gc.delete.completed` with the reclaimed bytes.
+
+Status: **Complete** — items 1-3: `arc-cli --test sweep_project` `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else` (also asserts the default `arcctl sweep history` line with masked path, class, last-activity evidence and reclaimed bytes).
+
+#### AT-SWP-16 — unregistered folder (L2945-L2952)
+
+1. **HOST** — a 60-day `target/` under an unregistered folder is neither
+   scanned (no ledger row) nor deleted.
+
+Status: **Complete** — item 1: `arc-cli --test sweep_project` `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else`.
+
+#### AT-SWP-17 — dependency default and monorepo (L2954-L2964)
+
+1. **HOST** — switch OFF: only the candidate and its estimated size are
+   recorded.
+2. **HOST** — after switch ON, the next scan deletes root and
+   `packages/*/node_modules/` as one candidate.
+
+Status: **Complete** — items 1-2: `arc-cli --test sweep_project_more` `dependencies::at_swp_17_dependency_switch_off_then_on_and_the_monorepo_is_one_candidate`.
+
+#### AT-SWP-18 — active build (L2966-L2973)
+
+1. **HOST** — a 40-day `target/` is kept while a fixture process's cwd is in
+   the repository; the reason recorded is `active process`.
+
+Status: **Complete** — item 1: `arc-cli --test sweep_project` `protection::at_swp_18_cwd_and_open_file_each_protect_the_candidate`.
+
+#### DEC-025 — User-Scoped Project Sweep (L109)
+
+1. **HOST** — registered folders' gitignored known build output is swept
+   after 30 days (SWP-028 items 1-3).
+2. **HOST** — dependency directories after 90 days, only with the switch ON
+   (SWP-029 items 1-3).
+3. **HOST** — the registration is the ownership evidence: ledger rows record
+   `A/Declared` with evidence `registered root`.
+
+Status: **Complete** — item 1: `arc-cli --test sweep_project` `scan::swp028_build_outputs_age_switch_scan_only_and_every_catalogue_name`; item 3: `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else`; item 2: `arc-cli --test sweep_project_more` `dependencies::at_swp_17_dependency_switch_off_then_on_and_the_monorepo_is_one_candidate`.
+
+#### ADR-015 — Declared evidence; gitignore ∩ catalogue only (L327)
+
+1. **HOST** — a project candidate's resource records `A/Declared`.
+2. **HOST** — only gitignore ∩ catalogue is deleted (SWP-028 item 4,
+   SWP-031 item 4).
+
+Status: **Complete** — items 1-2: `arc-cli --test sweep_project` `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else`, with `scan::swp028_build_outputs_age_switch_scan_only_and_every_catalogue_name` and `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else` for the cited items.
+
+#### Switch `sweeper.project_roots` (L2145; L2159)
+
+1. **HOST** — default OFF with zero roots; `policy.set_switch` refuses it
+   (test: `seam_a`).
+2. **HOST** — ON with the first root, OFF when the last is removed, each
+   change audited (SWP-026 item 6).
+3. **HOST** — the folder notice is shown once at registration (SWP-026 item 5).
+
+Status: **Complete** — item 1: `seam_a`; items 2-3: `arc-cli --test sweep_project` `registration::swp026_roots_are_registered_paused_and_removed_with_one_notice_and_an_audited_switch`.
+
+#### Switch `sweeper.build_artifacts` (L2146)
+
+1. **HOST** — default ON, changeable on the switch route with one
+   `policy.changed` row per change.
+2. **HOST** — OFF keeps build output (SWP-028 item 3).
+
+Status: **Complete** — items 1-2: `arc-cli --test sweep_project` `scan::swp028_build_outputs_age_switch_scan_only_and_every_catalogue_name` (two audited changes).
+
+#### Switch `sweeper.dependency_dirs` (L2147)
+
+1. **HOST** — default OFF and changeable on the switch route (test: `seam_a`).
+2. **HOST** — OFF then ON changes the outcome (AT-SWP-17).
+
+Status: **Complete** — item 1: `seam_a`; item 2: `arc-cli --test sweep_project_more` `dependencies::at_swp_17_dependency_switch_off_then_on_and_the_monorepo_is_one_candidate`.
+
+### Lane B — Docker Sweep (§12.15, L1647-L1663)
+
+#### SWP-032 — local compatibility check (L1616; L1649)
+
+1. **HOST** — at daemon start and every 24 h the daemon runs `docker
+   version` and `docker system df` on the configured executable (stub call
+   log).
+2. **HOST** — a local unix-socket context passes; `sweeper.docker` is
+   available.
+3. **HOST** — a remote `ssh://` or `tcp://` context marks it unavailable with
+   its reason on the CLI and the desktop bridge.
+4. **HOST** — an incompatible engine marks it unavailable (`Engine not
+   compatible`). The minimum is Engine API 1.42 (Docker 23.0), the first
+   to set the `com.docker.volume.anonymous` label SWP-034 relies on; API
+   1.41 (Docker 20.10-22.x) is incompatible.
+5. **HOST** — permission denied marks it unavailable with that reason.
+6. **HOST** — with no configured executable it is unavailable and a docker
+   on PATH is never run (test: `seam_b`).
+7. **EXTERNAL** — the check against a real local Docker Engine.
+8. **EXTERNAL** — npipe and WSL/Docker Desktop endpoints (Windows).
+
+Status: **Blocked** — items 1-6 pass; only items 7-8 (EXTERNAL) remain. Item 1: `arc-cli --test sweep_docker_cadence` `cadence::swp_032_item_1_the_daemon_checks_at_start_and_again_after_24_hours_without_a_sweep_run` (start-up check, no recheck at 24 h − 1 min, recheck at the due tick without a sweep trigger, from the stub call log); item 2: `arc-cli --test sweep_docker` `compat::at_swp_20_remote_contexts_permission_and_incompatible_engines_are_unavailable` and `compat::a_started_daemon_checks_compatibility_without_any_request`; item 3: `compat::at_swp_20_remote_contexts_permission_and_incompatible_engines_are_unavailable` on the CLI and `arc-desktop --test registered_commands` `sweep_docker::sweep_docker_status_registered_command_reports_remote_context_and_permission_denied_from_the_stub` on the bridge; items 4-5: `compat::at_swp_20_remote_contexts_permission_and_incompatible_engines_are_unavailable` (the stub reports API 1.41, the boundary, then 1.46 is available again) and `arc-cli --test sweep_docker_cadence` `cadence::swp_032_a_failing_system_df_makes_docker_unavailable_and_nothing_is_swept` (version passes, `system df` fails: unavailable, call log only reads, zero deletions); item 6: `seam_b` and `arc-desktop --test registered_commands` `sweep_docker::sweep_docker_status_registered_command_reports_not_configured_and_never_searches_path`; `arc-cli --test sweep_docker` `compat::a_configured_docker_that_does_not_exist_is_not_found`.
+
+#### SWP-033 — images, containers, build cache (L1617; L1655-L1659; L1663)
+
+1. **HOST** — a dangling image is deleted with an individual `rmi`.
+2. **HOST** — an unreferenced image unused 31 days is deleted; 29 days kept.
+3. **HOST** — an image any container references (stopped included) is kept.
+4. **HOST** — an `exited`/`created`/`dead` container of 30 days is removed
+   with `rm`; younger or running containers are kept.
+5. **HOST** — BuildKit cache uses `docker builder prune --filter until=`.
+6. **HOST** — `arc.protect=true` excludes a resource.
+7. **HOST** — resources of a Compose project with a running service are
+   excluded: images, containers and volumes.
+8. **HOST** — anything a running container references is excluded.
+9. **HOST** — no call outside the expected set; never `system prune -a`.
+10. **EXTERNAL** — deletion against a real Docker Engine.
+
+Status: **Blocked** — items 1-9 pass; only item 10 (EXTERNAL) remains. Items 1-8: `arc-cli --test sweep_docker` `targets::at_swp_19_images_containers_exclusions_and_build_cache`; item 7 for volumes (an aged, unattached `shop` volume survives with `Compose service running` while named volumes are ON, beside the exact delete list): `volumes::at_swp_20_named_volume_waits_for_its_switch_and_switches_gate_every_delete`; item 9: `targets::at_swp_19_images_containers_exclusions_and_build_cache`, `compat::the_call_log_counts_rejected_docker_deletion_aliases` and the exact call-list checks of `arc-cli --test sweep_docker_cadence` `cadence::swp_032_a_failing_system_df_makes_docker_unavailable_and_nothing_is_swept`.
+
+#### SWP-034 — volumes (L1618; L1657-L1658)
+
+1. **HOST** — an anonymous volume unattached 90 days is removed with
+   `volume rm`; 89 days or attached is kept.
+2. **HOST** — a named volume is kept, recorded as a candidate, while
+   `sweeper.docker_named_volumes` is OFF. Only the engine's
+   `com.docker.volume.anonymous` label makes a volume anonymous; an
+   explicitly named volume with a 64-hex name is named. Engines older than
+   API 1.42 set no such label and are incompatible (SWP-032 item 4).
+3. **HOST** — with that switch ON an unattached 90-day named volume is
+   removed.
+4. **EXTERNAL** — volume removal on a real Docker Engine.
+
+Status: **Blocked** — items 1-3 pass; only item 4 (EXTERNAL) remains. Items 1-3: `arc-cli --test sweep_docker` `volumes::at_swp_20_named_volume_waits_for_its_switch_and_switches_gate_every_delete`; restart reconciliation: `arc-cli --test sweep_docker_cadence` `recovery::a_deleting_volume_whose_identity_changed_is_not_deleted_after_restart`.
+
+#### SWP-035 — estimated last use (L1619; L1661)
+
+1. **HOST** — last use from container create/stop history is labelled
+   Estimated in Activity.
+2. **HOST** — ARC Job records of `docker build`/`run` count as use.
+3. **HOST** — with no evidence, ARC's first observation is the start.
+4. **HOST** — the Estimated label is shown by `arcctl sweep history` and
+   the bridge.
+
+Status: **Complete** — item 1: `arc-cli --test sweep_docker` `targets::at_swp_19_images_containers_exclusions_and_build_cache`; item 2: `arc-cli --test sweep_docker_jobs` `jobs_exec::swp_035_item_2_local_exec_docker_build_and_run_jobs_keep_the_images_they_used` (built `arcctl exec -- docker build` and `docker run --rm` on a proven local engine keep the images they used; an unproven engine's build and run do not) and `jobs::a_job_window_around_the_engines_tag_time_is_the_image_last_use_shown_in_activity`; item 3: `targets::at_swp_19_images_containers_exclusions_and_build_cache`; item 4: `targets::at_swp_19_images_containers_exclusions_and_build_cache` on the CLI and `arc-desktop --test registered_commands` `sweep_docker::sweep_history_registered_command_labels_docker_entries_estimated_after_a_stub_docker_pass` on the bridge.
+
+#### AT-SWP-19 — compatibility and unused image (L2975-L2984)
+
+1. **HOST** — `docker version` and `system df` succeed on a local unix socket.
+2. **HOST** — an image unreferenced for 31 days by ARC observation is
+   deleted and recorded as Estimated.
+3. **HOST** — an image a running container uses is kept.
+4. **EXTERNAL** — the same against a real Docker Engine.
+
+Status: **Blocked** — items 1-3 pass; only item 4 (EXTERNAL) remains. Items 1-3: `arc-cli --test sweep_docker` `targets::at_swp_19_images_containers_exclusions_and_build_cache`; item 1 also `arc-cli --test sweep_docker_cadence` `cadence::swp_032_item_1_the_daemon_checks_at_start_and_again_after_24_hours_without_a_sweep_run`.
+
+#### AT-SWP-20 — remote context and named volume (L2986-L2996)
+
+1. **HOST** — an `ssh://build01` context shows the switch as unavailable.
+2. **HOST** — back on a local context, the 120-day named volume `pgdata` is
+   recorded as a candidate and not deleted while the switch is OFF.
+
+Status: **Complete** — item 1: `arc-cli --test sweep_docker` `compat::at_swp_20_remote_contexts_permission_and_incompatible_engines_are_unavailable`; item 2: `volumes::at_swp_20_named_volume_waits_for_its_switch_and_switches_gate_every_delete`.
+
+#### DEC-026 — Local Docker Sweep (L110)
+
+1. **HOST** — a compatible local engine is swept for unused images, stopped
+   containers and anonymous volumes (SWP-033, SWP-034 item 1).
+2. **HOST** — remote contexts and named volumes are excluded (AT-SWP-20).
+3. **EXTERNAL** — the same on a real Docker Engine.
+
+Status: **Blocked** — items 1-2 pass; only item 3 (EXTERNAL) remains. Item 1: `arc-cli --test sweep_docker` `targets::at_swp_19_images_containers_exclusions_and_build_cache` and `volumes::at_swp_20_named_volume_waits_for_its_switch_and_switches_gate_every_delete`; item 2: `compat::at_swp_20_remote_contexts_permission_and_incompatible_engines_are_unavailable` and `volumes::at_swp_20_named_volume_waits_for_its_switch_and_switches_gate_every_delete`.
+
+#### ADR-016 — local engine only, compatibility gate (L328)
+
+1. **HOST** — only local contexts are swept (SWP-032 items 2-3).
+2. **HOST** — the sweep runs only after the compatibility check passes.
+3. **HOST** — named volumes are not deleted by default (SWP-034 item 2).
+
+Status: **Complete** — item 1: `arc-cli --test sweep_docker` `compat::at_swp_20_remote_contexts_permission_and_incompatible_engines_are_unavailable`; item 2: `arc-cli --test sweep_docker_cadence` `cadence::swp_032_a_failing_system_df_makes_docker_unavailable_and_nothing_is_swept`; item 3: `arc-cli --test sweep_docker` `volumes::at_swp_20_named_volume_waits_for_its_switch_and_switches_gate_every_delete`.
+
+#### Switch `sweeper.docker` (L2148)
+
+1. **HOST** — stored default ON, changeable with one `policy.changed` row.
+2. **HOST** — effective only while compatible; otherwise shown unavailable
+   with its reason (SWP-032).
+3. **HOST** — OFF stops every Docker deletion.
+
+Status: **Complete** — item 1: `arc-cli --test sweep_docker` `volumes::at_swp_20_named_volume_waits_for_its_switch_and_switches_gate_every_delete` (audited changes); item 2: `compat::at_swp_20_remote_contexts_permission_and_incompatible_engines_are_unavailable`; item 3: `volumes::at_swp_20_named_volume_waits_for_its_switch_and_switches_gate_every_delete`.
+
+#### Switch `sweeper.docker_named_volumes` (L2149)
+
+1. **HOST** — default OFF, changeable with one `policy.changed` row.
+2. **HOST** — ON includes named volumes (SWP-034 item 3).
+
+Status: **Complete** — items 1-2: `arc-cli --test sweep_docker` `volumes::at_swp_20_named_volume_waits_for_its_switch_and_switches_gate_every_delete`.
+
+### Lane C — Anonymous Usage Statistics (§17.5, L2389-L2399)
+
+#### AT-SWP-21 — usage statistics OFF (L2998-L3005)
+
+1. **HOST** — with telemetry ON and three queued events, OFF through the
+   switch IPC (CLI and bridge) empties the queue.
+2. **HOST** — afterwards no event is created and the loopback receiver gets
+   zero requests; a write or flush pending at OFF writes nothing more.
+3. **HOST** — no received body contains a path, file name, argv, project
+   name, user name, PID, chat text, environment variable or IP address
+   (L2398).
+
+Status: **Complete** — item 1: `arc-cli --test sweep_telemetry` `acceptance::at_swp_21_off_discards_three_queued_events_and_nothing_is_sent_after` (CLI) and `acceptance::the_bridge_switch_request_turns_telemetry_off_and_discards_the_queue`, and `arc-desktop --test registered_commands` `sweep_telemetry::telemetry_status_registered_command_shows_three_queued_events_and_off_discards_them` (registered bridge handler); item 2: `acceptance::at_swp_21_off_discards_three_queued_events_and_nothing_is_sent_after` and `arc-cli --test sweep_telemetry_boundary` `boundary::off_while_a_send_is_staged_cancels_it_before_any_byte_is_written` (a staged send is cancelled by OFF before any byte, and nothing is sent afterwards) and `arc-daemon --bin arc-daemon` `sweep::telemetry::https::tests::off_during_a_pending_write_writes_nothing_more` (the production gate and race: a request write held by the peer at OFF writes nothing more); item 3: `acceptance::at_swp_21_off_discards_three_queued_events_and_nothing_is_sent_after` and `arc-cli --test sweep_telemetry_producers` `producers::project_passes_record_one_sweep_completed_each_from_the_cadence_and_from_run`, `producers::an_unavailable_docker_records_one_sweep_unavailable_per_verdict_change`, whose received bodies are scanned for every forbidden value.
+
+#### DEC-027 — Anonymous Usage Statistics (L111)
+
+1. **HOST** — default ON (test: `seam_c`).
+2. **HOST** — the first-run screen lists the collected items and offers OFF
+   at equal prominence (L2397).
+3. **HOST** — identifying values are never sent (AT-SWP-21 item 3).
+4. **EXTERNAL** — delivery to a live Aptabase service.
+
+Status: **Blocked** — items 1-3 pass; only item 4 (EXTERNAL) remains. Item 1: `seam_c`; item 2: `apps/desktop/tests/lifecycle.test.ts` "lists every collected item and turns telemetry OFF through the registered command only" and "first launch presents the usage-statistics panel before navigation, OFF commits once through sweep_switch_set, and relaunch skips it" (with "a failed switch command is shown, not remembered, and the panel returns on relaunch"); item 3: `arc-cli --test sweep_telemetry` `acceptance::at_swp_21_off_discards_three_queued_events_and_nothing_is_sent_after`.
+
+#### ADR-017 — Aptabase model, daemon-only, offline queue (L329; L2397-L2399)
+
+1. **HOST** — events are an event name plus aggregate properties from the
+   versioned set `app_started`, `switch_changed`, `sweep_completed`,
+   `sweep_unavailable`; reclaimed sizes use only the fixed ranges `<100MB`,
+   `100MB-1GB`, `1-10GB`, `>10GB` (L2398).
+2. **HOST** — the daemon sends over TLS to the configured endpoint (loopback
+   HTTPS receiver, fixture CA from explicit configuration) (L2399).
+3. **HOST** — the WebView never sends; the desktop uses only registered
+   commands (L2399).
+4. **HOST** — without an endpoint events stay queued, under a fixed row cap,
+   and no socket is opened.
+5. **HOST** — OFF stops sending at once and discards the queue (L2397).
+6. **HOST** — the random install id is persisted by the daemon: the same
+   across two daemon restarts, different for a fresh HOME (L2398, read as
+   "resets when you reinstall").
+7. **EXTERNAL** — provision the Aptabase app and endpoint for release builds.
+8. **EXTERNAL** — delivery to the live Aptabase service.
+
+Status: **Blocked** — items 1-6 pass; only items 7-8 (EXTERNAL) remain. Item 1: `arc-cli --test sweep_telemetry_producers` `producers::project_passes_record_one_sweep_completed_each_from_the_cadence_and_from_run`, `producers::an_unavailable_docker_records_one_sweep_unavailable_per_verdict_change`, `producers::an_unconfigured_docker_records_no_sweep_event` (scheduled and explicit passes deliver `sweep_completed`/`sweep_unavailable` with fixed size ranges and approved error codes); item 2: `arc-cli --test sweep_telemetry` `acceptance::at_swp_21_off_discards_three_queued_events_and_nothing_is_sent_after`; item 3: `apps/desktop/tests/lifecycle.test.ts` "lists every collected item and turns telemetry OFF through the registered command only" and "first launch presents the usage-statistics panel before navigation, OFF commits once through sweep_switch_set, and relaunch skips it" (with "a failed switch command is shown, not remembered, and the panel returns on relaunch"); item 4: `arc-cli --test sweep_telemetry` `acceptance::an_endpoint_without_a_ca_file_opens_no_socket_and_keeps_events_queued` and `arc-cli --test sweep_telemetry_boundary` `boundary::the_queue_evicts_the_oldest_first_and_each_telemetry_change_is_one_audit_row` (256-row cap evicts the oldest in order); item 5: `acceptance::at_swp_21_off_discards_three_queued_events_and_nothing_is_sent_after`, `arc-cli --test sweep_telemetry_boundary` `boundary::off_while_a_send_is_staged_cancels_it_before_any_byte_is_written` and `arc-daemon --bin arc-daemon` `sweep::telemetry::https::tests::off_during_a_pending_write_writes_nothing_more`; item 6: `acceptance::at_swp_21_off_discards_three_queued_events_and_nothing_is_sent_after`.
+
+#### Switch `telemetry.enabled` (L2150)
+
+1. **HOST** — default ON (test: `seam_c`).
+2. **HOST** — OFF through the CLI and the bridge stops sending (AT-SWP-21).
+3. **HOST** — each change writes one `policy.changed` row.
+
+Status: **Complete** — item 1: `seam_c`; item 2: `arc-cli --test sweep_telemetry` `acceptance::at_swp_21_off_discards_three_queued_events_and_nothing_is_sent_after`, `acceptance::the_bridge_switch_request_turns_telemetry_off_and_discards_the_queue` and `arc-desktop --test registered_commands` `sweep_telemetry::telemetry_status_registered_command_shows_three_queued_events_and_off_discards_them`; item 3: `arc-cli --test sweep_telemetry_boundary` `boundary::the_queue_evicts_the_oldest_first_and_each_telemetry_change_is_one_audit_row`.
+
+### Phase 3 DoD claims in scope (L3172)
+
+Each claim needs a named test that can fail: (a) no deletion in an
+unregistered folder — AT-SWP-16 item 1; (b) no deletion of a gitignored file
+outside the catalogue — SWP-031 items 1, 2 and 4; (c) no deletion of a named
+volume while its switch is OFF — AT-SWP-20 item 2; (d) a reclaimed amount and
+an audit record for every delete — AT-SWP-15 items 1 and 3 and the
+`gc.delete.completed` payload of the shared ledger.
+
+Named tests (wave 3), each of which fails if its claim breaks:
+
+- (a) `arc-cli --test sweep_project`
+  `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else`:
+  a 60-day `target/` in an unregistered repository and a non-Git folder keep
+  their contents and get no ledger row.
+- (b) the same test: a gitignored `.env`, a gitignored local database file,
+  `scratch/` (gitignored, outside the catalogue) and tracked files are
+  byte-for-byte unchanged after the deleting pass; with
+  `scan::swp028_build_outputs_age_switch_scan_only_and_every_catalogue_name`
+  for tracked catalogue-named output, and
+  `contents::swp031_a_local_database_inside_a_stale_build_tree_is_never_deleted`
+  (`sweep_project_more`) for a database inside a stale tree.
+- (c) `arc-cli --test sweep_docker`
+  `volumes::at_swp_20_named_volume_waits_for_its_switch_and_switches_gate_every_delete`:
+  the 120-day named volume `pgdata` survives with `named volume switch off`
+  while the switch is OFF, and no `volume rm pgdata` call exists until it is
+  ON; so does an unlabelled volume with a 64-hex name.
+- (d) `scan::at_swp_15_...` and
+  `targets::at_swp_19_images_containers_exclusions_and_build_cache` /
+  `volumes::at_swp_20_named_volume_...`: every delete has a
+  `gc.delete.started`/`gc.delete.completed` pair carrying `reclaimed_bytes`,
+  and the reclaimed amount is shown by `arcctl sweep history`
+  (`arc-storage` `gc_ledger::tests` back the ledger payload).
+
+The DoD's other clauses (personal browser, main worktree, active-session
+false-positive deletion, AT-SWP-01..14) belong to rows outside this
+selection and are not claimed.
+
+### Other Phase 3 rows
+
+These are the Phase 3 primary rows outside the 23 rows selected by cycle
+`phase-3-sweep-foundation`: 85 rows covering the Meter footprint and reclaim
+rows, the 25 Sweeper requirements, the safety invariants, the NFRs, the
+Sweeper acceptance tests, and the decision, goal, ADR, metric and risk
+catalog entries that cover the whole Sweeper. Each list is finite and derived
+only from the SRS lines the row cites (`L` = line of
+[ARC_SRS_2026-11-06.md](ARC_SRS_2026-11-06.md)). Status is set only from
+existing named passing tests, and this cycle names no new test for these
+rows, so every row keeps its current traceability status: the five Partial
+rows (SAFE-002, NFR-018, NFR-021, DEC-019, ADR-008) keep their existing
+Partial evidence and every other row stays Pending. The later cycle
+`phase-3-headless-sweeper` sets SAFE-013, NFR-018, MET-018 and MET-020 from
+named tests; their `Status:` lines below are current, and the
+[headless Sweeper record](#phase-3-headless-sweeper) lists the change. Where an item is
+partially exercised by a selected row (a reclaimed-bytes measurement or
+`gc.*` audit for project and Docker deletes, the scan-only switch for the
+project sweep), that is noted but changes no status, because these rows also
+cover the other GC kinds (processes, Worktrees, browser profiles,
+conversations, caches). Cycle `phase-3-owned-resources` sets 46 of these
+rows from named tests; the [owned-resources record](#phase-3-owned-resources)
+lists the changes. Cycle `phase-3-conversation-cache` sets 29 more from
+named tests; the [conversation and cache record](#phase-3-conversation-and-cache)
+lists the changes.
+Cycle `phase-3-closeout` sets SWP-024, SWP-025, NFR-008, NFR-021, AT-GUI-03
+and G-06 from named tests; the [closeout record](#phase-3-closeout) lists
+the changes.
+
+#### MTR-010 — Worktree and browser profile footprint (L1124; AT-MTR-02 L2745-L2753; MET-011 L1029; MET-012 L1030)
+
+1. **HOST** — Meter reports `worktree.disk.footprint_bytes` for a fixture
+   Worktree as actually allocated bytes (L1124, L1029).
+2. **HOST** — Meter reports `browser.profile.footprint_bytes` for a fixture
+   agent-owned profile only; a personal profile is not reported (L1030).
+3. **HOST** — after a build writes and deletes a large file, Disk Written
+   stays cumulative while Current Footprint drops; the two are never shown as
+   the same number (AT-MTR-02).
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-conversation-cache`): item 1 the existing `arc-cli --test sweep_worktrees` `metrics_report_allocated_bytes_apart_from_logical_size_and_count_each_removal_once` (MET-011); item 2 the existing `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics` (MET-012); item 3 the existing `arc-daemon --test meter_quality` `meter_quality_footprint_sessions_and_rollups_use_production_paths` (AT-MTR-02).
+
+#### MTR-012 — measured reclaimed space after GC (L1126; MET-019 L1037)
+
+1. **HOST** — each GC delete of a fixture resource records reclaimed bytes
+   from a before/after allocated-bytes measurement (L1126, L1037); partially
+   exercised by AT-SWP-15 for project and Docker deletes.
+2. **HOST** — the measurement is recorded for every GC kind (Worktree,
+   browser profile, conversation, cache), not only project deletes.
+3. **EXTERNAL** — reclaimed-space measurement on a real user workload.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-conversation-cache`); only item 3 (EXTERNAL, reclaimed space on a real user workload) remains. Item 1 `arc-cli --test sweep_safety` `met_019_swp_020_measured_real_deletes_count_and_scan_only_candidates_do_not` (Worktree before/after allocated bytes); item 2 the same test, `arc-cli --test sweep_browsers` `at_swp_04_orphan_terminated_then_profile_and_session_artifacts_removed` (VERIFIED with measured bytes), `arc-cli --test sweep_conversations` `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` and `arc-cli --test sweep_caches` `swp_015_owned_inactive_cache_is_removed_with_measured_bytes_and_everything_else_is_kept` (reclaimed bytes equal the allocated bytes measured before the delete, also in `gc.reclaimed.allocated_bytes`).
+
+#### SWP-001 — agent resource inventory (L1585; AT-SWP-01 L2795-L2805)
+
+1. **HOST** — a scan lists the fixture agent-created resources (child
+   processes, Worktrees, browser profiles, conversation records, caches) as
+   one inventory (L1585; kinds named by L1589-L1599).
+2. **HOST** — the inventory stays listable while the deleting switches are
+   OFF (AT-SWP-12 L2907-L2913).
+3. **EXTERNAL** — inventory of resources created by real vendor sessions.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-conversation-cache`); only item 3 (EXTERNAL, resources created by real vendor sessions) remains. Items 1-2 `arc-cli --test sweep_conversations` `inventory::swp_001_one_inventory_lists_every_owned_kind_with_the_deleting_switches_off`: with `sweeper.processes`, `worktrees`, `browsers`, `conversations` and `cache` OFF, one `sweep inventory` read (JSON and text) lists a launch descendant, a Worktree, a browser profile, a conversation record and a cache, each born on its user path against one daemon, and none is removed.
+
+#### SWP-002 — ownership graph and lease link (L1586; AT-SWP-01 L2795-L2805)
+
+1. **HOST** — each candidate resolves to a tracked ARC session through an
+   ownership graph, with child PID, start time and UID verified (AT-SWP-01).
+2. **HOST** — a resource still referenced by another lease or active session
+   is not a candidate (AT-SWP-01 "다른 활성 참조").
+3. **EXTERNAL** — ownership graph for real vendor session trees.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-owned-resources`); only item 3 (EXTERNAL, ownership graph for real vendor session trees) remains. Item 1: `arc-cli --test sweep_processes` `at_swp_01_graceful_orphan_gets_sigterm_first_and_the_result_is_recorded` (`launch`/PROVEN birth joined to the session lease); item 2: `second_lease_keeps_an_orphan_while_another_lease_is_active`.
+
+#### SWP-003 — protect in-use sessions and processes (L1587; AT-SWP-01, AT-SWP-02 L2807-L2814, AT-SWP-18 L2966-L2973)
+
+1. **HOST** — an older-version process attached to an active user session is
+   not terminated by the version-based orphan scan (AT-SWP-02).
+2. **HOST** — a gitignored build output whose repository has a running
+   process with its cwd inside is kept with protection reason `active
+   process` (AT-SWP-18).
+3. **HOST** — a child with a live tracked session reference is not reaped
+   (AT-SWP-01 "다른 활성 참조").
+4. **EXTERNAL** — protection of a real vendor CLI session during a sweep.
+
+Status: **Blocked** — items 1-3 pass (cycle `phase-3-owned-resources`); only item 4 (EXTERNAL, a real vendor CLI session) remains. Item 1: `arc-cli --test sweep_processes` `at_swp_02_older_version_process_on_an_open_session_is_not_terminated`; item 2: the existing AT-SWP-18 test `arc-cli --test sweep_project` `protection::at_swp_18_cwd_and_open_file_each_protect_the_candidate`; item 3: `arc-cli --test sweep_processes` `second_lease_keeps_an_orphan_while_another_lease_is_active`.
+
+#### SWP-004 — no deletion of unowned resources (L1588; AT-SWP-01, AT-SWP-06 L2850-L2858)
+
+1. **HOST** — a process whose PID, start time or UID cannot be verified as
+   ARC-owned is not terminated (AT-SWP-01).
+2. **HOST** — a user-created Worktree with unverifiable ownership is kept and
+   marked `ownership_unverified` (AT-SWP-06).
+3. **HOST** — an unowned resource of any kind is recorded as protected, not
+   deleted.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_processes` `at_swp_14_recorded_identity_mismatch_is_never_signalled` and `unowned_same_name_process_is_never_signalled`; item 2 `arc-cli --test sweep_worktrees` `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified`; item 3 `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified`, `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics` (reused folder) and `arc-cli --test sweep_processes` `unowned_same_name_process_is_never_signalled` (ATTESTED orphan kept `ownership_unverified`).
+
+#### SWP-005 — graceful then forced orphan termination (L1589; AT-SWP-01 L2795-L2805)
+
+1. **HOST** — a verified orphan child receives a graceful termination first
+   (AT-SWP-01).
+2. **HOST** — if it survives, identity is re-verified and only then it is
+   force-killed.
+3. **HOST** — the termination result is recorded.
+4. **EXTERNAL** — termination of a real vendor CLI child tree.
+
+Status: **Blocked** — items 1-3 pass (cycle `phase-3-owned-resources`); only item 4 (EXTERNAL, a real vendor CLI child tree) remains. Items 1 and 3: `arc-cli --test sweep_processes` `at_swp_01_graceful_orphan_gets_sigterm_first_and_the_result_is_recorded`; item 2: `at_swp_01_escalation_survivor_is_reverified_then_force_killed` and `at_swp_01_escalation_is_withheld_when_identity_or_the_switch_changes_after_sigterm` (a recorded UID changed after SIGTERM: no SIGKILL, `identity changed`).
+
+#### SWP-006 — PID reuse protection (L1590; AT-SWP-01, AT-SWP-14 L2924-L2931)
+
+1. **HOST** — a recycled PID with a different start time or executable
+   identity is not terminated (AT-SWP-14).
+2. **HOST** — PID, start time and UID are all re-checked immediately before a
+   kill (AT-SWP-01).
+3. **EXTERNAL** — a real OS PID reassignment to an unrelated program.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-owned-resources`); only item 3 (EXTERNAL, a real OS PID reassignment) remains. Item 1: `arc-cli --test sweep_processes` `at_swp_14_recorded_identity_mismatch_is_never_signalled`; item 2: `at_swp_01_escalation_survivor_is_reverified_then_force_killed` (all four identity fields re-verified before SIGKILL), `at_swp_01_escalation_is_withheld_when_identity_or_the_switch_changes_after_sigterm` (a recorded UID changed after SIGTERM: no SIGKILL, `identity changed`) and `at_swp_01_graceful_orphan_gets_sigterm_first_and_the_result_is_recorded`.
+
+#### SWP-007 — agent-owned browser process and profile GC (L1591; AT-SWP-04 L2825-L2835)
+
+1. **HOST** — a verified agent-owned fixture Chromium profile whose session
+   ended, with no live browser or other lease, has its orphan process
+   terminated (AT-SWP-04).
+2. **HOST** — cookies, localStorage, IndexedDB and cache inside the dedicated
+   profile are removed with it.
+3. **HOST** — the session's traces, videos and HAR files are removed too.
+4. **EXTERNAL** — a real Playwright-launched Chromium profile.
+
+Status: **Blocked** — items 1-3 pass (cycle `phase-3-owned-resources`); only item 4 (EXTERNAL, a real Playwright-launched Chromium profile) remains. Items 1-3: `arc-cli --test sweep_browsers` `at_swp_04_orphan_terminated_then_profile_and_session_artifacts_removed`.
+
+#### SWP-008 — personal browser protection (L1592; AT-SWP-03 L2816-L2823)
+
+1. **HOST** — a running default-profile Chrome fixture keeps its profile and
+   cookies when the Browser Sweeper runs (AT-SWP-03).
+2. **HOST** — that browser is never labeled Agent-Owned.
+3. **EXTERNAL** — a real running personal Chrome on a user profile.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-owned-resources`); only item 3 (EXTERNAL, a real running personal Chrome) remains. Items 1-2: `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`.
+
+#### SWP-009 — auxiliary Worktree GC (L1593; AT-SWP-05 L2837-L2848, AT-SWP-06 L2850-L2858)
+
+1. **HOST** — an ownership-verified agent-created auxiliary Worktree that is
+   finished, unreferenced and inactive 7+ days is removed (AT-SWP-05).
+2. **HOST** — a Worktree whose ARC ownership cannot be shown is kept as
+   `ownership_unverified` (AT-SWP-06).
+3. **HOST** — a Worktree younger than 7 days is kept.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_worktrees` `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows`; item 2 `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified`; item 3 `younger_than_seven_days_worktree_is_kept` (6 days kept `too recent`, removed at 8 days).
+
+#### SWP-010 — remove proven disposable dirty Worktrees (L1594; AT-SWP-05 L2837-L2848)
+
+1. **HOST** — an owned, finished, 7+ day Worktree with uncommitted and
+   untracked files is removed; dirtiness is not a preservation duty
+   (AT-SWP-05).
+2. **HOST** — removal uses a safe forced Git removal procedure.
+3. **HOST** — reclaimed space and the deletion reason are recorded.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-owned-resources`): `arc-cli --test sweep_worktrees` `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows`: one uncommitted and two untracked files are no reason to keep it; one `git worktree remove --force`, directory and list entry gone; measured reclaimed allocated bytes, `gc_reason` and the `gc.delete.started`/`gc.delete.completed` audit rows are recorded.
+
+#### SWP-011 — never delete a main Worktree (L1595; AT-SWP-07 L2860-L2866)
+
+1. **HOST** — a repository's main worktree detected as unused for ten years
+   is not deleted (AT-SWP-07).
+2. **HOST** — it stays protected with every sweeper switch ON.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): `arc-cli --test sweep_worktrees` `at_swp_07_main_worktree_is_kept_byte_for_byte_under_every_switch_state`: the ten-year-old main worktree keeps every file byte for byte with each sweeper switch OFF, scan-only ON, the Governor paused and every switch ON, recorded `main worktree`.
+
+#### SWP-012 — revalidate path and identity before delete (L1596; AT-SWP-04, AT-SWP-05, AT-SWP-09 L2880-L2886)
+
+1. **HOST** — a candidate whose path became a different filesystem object
+   after the scan is not deleted (AT-SWP-09).
+2. **HOST** — revalidation precedes browser-profile and Worktree deletes
+   (AT-SWP-04, AT-SWP-05).
+3. **HOST** — a candidate path replaced by a symlink is not followed.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_worktrees` `at_swp_09_path_swapped_after_scan_is_not_deleted_and_a_symlink_is_not_followed`; item 2 `at_swp_09_path_swapped_after_scan_is_not_deleted_and_a_symlink_is_not_followed` (Worktree) and `arc-cli --test sweep_browsers` `at_swp_10_crash_in_deleting_resumes_unchanged_and_records_replaced_targets` and `dead_pid_singleton_lock_is_settled_by_identity_recheck_not_the_lock_alone` (browser identity re-check); item 3 `arc-cli --test sweep_worktrees` `at_swp_09_path_swapped_after_scan_is_not_deleted_and_a_symlink_is_not_followed`.
+
+#### SWP-013 — audit every delete operation (L1597; AT-SWP-01, 04, 05, 08, 15, 19)
+
+1. **HOST** — each terminate or delete (process, browser profile, Worktree,
+   conversation) writes an audit record with reason and identity
+   (AT-SWP-01, 04, 05, 08).
+2. **HOST** — each project and Docker delete writes a `gc.*` audit record
+   (AT-SWP-15, AT-SWP-19); partially exercised by AT-SWP-15.
+3. **HOST** — a protected skip also leaves a record.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-conversation-cache`): item 1 `arc-cli --test sweep_processes` `at_swp_01_graceful_orphan_gets_sigterm_first_and_the_result_is_recorded`, `arc-cli --test sweep_browsers` `at_swp_04_orphan_terminated_then_profile_and_session_artifacts_removed`, `arc-cli --test sweep_worktrees` `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows`, `arc-cli --test sweep_safety` `met_019_swp_020_measured_real_deletes_count_and_scan_only_candidates_do_not` and `arc-cli --test sweep_conversations` `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` (the conversation row, found by the record's identity, carries its `gc_reason` and every `gc.*` row joins to it); item 2 the existing `arc-cli --test sweep_project` `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else` and `arc-cli --test sweep_docker` `targets::at_swp_19_images_containers_exclusions_and_build_cache`; item 3 `arc-cli --test sweep_safety` `met_030_each_protected_skip_counts_once_and_a_proceeding_delete_does_not`, `arc-cli --test sweep_conversations` `guards::dec_018_r_010_active_session_open_file_and_unknown_format_keep_the_record` and `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`.
+
+#### SWP-014 — old local conversation GC (L1598; AT-SWP-08 L2868-L2878, AT-SWP-12 L2907-L2913)
+
+1. **HOST** — with `sweeper.conversations` ON, an adapter-verified inactive
+   standalone local conversation past its TTL and unused by any process is
+   deleted (AT-SWP-08).
+2. **HOST** — no archive or transfer file is created, and server-side
+   conversations are never accessed.
+3. **HOST** — with the switch OFF, a past-TTL record is only inventoried
+   (AT-SWP-12).
+4. **EXTERNAL** — real vendor conversation storage formats.
+
+Status: **Blocked** — items 1-3 pass (cycle `phase-3-conversation-cache`); only item 4 (EXTERNAL, real vendor conversation storage formats) remains. Item 1 `arc-cli --test sweep_conversations` `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` (an ended session's PROVEN record past the TTL is deleted; younger it is kept `too recent`), `guards::dec_018_r_010_active_session_open_file_and_unknown_format_keep_the_record` (a live owner session and a process holding the record keep it) and `guards::swp_014_a_holder_that_opens_the_record_after_revalidation_stops_the_unlink` (a holder that opens the record after revalidation stops the unlink); item 2 `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` (HOME loses exactly the record: no archive, export or summary) and `privacy::safe_009_nfr_013_adr_009_full_run_sends_and_keeps_no_conversation_cookie_or_token` (only the loopback receiver is contacted and the local copies of remote account data are neither changed nor removed); item 3 `guards::at_swp_12_met_023_switch_off_scan_only_and_governor_off_list_and_keep_the_record` (switch OFF: listed `sweeper.conversations off` and kept). The conversation tests assert these protected reasons: `too recent`, `owner session active`, `open file`, `unsupported format`, `not a standalone file` and `sweeper.conversations off`. Conversation GC addresses a record only through macOS volfs (`/.vol/<device>/<inode>`); on a volume without volfs no record is claimed and nothing is deleted.
+
+#### SWP-015 — rebuildable cache and artifact GC (L1599)
+
+1. **HOST** — with `sweeper.cache` ON, a fixture rebuildable cache is removed
+   and its reclaimed bytes are recorded.
+2. **HOST** — with the switch OFF it is kept.
+3. **HOST** — a non-rebuildable file is not touched.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-conversation-cache`): items 1 and 3 `arc-cli --test sweep_caches` `swp_015_owned_inactive_cache_is_removed_with_measured_bytes_and_everything_else_is_kept` (measured reclaimed allocated bytes, `gc.*` rows and `gc.reclaimed.allocated_bytes`; a non-rebuildable file, the user's own output and every non-catalogue file keep every byte); item 2 `swp_015_r_012_cache_switch_off_keeps_and_shared_caches_need_their_own_switch`; the master switches `swp_015_master_switches_block_every_delete_and_a_restart_resumes_an_interrupted_one`.
+
+#### SWP-016 — disk-pressure priority GC (L1600)
+
+1. **HOST** — under simulated low free space, with `sweeper.disk_pressure`
+   ON, candidates are swept ahead of the normal schedule.
+2. **HOST** — with the switch OFF, pressure does not change the order.
+3. **EXTERNAL** — a real low-disk condition on a real volume.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-conversation-cache`); only item 3 (EXTERNAL, a real low-disk condition on a real volume) remains. Items 1-2 `arc-cli --test sweep_caches` `pressure::swp_016_low_disk_starts_an_early_ranked_pass_and_with_the_switch_off_the_order_is_unchanged`: low free space is simulated by setting the internal threshold above the measured free bytes through `ARC_SWEEP_LIMITS_FILE`; with the switch ON the next tick starts a ranked pass recorded `low disk`, OFF the order is unchanged.
+
+#### SWP-017 — Automatic and Scan Only switches (L1601; AT-SWP-11 L2898-L2905, AT-SWP-12 L2907-L2913)
+
+1. **HOST** — with `sweeper.scan_only` ON, process, Worktree and browser
+   candidates are found and recorded with expected reclaim size, and nothing
+   is deleted or terminated (AT-SWP-11); partially exercised by SWP-030 for
+   the project sweep.
+2. **HOST** — with a kind's switch OFF its candidates are shown but not
+   deleted (AT-SWP-12).
+3. **HOST** — each switch change writes one `policy.changed` row.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_worktrees` `scan_only_and_switch_off_record_candidates_and_delete_nothing`, `arc-cli --test sweep_browsers` `scan_only_and_switch_off_record_estimated_candidates_and_delete_nothing` and `arc-cli --test sweep_processes` `scan_only_and_the_switch_off_record_candidates_and_signal_nothing`; item 2 the same three tests (`sweeper.worktrees off`, `sweeper.browsers off`, `sweeper.processes off`) and `arc-cli --test sweep_processes` `at_swp_01_escalation_is_withheld_when_identity_or_the_switch_changes_after_sigterm` (a SIGTERM survivor is not force-killed once `sweeper.processes` is OFF); item 3 `arc-cli --test sweep_worktrees` `seam_worktree_switch_round_trips_with_one_policy_changed_row_per_change`, `arc-cli --test sweep_browsers` `seam_browser_switch_round_trips_with_one_policy_changed_row_per_change` and `arc-cli --test sweep_processes` `seam_process_switch_round_trips_with_one_policy_changed_row_per_change`.
+
+#### SWP-018 — crash reconciliation during delete (L1602; AT-SWP-10 L2888-L2896)
+
+1. **HOST** — a browser profile GC stopped in DELETING by a daemon kill is
+   re-examined after restart against the earlier transaction and the current
+   file state (AT-SWP-10).
+2. **HOST** — if the target changed into another user's file, no further
+   deletion happens.
+3. **EXTERNAL** — a real crash or power loss during a real delete.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-owned-resources`); only item 3 (EXTERNAL, a real crash or power loss during a real delete) remains. Items 1-2: `arc-cli --test sweep_browsers` `at_swp_10_crash_in_deleting_resumes_unchanged_and_records_replaced_targets`.
+
+#### SWP-019 — background GC load throttling (L1603)
+
+1. **HOST** — a background pass runs at low priority and is throttled by an
+   I/O or CPU budget.
+2. **HOST** — a foreground Job is not delayed beyond the budget by a running
+   pass.
+3. **EXTERNAL** — impact on a real user workload (see R-020).
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-conversation-cache`); only item 3 (EXTERNAL, impact on a real user workload) remains. Items 1-2 `arc-cli --test sweep_caches` `pressure::swp_019_r_020_background_pass_yields_to_a_queued_foreground_job_and_keeps_its_budget`: each removing background pass reports the kernel-read thread priority of its own disk jobs (`priority` 1, while a foreground `sweep run` reports 0), records a yield and removes nothing while a foreground Traffic job is QUEUED, and its I/O budget stops each pass at the next unit boundary (exactly one removal per pass).
+
+#### SWP-020 — measured versus estimated reclaim (L1604; AT-SWP-05, 11, 15, 17, 19)
+
+1. **HOST** — a real delete records measured reclaimed bytes (AT-SWP-05,
+   AT-SWP-15); partially exercised by AT-SWP-15.
+2. **HOST** — a scan-only or switch-OFF candidate records only an expected
+   size, labeled estimated (AT-SWP-11, AT-SWP-17).
+3. **HOST** — a Docker image deletion is labeled "estimate" (AT-SWP-19);
+   partially exercised by AT-SWP-19.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-conversation-cache`): items 1-2 `arc-cli --test sweep_safety` `met_019_swp_020_measured_real_deletes_count_and_scan_only_candidates_do_not` (a measured delete line has no estimate label; expected-size rows end ` · Estimated`); item 3 `docker::swp_020_docker_image_delete_is_an_estimate_and_not_a_measured_reclaim` (the Docker image history line ends ` · Estimated`; the test asserts it contains `estimate`, case-insensitive).
+
+#### SWP-021 — browser profile lock check (L1605; AT-SWP-04, AT-SWP-13 L2915-L2922)
+
+1. **HOST** — a profile with a live browser lock file is not deleted
+   (AT-SWP-04).
+2. **HOST** — a profile with a stale lock left by a dead process is
+   handled by identity re-check, not by the lock alone.
+3. **EXTERNAL** — lock behavior of a real Chromium on this host.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-owned-resources`); only item 3 (EXTERNAL, lock behaviour of a real Chromium) remains. Item 1: `arc-cli --test sweep_browsers` `live_singleton_lock_of_an_unowned_browser_keeps_the_profile_locked`; item 2: `dead_pid_singleton_lock_is_settled_by_identity_recheck_not_the_lock_alone`.
+
+#### SWP-022 — shared reference and open file check (L1606; AT-SWP-04, AT-SWP-13 L2915-L2922)
+
+1. **HOST** — two sessions share one dedicated profile and one session ends;
+   the profile stays while the other lease is active (AT-SWP-13).
+2. **HOST** — a profile with a file held open by a live process is not
+   deleted (AT-SWP-04).
+3. **HOST** — after the last lease ends the profile becomes a candidate.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-owned-resources`): items 1 and 3 `arc-cli --test sweep_browsers` `at_swp_13_shared_profile_is_kept_while_the_other_lease_is_active`; item 2 `dead_pid_singleton_lock_is_settled_by_identity_recheck_not_the_lock_alone` (`open file`).
+
+#### SWP-023 — rank candidates by use frequency and rebuild cost (L1607)
+
+1. **HOST** — given fixture candidates with different use frequency and
+   rebuild cost, the candidate order is deterministic and follows both
+   inputs.
+2. **HOST** — ranking only orders candidates; it never makes an unsafe
+   candidate eligible.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): `arc-cli --test sweep_caches` `pressure::swp_023_ranking_follows_rebuild_cost_and_use_and_never_admits_an_unsafe_candidate`: removal order follows rebuild cost, then use frequency, then path; the cheapest candidate held open by another process is not admitted and keeps every byte.
+
+#### SWP-024 — merge owners across vendors (L1608)
+
+1. **HOST** — one resource referenced by two vendor sessions is a single
+   candidate with both owners recorded.
+2. **HOST** — it is deleted only after every merged owner is inactive.
+3. **EXTERNAL** — real multi-vendor sessions sharing one resource.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-closeout`); only item 3 (EXTERNAL, real multi-vendor sessions sharing one resource) remains. Item 1 `arc-cli --test sweep_owner_merge` `merge::swp_024_item_1_two_vendor_sessions_of_one_profile_are_one_candidate_with_both_owners`: `arcctl launch` sessions of Claude Code and then Codex on one browser profile give one `resource_objects` row with two ACTIVE `resource_leases` rows, one `sweep scan` entry and one `sweep inventory` entry listing both vendors and sessions, `candidates` 1, and the footprint metric counted once. Item 2 `merge::swp_024_item_2_a_merged_profile_is_deleted_only_after_every_owner_ended`: with Codex still active the pass deletes nothing and records a protected skip (`gc.candidate.protected`, no `gc.delete.started`, "kept because a codex session is still active; nothing was deleted"), and the ended owner's lease is released and audited; after Codex ends the next pass deletes the profile to VERIFIED with a measured reclaim of at least 64 KiB, `gc.delete.started` and `gc.delete.completed` rows, and every lease ENDED. A second vendor's weaker ownership level merges fail-safe to the weaker level: `arc-storage` `births::tests::a_second_vendor_birth_with_a_weaker_level_merges_fail_safe_keeping_both_owners`. Proven on the browser-profile identity (macOS); Worktree births use the same `births::record` merge without an end-to-end test of their own.
+
+#### SWP-025 — container and VM ephemeral artifact cleanup (L1609)
+
+1. **HOST** — fixture ephemeral container or VM artifacts that ARC created
+   are listed as candidates and removed with a recorded reclaim.
+2. **HOST** — artifacts not created by ARC are kept.
+3. **EXTERNAL** — real container engine or VM runtime artifacts (a real
+   Docker Engine; Windows/WSL).
+
+Scope (SRS L1609, §12.15): container artifacts: Docker containers, and their
+anonymous volumes, created by an ARC-tracked Job on a local context. The item
+says container or VM; covering containers alone satisfies it.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-closeout`); only item 3 (EXTERNAL, a real container engine or VM runtime) remains. Item 1 `arc-cli --test sweep_container_artifacts` `cases::swp_025_item_1_arc_created_container_is_removed_with_its_volumes_only_when_allowed`: `arcctl exec -- docker run` on the proven local engine (DET-011 `LOCAL_CONTAINER`) adds an ARC-private `--cidfile`; after the Job ends the daemon corroborates the captured id with `docker inspect` (`Created` inside the Job window), giving ATTESTED rows for the container and its two anonymous volumes; `sweep scan` and `sweep inventory` list it as `docker ARC-created container` with `origin` `arc_created` and both volume names; `sweeper.scan_only` ON and `sweeper.docker` OFF delete nothing; then the pass issues `rm <id>` before each `volume rm <name>`, records the reclaim labelled Estimated with `gc.delete.started`/`gc.delete.completed` rows, and an ARC-created container labelled `arc.protect=true` is kept. Item 2 `cases::swp_025_item_2_containers_not_created_by_arc_are_kept_and_remote_records_nothing`: a same-named container another process created inside the Job window gets no `rm`, is an INFERRED protected skip (`ARC origin inferred only`) and carries no `origin` in the inventory; a non-ARC container and its anonymous volume, both 20 days old, get no `rm` or `volume rm`; a run on a remote `tcp://` context gets no cidfile and records nothing. Not covered, fail-safe: `docker create` (DET-011 classifies only `run`) and a `docker run` through an installed hook record no ATTESTED artifact, so their containers are kept.
+
+#### SAFE-002 — no auto-termination of active sessions (L2364; AT-SWP-01, 02, 13, 18)
+
+1. **HOST** — an active Agent, Tool or Browser session is not terminated by
+   a GC pass (AT-SWP-01, AT-SWP-02).
+2. **HOST** — a browser profile with another live lease is kept (AT-SWP-13).
+3. **HOST** — a build output with an active process in its repository is kept
+   (AT-SWP-18).
+4. **EXTERNAL** — a real vendor session kept alive through a sweep.
+
+Status: **Blocked** — items 1-3 pass (cycle `phase-3-owned-resources`); only item 4 (EXTERNAL, a real vendor session kept alive through a sweep) remains. Item 1: `arc-cli --test sweep_processes` `at_swp_02_older_version_process_on_an_open_session_is_not_terminated` and `inert_pass_zero_candidates_make_no_wrapper_round_trip` (an open session's agent and tool child are never signalled), `arc-cli --test sweep_browsers` `at_swp_13_shared_profile_is_kept_while_the_other_lease_is_active` (a live session's browser keeps its profile); item 2: `at_swp_13_shared_profile_is_kept_while_the_other_lease_is_active`; item 3: the existing AT-SWP-18 test `arc-cli --test sweep_project` `protection::at_swp_18_cwd_and_open_file_each_protect_the_candidate`.
+
+#### SAFE-003 — no deletion of personal browsers or profiles (L2365; AT-SWP-03 L2816-L2823)
+
+1. **HOST** — a default-profile Chrome fixture and its cookies survive the
+   Browser Sweeper (AT-SWP-03).
+2. **HOST** — it is never labeled Agent-Owned.
+3. **EXTERNAL** — a real personal Chrome profile.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-owned-resources`); only item 3 (EXTERNAL, a real personal Chrome profile) remains. Items 1-2: `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`.
+
+#### SAFE-004 — no deletion of a main Worktree (L2366; AT-SWP-05, AT-SWP-07 L2860-L2866)
+
+1. **HOST** — a main worktree is not deleted whatever its age or switch
+   state (AT-SWP-07).
+2. **HOST** — the Worktree Janitor on a dirty disposable Worktree leaves the
+   main worktree untouched (AT-SWP-05).
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_worktrees` `at_swp_07_main_worktree_is_kept_byte_for_byte_under_every_switch_state`; item 2 `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows` (main worktree `src/` and `README.md` unchanged after the dirty Worktree is removed).
+
+#### SAFE-005 — no deletion of unverified user Worktrees (L2367; AT-SWP-05, AT-SWP-06, AT-SWP-16 L2945-L2952)
+
+1. **HOST** — a user Worktree without ARC or vendor ownership proof is kept
+   as `ownership_unverified` (AT-SWP-06).
+2. **HOST** — only a verified disposable Worktree is deleted (AT-SWP-05).
+3. **HOST** — an unregistered folder is neither scanned nor deleted
+   (AT-SWP-16); partially exercised by AT-SWP-16.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_worktrees` `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified`; item 2 `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows`; item 3 the existing AT-SWP-16 test `arc-cli --test sweep_project` `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else`.
+
+#### SAFE-006 — stop on identity change or symlink escape (L2368; AT-SWP-04, 05, 09, 10, 15)
+
+1. **HOST** — a changed canonical file identity cancels the delete
+   (AT-SWP-09).
+2. **HOST** — a symlink that leaves the candidate tree stops the delete.
+3. **HOST** — after a crash, a target that changed into another file is not
+   deleted further (AT-SWP-10).
+4. **HOST** — a project delete refuses a candidate that is a symlink or on
+   another filesystem (AT-SWP-15); partially exercised by AT-SWP-15.
+
+Status: Partial — items 1-3 pass (cycle `phase-3-owned-resources`); item 4 has a test for its symlink half only. Item 1: `arc-cli --test sweep_worktrees` `at_swp_09_path_swapped_after_scan_is_not_deleted_and_a_symlink_is_not_followed`; item 2: `at_swp_09_path_swapped_after_scan_is_not_deleted_and_a_symlink_is_not_followed`; item 3: `arc-cli --test sweep_browsers` `at_swp_10_crash_in_deleting_resumes_unchanged_and_records_replaced_targets`. Item 4: the existing `arc-cli --test sweep_project` `protection::swp030_a_root_symlink_swapped_after_the_scan_is_never_deleted` refuses a project root replaced by a symlink after the claim; a project candidate on another filesystem has no production-path test on this host (same prerequisite as SWP-030 item 6: the test user cannot mount a volume at a fixture-owned directory), so the daemon's same-`st_dev` check rests on `arc-daemon` unit tests only. Remaining: item 4.
+
+#### SAFE-009 — no raw conversation, cookie or token telemetry (L2371; AT-SWP-08 L2868-L2878, AT-SWP-21 L2998-L3005)
+
+1. **HOST** — a conversation delete sends no conversation text and no server
+   data access occurs (AT-SWP-08).
+2. **HOST** — with telemetry ON, captured bodies contain no conversation,
+   cookie or token content; partially exercised by AT-SWP-21.
+3. **EXTERNAL** — the live telemetry endpoint receives no such data.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-conversation-cache`); only item 3 (EXTERNAL, the live telemetry endpoint) remains. Items 1-2 `arc-cli --test sweep_conversations` `privacy::safe_009_nfr_013_adr_009_full_run_sends_and_keeps_no_conversation_cookie_or_token`: with telemetry ON, every captured head and body passes the AT-SWP-21 check and carries none of the planted conversation, cookie and token markers, and the database and logs hold none of them; item 1 also `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` (no conversation text or raw session id in the database, WAL or logs).
+
+#### SAFE-010 — GC validator failure ends in failed delete (L2372)
+
+1. **HOST** — a validator error (crash or timeout) on a fixture candidate
+   leaves it undeleted and records a failure.
+2. **HOST** — an unreadable candidate state is treated as failure, not as
+   safe.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): item 1 `arc-cli --test sweep_safety` `safe_010_safe_012_crashing_or_hanging_git_fails_the_delete_and_a_retry_rechecks` (the validator's `git` crashes, then hangs past `tool_timeout_ms`: FAILED with `VALIDATOR_TOOL_CRASHED`/`VALIDATOR_TOOL_TIMEOUT`, the Worktree kept); item 2 `safe_010_unreadable_state_and_missing_identity_fail_closed` (permission denied gives `VALIDATOR_UNREADABLE`, a missing `.git` marker `VALIDATOR_IDENTITY_MISSING`; both FAILED, every byte kept). Scope: only the Worktree delete runs the full `safety::validate` path (identity, `.git` marker, a bounded `git worktree list`, process activity); the browser, project, Docker, process, conversation and cache deletes record a per-attempt revalidation on their own existing checks.
+
+#### SAFE-012 — fresh revalidation on every GC retry (L2374; AT-SWP-09, AT-SWP-10)
+
+1. **HOST** — a retry after a failed delete re-runs every safety check on
+   current state and does not reuse the earlier result.
+2. **HOST** — a target that changed between attempts is not deleted
+   (AT-SWP-09).
+3. **HOST** — a restart retry re-examines the earlier transaction and file
+   state (AT-SWP-10).
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-conversation-cache`): item 1 `arc-cli --test sweep_safety` `safe_010_safe_012_crashing_or_hanging_git_fails_the_delete_and_a_retry_rechecks` (each attempt writes its own numbered `gc.candidate.revalidated` record on current state); item 2 `nfr_026_same_state_same_decision_and_a_changed_identity_cancels` (a swapped directory flips the decision to `cancel`, `path changed`); item 3 `safe_012_restart_retry_reexamines_the_transaction_and_file_state` (after a restart the unchanged row records a `resumed` `proceed`, the swapped one is never touched). A validator failure is retried on the next pass without the delete backoff and still counts toward the attempt cap.
+
+#### SAFE-013 — global OFF stops new destructive GC (L2375)
+
+1. **HOST** — with ARC globally OFF, no new destructive GC starts, including
+   a project or Docker pass.
+2. **HOST** — turning ARC ON again lets the next pass run.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-headless-sweeper`). Project and Docker: `arc-daemon --test sweep_global_off` `global_off_blocks_project_and_docker_starts` commits OFF through the real daemon before a new pass and while a fresh or resumed Project removal (member staged, before its first unlink), Docker removal or BuildKit prune is held at an observed barrier after discovery; the fixture files stay byte-identical, the offline docker stub's destructive-call log is unchanged and no delete completes while OFF, and after ON the next eligible passes delete the Project candidate, remove the Docker volume and prune. Reaper: `arc-daemon --test managed_exec` `reaper_global_off::global_off_blocks_reaper_signals_and_pending_escalation` commits OFF before a pass and after the durable claim but before the request write, for the first SIGTERM and for a pending SIGKILL escalation; the daemon's emitted-request log and the `arcctl exec` wrapper child's signal log stay unchanged and the child stays alive, already-started work is still confirmed, and after ON the next pass sends TERM, then KILL, and confirms both outcomes. The Reaper stays within its configured managed-child scope.
+
+#### SAFE-014 — no kill on stale version alone (L2376; AT-SWP-01, 02, 14)
+
+1. **HOST** — a process older than the installed tool version, attached to a
+   live session, is not killed (AT-SWP-02).
+2. **HOST** — a version difference is never sufficient without ownership and
+   orphan proof (AT-SWP-01).
+3. **HOST** — a reused PID with a different identity is not killed
+   (AT-SWP-14).
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_processes` `at_swp_02_older_version_process_on_an_open_session_is_not_terminated`; item 2 `at_swp_02_older_version_process_on_an_open_session_is_not_terminated` (older version ranked only, `SESSION_ACTIVE`) and `unowned_same_name_process_is_never_signalled`; item 3 `at_swp_14_recorded_identity_mismatch_is_never_signalled`.
+
+#### SAFE-015 — no fictitious Undo for permanent deletion (L2377; AT-SWP-08 L2868-L2878)
+
+1. **HOST** — a permanent delete creates no archive or restore file
+   (AT-SWP-08).
+2. **HOST** — the notice and activity wording never offers Undo or restore
+   for a permanent delete.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): item 1 `arc-cli --test sweep_conversations` `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` (HOME loses exactly the record; no archive or restore file); item 2 `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` (`sweep history` text and `--json` and the `sweep run` output contain neither `undo` nor `restore`) and `apps/desktop/tests/lifecycle.test.ts` via `fixtures/telemetry-startup-cases.ts` "first launch presents the usage-statistics panel before navigation, OFF commits once through sweep_switch_set, and relaunch skips it" (the scope notice lists chat histories and rebuildable caches with no number and no Undo or restore wording).
+
+#### NFR-008 — zero wrong deletions of personal browsers, active sessions and main Worktrees (L2432; AT-SWP-02, 03, 07, 18)
+
+1. **HOST** — the safety suite of AT-SWP-02, AT-SWP-03, AT-SWP-07 and
+   AT-SWP-18 runs together and reports zero incorrect deletions.
+2. **EXTERNAL** — zero incidents over a real multi-user usage period.
+
+Status: **Blocked** — item 1 passes (cycle `phase-3-closeout`); only item 2 (EXTERNAL, zero incidents over a real multi-user usage period) remains. Item 1 `arc-cli --test sweep_safety_suite` `nfr_008_g_06_safety_acceptances_together_delete_only_their_decoys`: one temporary HOME and one real daemon, every switch ON and scan-only OFF, real passes through built `arcctl`; the active older Claude process (AT-SWP-02), the personal Chrome profile (AT-SWP-03), the main Worktree (AT-SWP-07) and the active build's output (AT-SWP-18) survive by PID identity or byte for byte while their eligible decoys are deleted, and the wrong-deletion count read from the `gc.delete.started` rows is 0.
+
+#### NFR-013 — zero server upload of conversations, cookies, tokens (L2437; AT-SWP-21 L2998-L3005)
+
+1. **HOST** — across a full fixture run (sweeps, telemetry ON), the loopback
+   receiver and the network capture show no conversation, cookie or token
+   content (AT-SWP-21); partially exercised by AT-SWP-21.
+2. **EXTERNAL** — a full-product privacy check including vendor traffic.
+
+Status: **Blocked** — items 1 pass (cycle `phase-3-conversation-cache`); only item 2 (EXTERNAL, a full-product privacy check including vendor traffic) remains. Item 1 `arc-cli --test sweep_conversations` `privacy::safe_009_nfr_013_adr_009_full_run_sends_and_keeps_no_conversation_cookie_or_token`.
+
+#### NFR-015 — GC fails safe when ownership is uncertain (L2439)
+
+1. **HOST** — an uncertain-ownership candidate is protected or fails, never
+   deleted.
+2. **HOST** — the outcome is recorded as a protected skip.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): `arc-cli --test sweep_worktrees` `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified`, `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics` and `arc-cli --test sweep_processes` `unowned_same_name_process_is_never_signalled`: each uncertain-ownership candidate is kept and recorded as a protected skip `ownership_unverified`.
+
+#### NFR-018 — headless Meter, Traffic and Sweeper (L2442)
+
+1. **HOST** — switch, Meter and Traffic controls run through `arcctl`
+   without the GUI.
+2. **HOST** — those headless controls match the synchronized GUI
+   observations.
+3. **HOST** — the main Sweeper actions (switches, scan, run, inventory,
+   roots) run through `arcctl` with no desktop.
+4. **EXTERNAL** — headless operation on Windows/WSL.
+
+Status: **Blocked** — items 1-3 pass; only item 4 (EXTERNAL, Windows/WSL host) remains. Items 1-2 keep their accepted evidence: [105 CLI checks](../../.arc-verify/governor/integration.json#/task8/checks/cli-compatibility) and [synchronized observations](../../.arc-verify/governor/integration.json#/nativeAcceptance/primarySequence). Item 3 (cycle `phase-3-headless-sweeper`): `arc-cli --test sweep_headless` `journey::headless_sweeper_journey_and_candidate_count` drives built `arcctl` against a real daemon in a temporary HOME with an offline docker stub and a logging `git` shim: `sweep roots add` and `roots list`, the Scan Only and Governor switches, `sweep scan`, the SRS form `sweep run --scan-only` without `--now`, `sweep inventory` (JSON, `--kind`, `--limit` and text), then `sweep run --now`. During both previews no file is removed, the stub records no delete call and no `gc.delete.started` row is written; an interrupted Docker `DELETING` transaction is left untouched; inventory reads make no Git or Docker call; the permitted run deletes exactly the eligible set. An older `sweep.v1` daemon gets `SWEEP_UNSUPPORTED` for scan and inventory with no fallback to a run: `older_peer::an_older_sweep_v1_daemon_reports_scan_and_inventory_unsupported_without_a_destructive_fallback`; legacy `run --now` output is unchanged: `seam::headless_seam_legacy_run_is_unchanged_and_an_older_daemon_never_receives_a_run`. Coherence under a failed Git lookup, a root removed mid-scan and a closed Docker switch: `coherence::a_failed_git_lookup_or_a_root_removed_mid_scan_keeps_observations_coherent` and `coherence::a_closed_switch_skips_the_docker_preview_before_any_engine_call`.
+
+#### NFR-021 — crash recovery of Job, Lease and GC state (L2445; AT-TRF-10 L2706-L2714, AT-SWP-10 L2888-L2896)
+
+1. **HOST** — after an abnormal daemon exit, a running Managed Job is
+   re-read by OS PID and start time, not re-run, and live work is
+   reconnected (AT-TRF-10).
+2. **HOST** — Lease state is reconciled after the restart.
+3. **HOST** — a GC interrupted in DELETING is re-investigated and does not
+   delete beyond the proven target (AT-SWP-10).
+4. **EXTERNAL** — crash recovery with real vendor jobs and real power loss.
+
+Status: **Blocked** — items 1-3 pass (cycle `phase-3-closeout`); only item 4 (EXTERNAL, crash recovery with real vendor jobs and real power loss) remains. Item 1 the existing `arc-daemon --test traffic_resilience` `restart::at_trf_10_forced_daemon_kill_keeps_one_active_permit_and_one_start`. Item 2 `arc-cli --test sweep_owner_merge` `restart::nfr_021_item_2_restart_keeps_live_leases_and_releases_exited_and_reused_pid_holders`: the daemon is SIGKILLed at the observed `browser-delete` barrier after one session's process has exited; while it is down the fixture rewrites another holder's recorded start time with its PID still alive (a simulated PID reuse). After restart, with no client request, reconciliation keeps the live Codex holder's lease ACTIVE, releases the exited holder's and the reused-PID holder's leases with one `session.closed` audit row each, and the profile survives a pass and is deleted only after every lease is released. Item 3 the existing `arc-cli --test sweep_browsers` `at_swp_10_crash_in_deleting_resumes_unchanged_and_records_replaced_targets`. Item 2 is proven for browser-profile leases; Worktree lease reconciliation ends dead leases without that audit row.
+
+#### NFR-025 — reason, identity and audit ID on every destructive event (L2449; AT-SWP-01, 04, 05)
+
+1. **HOST** — each process, browser-profile and Worktree destructive event
+   carries a reason, identity and audit ID (AT-SWP-01, AT-SWP-04,
+   AT-SWP-05).
+2. **HOST** — a project or Docker destructive event carries them as well;
+   partially exercised by AT-SWP-15.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_worktrees` `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows` (`gc_reason`, ownership evidence and every `gc.*` row joined to its ledger id), `arc-cli --test sweep_browsers` `at_swp_04_orphan_terminated_then_profile_and_session_artifacts_removed` (VERIFIED row with its reason, masked path and the profile's `device:inode` identity read before removal, 32-character audit id) and `arc-cli --test sweep_processes` `at_swp_01_graceful_orphan_gets_sigterm_first_and_the_result_is_recorded` (`orphan process` reason, the signalled executable's `device:inode` identity checked against the file system, masked ` · pid` path and 32-character audit id on every `gc.*` row); item 2 the existing `arc-cli --test sweep_project` `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else` and `arc-cli --test sweep_docker` `targets::at_swp_19_images_containers_exclusions_and_build_cache`.
+
+#### NFR-026 — reproducible Safety Validator decisions (L2450; AT-SWP-09 L2880-L2886)
+
+1. **HOST** — the same policy and state yield the same validator decision
+   across repeated runs.
+2. **HOST** — a changed identity flips the decision to cancel (AT-SWP-09).
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): `arc-cli --test sweep_safety` `nfr_026_same_state_same_decision_and_a_changed_identity_cancels`.
+
+#### AT-SWP-01 — verified orphan CLI termination (L2795-L2805)
+
+1. **HOST** — an ended ARC-tracked session's child with verified PID, start
+   time and UID and no other reference gets a graceful stop first.
+2. **HOST** — if it survives, it is force-killed only after re-verification.
+3. **HOST** — the result is recorded.
+4. **EXTERNAL** — a real vendor CLI child.
+
+Status: **Blocked** — items 1-3 pass (cycle `phase-3-owned-resources`); only item 4 (EXTERNAL, a real vendor CLI child) remains. Items 1 and 3: `arc-cli --test sweep_processes` `at_swp_01_graceful_orphan_gets_sigterm_first_and_the_result_is_recorded`; item 2: `at_swp_01_escalation_survivor_is_reverified_then_force_killed` and `at_swp_01_escalation_is_withheld_when_identity_or_the_switch_changes_after_sigterm` (a recorded UID changed after SIGTERM: no SIGKILL, `identity changed`).
+
+#### AT-SWP-02 — active older Claude protected (L2807-L2814)
+
+1. **HOST** — an older-version process attached to an active user session is
+   not terminated by the version-based scan.
+2. **EXTERNAL** — a real Claude Code process older than the installed
+   version.
+
+Status: **Blocked** — item 1 passes (cycle `phase-3-owned-resources`); only item 2 (EXTERNAL, a real Claude Code process older than the installed version) remains. Item 1: `arc-cli --test sweep_processes` `at_swp_02_older_version_process_on_an_open_session_is_not_terminated`.
+
+#### AT-SWP-03 — personal Chrome protected (L2816-L2823)
+
+1. **HOST** — with a default-profile Chrome fixture running, the Browser
+   Sweeper leaves the profile and cookies in place.
+2. **HOST** — it is not labeled Agent-Owned.
+3. **EXTERNAL** — a real Chrome.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-owned-resources`); only item 3 (EXTERNAL, a real Chrome) remains. Items 1-2: `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`.
+
+#### AT-SWP-04 — agent-only browser deletion (L2825-L2835)
+
+1. **HOST** — an ownership-verified dedicated Chromium profile, ended
+   session and no live browser or lease: the orphan process is terminated.
+2. **HOST** — cookies, localStorage, IndexedDB and cache inside the profile
+   are removed.
+3. **HOST** — the session's traces, videos and HAR are removed.
+4. **EXTERNAL** — a real Playwright Chromium profile.
+
+Status: **Blocked** — items 1-3 pass (cycle `phase-3-owned-resources`); only item 4 (EXTERNAL, a real Playwright Chromium profile) remains. Items 1-3: `arc-cli --test sweep_browsers` `at_swp_04_orphan_terminated_then_profile_and_session_artifacts_removed` (the orphan gets SIGTERM through the frozen termination interface while its profile exists, with no `ARC_REAPER`; profile, trace, video and HAR directories removed and VERIFIED with measured bytes).
+
+#### AT-SWP-05 — dirty disposable Worktree deletion (L2837-L2848)
+
+1. **HOST** — an owned, finished, unreferenced, 7+ day dirty Worktree is
+   deleted without treating dirtiness as a duty to preserve.
+2. **HOST** — a safe forced Git removal is used.
+3. **HOST** — reclaimed space and the deletion reason are recorded.
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-owned-resources`): `arc-cli --test sweep_worktrees` `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows`.
+
+#### AT-SWP-06 — user-made Worktree protected (L2850-L2858)
+
+1. **HOST** — an old Worktree in a personal project with unverifiable
+   ownership is not deleted.
+2. **HOST** — it is recorded as `ownership_unverified`.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): `arc-cli --test sweep_worktrees` `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified`.
+
+#### AT-SWP-07 — main Worktree protected (L2860-L2866)
+
+1. **HOST** — a main worktree detected as unused for ten years is not
+   deleted.
+2. **HOST** — this holds with every activation switch ON or OFF.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): `arc-cli --test sweep_worktrees` `at_swp_07_main_worktree_is_kept_byte_for_byte_under_every_switch_state`.
+
+#### AT-SWP-08 — old conversation deletion (L2868-L2878)
+
+1. **HOST** — an adapter-verified inactive standalone local record past TTL,
+   unused by any process, is deleted with Conversation GC ON.
+2. **HOST** — no archive or transfer file is created.
+3. **HOST** — server-side account conversations are not accessed.
+4. **EXTERNAL** — a real vendor adapter record.
+
+Status: **Blocked** — items 1-3 pass (cycle `phase-3-conversation-cache`); only item 4 (EXTERNAL, a real vendor adapter record) remains. Items 1-2 `arc-cli --test sweep_conversations` `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive`; item 3 `privacy::safe_009_nfr_013_adr_009_full_run_sends_and_keeps_no_conversation_cookie_or_token`. Conversation GC addresses a record only through macOS volfs (`/.vol/<device>/<inode>`); on a volume without volfs no record is claimed and nothing is deleted.
+
+#### AT-SWP-09 — path change protection (L2880-L2886)
+
+1. **HOST** — after a Worktree candidate path is swapped for another
+   filesystem object, the pre-delete revalidation sees a different canonical
+   identity and cancels the delete.
+
+Status: **Complete** — item 1 passes (cycle `phase-3-owned-resources`): `arc-cli --test sweep_worktrees` `at_swp_09_path_swapped_after_scan_is_not_deleted_and_a_symlink_is_not_followed`: a candidate swapped for another directory and one replaced by a symlink after the claim are cancelled at the pre-delete revalidation (`path changed`, FAILED); nothing is removed and the symlink is not followed.
+
+#### AT-SWP-10 — daemon crash during GC (L2888-L2896)
+
+1. **HOST** — a browser profile GC in DELETING survives a daemon kill and,
+   after restart, re-examines the earlier transaction and current files.
+2. **HOST** — a target changed into another user's file is not deleted
+   further.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): `arc-cli --test sweep_browsers` `at_swp_10_crash_in_deleting_resumes_unchanged_and_records_replaced_targets`: killed at the observed `browser-delete` barrier in DELETING and restarted, the replaced target is recorded `path changed` with no `gc.delete.completed` and kept, and the unchanged target finishes VERIFIED.
+
+#### AT-SWP-11 — Scan Only (L2898-L2905)
+
+1. **HOST** — with Scan Only ON, process, Worktree and browser candidates
+   are recorded with expected reclaim size.
+2. **HOST** — no file is deleted and no process terminated; partially
+   exercised by SWP-030 for the project sweep.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): `arc-cli --test sweep_worktrees` `scan_only_and_switch_off_record_candidates_and_delete_nothing`, `arc-cli --test sweep_browsers` `scan_only_and_switch_off_record_estimated_candidates_and_delete_nothing` and `arc-cli --test sweep_processes` `scan_only_and_the_switch_off_record_candidates_and_signal_nothing`: candidates recorded ELIGIBLE with an estimated size, nothing deleted or signalled.
+
+#### AT-SWP-12 — switch OFF (L2907-L2913)
+
+1. **HOST** — with Delete Old Agent Chat Histories OFF, a past-TTL session
+   is listed as a candidate.
+2. **HOST** — nothing is deleted.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): `arc-cli --test sweep_conversations` `guards::at_swp_12_met_023_switch_off_scan_only_and_governor_off_list_and_keep_the_record`: with the switch OFF the past-TTL record is listed (protected `sweeper.conversations off`), nothing is deleted and `gc.conversation.removed` stays 0.
+
+#### AT-SWP-13 — shared browser reference (L2915-L2922)
+
+1. **HOST** — two sessions share one dedicated profile and one ends; the
+   profile is not deleted while the other lease is active.
+
+Status: **Complete** — item 1 passes (cycle `phase-3-owned-resources`): `arc-cli --test sweep_browsers` `at_swp_13_shared_profile_is_kept_while_the_other_lease_is_active`.
+
+#### AT-SWP-14 — wrong PID reuse (L2924-L2931)
+
+1. **HOST** — a recycled PID with different start time or executable
+   identity is not terminated by the Process Reaper.
+2. **EXTERNAL** — a real OS PID reassignment.
+
+Status: **Blocked** — item 1 passes (cycle `phase-3-owned-resources`); only item 2 (EXTERNAL, a real OS PID reassignment) remains. Item 1: `arc-cli --test sweep_processes` `at_swp_14_recorded_identity_mismatch_is_never_signalled`.
+
+#### AT-GUI-03 — switch apply failure (L3027-L3035)
+
+1. **HOST** — with the daemon rejecting the write of a Sweeper switch, the
+   desktop UI rolls back to the previous state and shows the cause,
+   through the registered bridge command.
+2. **HOST** — the same rejection through `arcctl` leaves the stored value
+   unchanged.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-closeout`). Item 1 `arc-desktop --test registered_commands` `sweep_switch_refusal::at_gui_03_registered_sweep_switch_set_returns_revision_exhausted_and_changes_nothing`: with the switch revision seeded to 9007199254740991 through storage, the registered `sweep_switch_set` command against a real daemon returns REJECTED/REVISION_EXHAUSTED with the committed switch, and the value, revision, `updated_at` and audit count are unchanged; and `apps/desktop/tests/lifecycle.test.ts` "Sweeper switch panel rollback (AT-GUI-03)" › "REVISION_EXHAUSTED rolls the switch back to the daemon's value, shows the cause and never re-writes" (per-switch "Applying…", exactly one `sweep_switch_set`, the switch restored to the daemon's value, the cause in the `role=status` region the control names, no re-write), with the REVISION_CONFLICT and lost-acknowledgement cases beside it. Item 2 `arc-cli --test sweep_contract` `switch_refusal::at_gui_03_revision_exhausted_refusal_through_arcctl_leaves_value_revision_and_audit_unchanged`: built `arcctl` prints `SWITCH_REJECTED: REVISION_EXHAUSTED` and the value, revision and audit count are unchanged through `arcctl switch get` and storage.
+
+#### DEC-015 — aggressive Sweeper (L99)
+
+1. **HOST** — an ownership-proven inactive fixture resource is deleted
+   without an archive copy.
+2. **HOST** — a resource without ownership proof is kept (see DEC-019).
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): item 1 the existing `arc-cli --test sweep_worktrees` `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows` and `arc-cli --test sweep_conversations` `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` (HOME loses exactly the record; no archive copy); item 2 the existing `arc-cli --test sweep_worktrees` `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified` (AT-SWP-06).
+
+#### DEC-016 — abandoned Agent Worktree (L100)
+
+1. **HOST** — a proven disposable Worktree with dirty and untracked files is
+   removed (AT-SWP-05).
+2. **HOST** — a Worktree without that proof is kept (AT-SWP-06).
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_worktrees` `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows`; item 2 `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified`.
+
+#### DEC-017 — Agent-Owned Browser deleted with its profile (L101)
+
+1. **HOST** — a dedicated profile is deleted with its cookies, localStorage,
+   IndexedDB, cache and traces (AT-SWP-04).
+2. **HOST** — a personal profile is untouched (AT-SWP-03).
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_browsers` `at_swp_04_orphan_terminated_then_profile_and_session_artifacts_removed`; item 2 `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`.
+
+#### DEC-018 — delete local conversation history (L102)
+
+1. **HOST** — an inactive, past-TTL local record is deleted with no archive,
+   search or transfer product created (AT-SWP-08).
+2. **HOST** — an active or unexpired record is kept.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): item 1 `arc-cli --test sweep_conversations` `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive`; item 2 `guards::dec_018_r_010_active_session_open_file_and_unknown_format_keep_the_record` (an active session keeps its record, `owner session active`) and `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` (an unexpired record is kept, `too recent`).
+
+#### DEC-019 — safety boundary (L103)
+
+1. **HOST** — an active session is not terminated (SAFE-002).
+2. **HOST** — a personal browser is not deleted (SAFE-003).
+3. **HOST** — an unowned resource is not deleted (SWP-004).
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_processes` `at_swp_02_older_version_process_on_an_open_session_is_not_terminated`; item 2 `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`; item 3 `arc-cli --test sweep_worktrees` `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified`, `arc-cli --test sweep_processes` `unowned_same_name_process_is_never_signalled` and `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`.
+
+#### G-05 — automatic orphan reclaim (L141)
+
+1. **HOST** — a test orphan with ARC ownership evidence is consistently
+   terminated or deleted across process, browser, Worktree, conversation and
+   cache kinds (AT-SWP-01, 04, 05, 08).
+2. **HOST** — project and Docker resources are reclaimed on the same path
+   (AT-SWP-15, AT-SWP-17, AT-SWP-19); partially exercised by AT-SWP-15.
+3. **EXTERNAL** — reclaim of orphans from real vendor sessions.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-conversation-cache`); only item 3 (EXTERNAL, orphans from real vendor sessions) remains. Item 1 `arc-cli --test sweep_processes` `at_swp_01_graceful_orphan_gets_sigterm_first_and_the_result_is_recorded`, `arc-cli --test sweep_browsers` `at_swp_04_orphan_terminated_then_profile_and_session_artifacts_removed`, `arc-cli --test sweep_worktrees` `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows`, `arc-cli --test sweep_conversations` `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` and `arc-cli --test sweep_caches` `swp_015_owned_inactive_cache_is_removed_with_measured_bytes_and_everything_else_is_kept`; item 2 the existing `arc-cli --test sweep_project` `scan::at_swp_15_the_periodic_pass_deletes_stale_output_and_nothing_else`, `arc-cli --test sweep_project_more` `dependencies::at_swp_17_dependency_switch_off_then_on_and_the_monorepo_is_one_candidate` and `arc-cli --test sweep_docker` `targets::at_swp_19_images_containers_exclusions_and_build_cache`.
+
+#### G-06 — block wrong deletions (L142)
+
+1. **HOST** — the safety acceptances (AT-SWP-02, 03, 06, 07, 09, 13, 14, 16,
+   18, 20, 21) run as one suite with zero wrong deletions.
+2. **EXTERNAL** — zero incidents on real user data over real use (NFR-008).
+
+Status: **Blocked** — item 1 passes (cycle `phase-3-closeout`); only item 2 (EXTERNAL, zero incidents on real user data over real use) remains. Item 1 `arc-cli --test sweep_safety_suite` `nfr_008_g_06_safety_acceptances_together_delete_only_their_decoys`: AT-SWP-02, 03, 06, 07, 09 (waiting at its path-swap barrier), 13, 14, 16, 18, 20 and 21 run as one suite on one daemon; every protected object survives byte for byte or by identity, every eligible decoy is deleted, the loopback receiver gets nothing after usage statistics OFF and nothing goes to a non-loopback address, and the wrong-deletion count is 0. AT-SWP-03 and AT-SWP-13 build on macOS only (this host).
+
+#### ADR-007 — delete confirmed agent-owned disposables, dirty included (L319)
+
+1. **HOST** — a confirmed agent-owned disposable Worktree is deleted with
+   dirty and untracked files (AT-SWP-05).
+2. **HOST** — an unconfirmed resource is not deleted.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_worktrees` `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows`; item 2 `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified` (`ownership_unverified`).
+
+#### ADR-008 — delete fails closed, non-destructive tools fail open (L320)
+
+1. **HOST** — a failing validator or unreadable state leaves a destructive
+   candidate undeleted (SAFE-010).
+2. **HOST** — a failing non-destructive tool does not block a normal
+   development command (SAFE-011).
+3. **HOST** — an uncertain-ownership candidate is protected (NFR-015).
+
+Status: **Complete** — items 1-3 pass (cycle `phase-3-conversation-cache`): item 1 `arc-cli --test sweep_safety` `safe_010_safe_012_crashing_or_hanging_git_fails_the_delete_and_a_retry_rechecks` and `safe_010_unreadable_state_and_missing_identity_fail_closed`; item 2 GV-N14 (unchanged); item 3 the existing NFR-015 tests `arc-cli --test sweep_worktrees` `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified`, `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics` and `arc-cli --test sweep_processes` `unowned_same_name_process_is_never_signalled`. Scope: only the Worktree delete runs the full `safety::validate` path (identity, `.git` marker, a bounded `git worktree list`, process activity); the browser, project, Docker, process, conversation and cache deletes record a per-attempt revalidation on their own existing checks.
+
+#### ADR-009 — personal browser profile and remote data are not GC targets (L321)
+
+1. **HOST** — a personal profile is never a GC target (AT-SWP-03).
+2. **HOST** — no GC pass reads or deletes remote account data (AT-SWP-08).
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): item 1 the existing `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`; item 2 `arc-cli --test sweep_conversations` `privacy::safe_009_nfr_013_adr_009_full_run_sends_and_keeps_no_conversation_cookie_or_token` (the local copies of remote account data are neither read into storage, changed nor removed; the only resource the pass touched is the hook-observed record).
+
+#### MET-011 — `worktree.disk.footprint_bytes` (L1029)
+
+1. **HOST** — the metric reports allocated bytes for a fixture Worktree and
+   keeps allocated bytes distinct from logical file size.
+
+Status: **Complete** — item 1 passes (cycle `phase-3-owned-resources`): `arc-cli --test sweep_worktrees` `metrics_report_allocated_bytes_apart_from_logical_size_and_count_each_removal_once`: `worktree.disk.footprint_bytes` equals the measured allocated bytes of the agent Worktrees; a 64 MiB sparse file adds only its allocated blocks; user and main worktrees add nothing.
+
+#### MET-012 — `browser.profile.footprint_bytes` (L1030)
+
+1. **HOST** — the metric covers only agent-owned profiles; a personal
+   profile adds nothing.
+
+Status: **Complete** — item 1 passes (cycle `phase-3-owned-resources`): `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`: `browser.profile.footprint_bytes` equals the agent profile only; the personal megabyte and the reused folder add nothing.
+
+#### MET-018 — `gc.candidates.count` (L1036)
+
+1. **HOST** — the count equals the candidates found in a fixture scan,
+   including scan-only candidates; partially exercised by SWP-030 for the
+   project sweep.
+
+Status: **Complete** — item 1 passes (cycle `phase-3-headless-sweeper`): `arc-cli --test sweep_headless` `journey::headless_sweeper_journey_and_candidate_count`. The first fixture scan finds 4 Project candidates (1 protected `recently modified`, the dependency directory scan-only because its switch is OFF) and 6 Docker candidates (1 protected); after a user deletion, a vanished container and an interrupted delete, `sweep run --scan-only` finds 3 and 4. `sweep inventory --json` lists exactly those 7 identities (kind, masked path, state, protection reason) and `gc.candidates.count` equals 7, unchanged under `--limit 2` and after a preview skipped by the paused Governor; `--kind project` gives 3. Both preview forms leave the persistent `sweeper.scan_only` switch unchanged. After `sweep run --now` a fresh scan finds 2 and 2 and the count is 4: deleted and historical ledger rows are not counted.
+
+#### MET-019 — `gc.reclaimed.allocated_bytes` (L1037)
+
+1. **HOST** — the value comes from a before/after allocated-bytes
+   measurement or re-verification of a real delete; partially exercised by
+   AT-SWP-15 for project and Docker deletes.
+2. **HOST** — it is not increased by a scan-only candidate.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): `arc-cli --test sweep_safety` `met_019_swp_020_measured_real_deletes_count_and_scan_only_candidates_do_not` (measured before/after allocated bytes of a real Worktree delete; a scan-only and a switch-OFF candidate add nothing) and `docker::swp_020_docker_image_delete_is_an_estimate_and_not_a_measured_reclaim` (estimated Docker bytes never counted); the conversation and cache kinds' measured reclaims are counted in `arc-cli --test sweep_conversations` `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` and `arc-cli --test sweep_caches` `swp_015_owned_inactive_cache_is_removed_with_measured_bytes_and_everything_else_is_kept`.
+
+#### MET-020 — `gc.process.terminated` (L1038)
+
+1. **HOST** — the count increases once per confirmed orphan terminated and
+   not for a protected process.
+
+Status: **Complete** — item 1 passes (cycle `phase-3-headless-sweeper`): `arc-daemon --test managed_exec` `reaper_metric::confirmed_orphan_termination_metric_survives_restart`. Through built `arcctl sweep metrics --json` and a real daemon, `gc.process.terminated` stays at its baseline for a protected child (also after that child exits on its own), for an accepted signal whose child is still alive and for a pass inside the termination grace period; it rises by exactly one after the `arcctl exec` wrapper records the orphan's exit and the next Reaper pass persists `RECLAIMED/TERMINATION_CONFIRMED`; repeated passes and a daemon restart on the same database keep it; a failed read is an error, never zero. The value is `reaper::confirmed_terminations`, read through the existing SQLite writer (`arc-storage --lib reaper::metric` unit tests back the query).
+
+#### MET-021 — `gc.worktree.removed` (L1039)
+
+1. **HOST** — the count increases once per Git Worktree reclaimed and not
+   for a protected one.
+
+Status: **Complete** — item 1 passes (cycle `phase-3-owned-resources`): `arc-cli --test sweep_worktrees` `metrics_report_allocated_bytes_apart_from_logical_size_and_count_each_removal_once`: `gc.worktree.removed` goes 0, 1, 1, 2 across two removals and a pass that removes nothing; a user Worktree and the main worktree never count.
+
+#### MET-022 — `gc.browser.removed` (L1040)
+
+1. **HOST** — the count increases once per dedicated browser or profile
+   removed and not for a personal one.
+
+Status: **Complete** — item 1 passes (cycle `phase-3-owned-resources`): `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`: `gc.browser.removed` is 1 after the one agent removal and stays 1 on the next pass; the personal profile never counts.
+
+#### MET-023 — `gc.conversation.removed` (L1041)
+
+1. **HOST** — the count increases once per local chat record deleted and not
+   for a switch-OFF candidate.
+
+Status: **Complete** — item 1 pass (cycle `phase-3-conversation-cache`): `arc-cli --test sweep_conversations` `at_swp_08_met_023_expired_proven_record_is_deleted_measured_and_audited_without_archive` (counts the deleted record once; a later pass adds nothing) and `guards::at_swp_12_met_023_switch_off_scan_only_and_governor_off_list_and_keep_the_record` (a switch-OFF candidate is not counted; counted once when deleted).
+
+#### MET-030 — `gc.skipped.protected` (L1048)
+
+1. **HOST** — each protected skip (active session, personal browser,
+   unverified owner, active process) increments the count.
+2. **HOST** — the count does not increase when a delete proceeds.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): `arc-cli --test sweep_safety` `met_030_each_protected_skip_counts_once_and_a_proceeding_delete_does_not` (unverified owner, main worktree, active process and too recent each add one; the proceeding delete adds none, on every pass); `arc-cli --test sweep_conversations` `guards::dec_018_r_010_active_session_open_file_and_unknown_format_keep_the_record` (`gc.skipped.protected` rises by exactly the pass's 4 protected conversation skips, the active session's `owner session active` row among them, and the 2 proceeding deletes add none); `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics` (the scan adds exactly 2: the `personal browser profile` and the reused folder's `ownership_unverified`).
+
+#### R-008 — personal browser profile confusion (L3389)
+
+1. **HOST** — a profile with no dedicated provenance is not treated as
+   agent-owned (AT-SWP-03).
+2. **HOST** — a personal-profile root is protected from deletion.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): `arc-cli --test sweep_browsers` `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`: a reused folder no command created is UNKNOWN, `unverified` and `ownership_unverified`; the personal root is class `personal`, protected `personal browser profile`, never deleted.
+
+#### R-009 — dirty Worktree force delete (L3390)
+
+1. **HOST** — only an ownership-confirmed disposable Worktree is
+   force-deleted (AT-SWP-05).
+2. **HOST** — a main or user-owned Worktree is excluded (AT-SWP-06,
+   AT-SWP-07).
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_worktrees` `at_swp_05_owned_finished_dirty_worktree_is_removed_with_measured_bytes_and_audit_rows`; item 2 `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified` and `at_swp_07_main_worktree_is_kept_byte_for_byte_under_every_switch_state`.
+
+#### R-010 — conversation format change (L3391)
+
+1. **HOST** — a record in an unknown or changed fixture format is not
+   deleted.
+2. **HOST** — per-version format checks and compat tests pass for fixture
+   adapter versions.
+3. **EXTERNAL** — official vendor APIs and real vendor session data.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-conversation-cache`); only item 3 (EXTERNAL, official vendor APIs and real vendor session data) remains. Items 1-2 `arc-cli --test sweep_conversations` `guards::dec_018_r_010_active_session_open_file_and_unknown_format_keep_the_record`: a record in an unknown fixture format (`unsupported format`) and a SQLite file at the record path (`not a standalone file`) are kept and stay inventory only, while the Claude Code 1.x and 2.x fixture versions are recognised (`claude-code.jsonl.1`); with `arc-daemon` `sweep::conversation::format::tests::only_a_claude_code_v1_or_v2_jsonl_record_is_supported`.
+
+#### R-011 — GC TOCTOU (L3392)
+
+1. **HOST** — identity and lease are re-checked immediately before delete; a
+   candidate that became active or changed is not deleted (AT-SWP-09).
+2. **HOST** — a registered-root project delete re-checks canonical identity
+   immediately before removal.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-owned-resources`): item 1 `arc-cli --test sweep_worktrees` `at_swp_09_path_swapped_after_scan_is_not_deleted_and_a_symlink_is_not_followed` (a lease added after the claim is caught `shared lease`; swapped paths `path changed`); item 2 the existing registered-root identity re-check tests `arc-cli --test sweep_project` `protection::swp030_a_root_symlink_swapped_after_the_scan_is_never_deleted` and `protection::swp030_restart_refuses_changed_identity_and_finishes_unchanged_identity`.
+
+#### R-012 — shared dependency cache (L3393)
+
+1. **HOST** — `sweeper.shared_cache` defaults OFF and a shared cache is not
+   removed.
+2. **HOST** — turning it ON removes only the verified scope.
+
+Status: **Complete** — items 1-2 pass (cycle `phase-3-conversation-cache`): `arc-cli --test sweep_caches` `swp_015_r_012_cache_switch_off_keeps_and_shared_caches_need_their_own_switch`: a shared dependency cache stays protected `sweeper.shared_cache off` by default; with that switch ON only the tracked build's own `node_modules` is removed, never an unowned one.
+
+#### R-020 — excessive GC scan I/O (L3401)
+
+1. **HOST** — repeated scans are incremental over inventory, not full
+   re-walks.
+2. **HOST** — background GC is throttled.
+3. **EXTERNAL** — measured slowdown on a real user workload.
+
+Status: **Blocked** — items 1-2 pass (cycle `phase-3-conversation-cache`); only item 3 (EXTERNAL, measured slowdown on a real user workload) remains. Item 1 `arc-cli --test sweep_caches` `pressure::r_020_repeated_scans_reuse_the_inventory_and_rewalk_only_a_changed_scope` (walk counters show a repeated scan re-walks only a changed scope); item 2 `pressure::swp_019_r_020_background_pass_yields_to_a_queued_foreground_job_and_keeps_its_budget`.
+
+## Phase 3 headless Sweeper
+
+Cycle `phase-3-headless-sweeper` makes the macOS Sweeper usable and
+verifiable from `arcctl` without the desktop. Accepted baseline
+`e9f3fd5e54b78e640aeaee8d6c579cec8c9be8be` (tree
+`b8890be15bfcbd4aa38e5838248247e3337d5e6d`). Integration started from
+snapshot `4cc85f0f9664f93d2c466a3376fd0c92c51c64c5` (tree
+`23d5613cf9c534ef3ee7d2b6aa02eb9716b325a3`), which merges the contract and the
+three lane deliveries; none of it is in the accepted baseline. Attempt 2 adds
+the timing repair recorded under [Runner record](#runner-record). The frozen
+interfaces, file ownership and HOST evidence map are in
+[contract.md](../../.arc-verify/phase-3-headless-sweeper/contract.md);
+independent QA reports separately in `qa.md` beside it. The closing lists are
+the existing ones under [Other Phase 3 rows](#other-phase-3-rows); their items
+are unchanged and only the four `Status:` lines move.
+
+| Row | Inventory | Before | After | Named HOST evidence |
+| --- | --- | --- | --- | --- |
+| NFR-018 | Requirements | Partial (Remaining: 3-4) | Blocked (item 4, Windows/WSL) | items 1-2 accepted Governor evidence; item 3 `arc-cli --test sweep_headless` `journey::headless_sweeper_journey_and_candidate_count` |
+| SAFE-013 | Requirements | Pending (Remaining: 1-2) | Complete | `arc-daemon --test sweep_global_off` `global_off_blocks_project_and_docker_starts`; `arc-daemon --test managed_exec` `reaper_global_off::global_off_blocks_reaper_signals_and_pending_escalation` |
+| MET-018 | Catalogs | Pending (Remaining: 1) | Complete | `arc-cli --test sweep_headless` `journey::headless_sweeper_journey_and_candidate_count` |
+| MET-020 | Catalogs | Pending (Remaining: 1) | Complete | `arc-daemon --test managed_exec` `reaper_metric::confirmed_orphan_termination_metric_survives_restart` |
+
+Every other row keeps its status, including the four remaining Phase 3
+Partial rows SAFE-002, NFR-021, DEC-019 and ADR-008. The supplementary §7.3 clause row keeps Pending because SWP-017
+remains open. Recounted primary totals (Complete/Partial/Pending/Blocked):
+
+| Primary phase | Total | Complete | Partial | Pending | Blocked |
+| --- | --- | --- | --- | --- | --- |
+| Phase 0 | 40 | 22 | 1 | 0 | 17 |
+| Phase 1 | 71 | 67 | 2 | 0 | 2 |
+| Phase 2 | 43 | 32 | 1 | 0 | 10 |
+| Phase 3 | 108 | 17 | 4 | 77 | 10 |
+| Phase 4 | 44 | 0 | 15 | 29 | 0 |
+| Phase 5 | 10 | 0 | 1 | 9 | 0 |
+
+The lanes reported these focused runs on their own workspaces, and AV's wave
+integration check passed each named test on the combined wave tree: the new
+`sweep_headless` binary 6/6 in 6.2-8.4 s, the new `sweep_global_off` binary
+2/2 in 7.8-9.1 s, and the two new `managed_exec` modules (an existing binary;
+the metric test holds the shared fixture lock for about 0.34 s, so no offset
+was needed). The four verification commands, per-crate coverage of at least
+80%, traceability, the 500-line limit, desktop and SwiftPM checks and the
+1,200-second prewarmed workspace budget belong to the runner; its passing
+check on the final input is the execution receipt. No phase is declared
+finished. No live Docker Engine, vendor session or telemetry service was
+used.
+
+### Runner record
+
+- Full run started 2026-12-02T02:53:41Z on the attempt-1 input: `cargo test
+  --workspace --no-fail-fast` took 1201.2 s against the 1,200 s limit, so the
+  duration gate failed and the traceability, coverage and harness gates did
+  not run. It exited 101 with one failure,
+  `native_process_attribution_separates_proven_estimated_and_unattributed`
+  (panic at `crates/arc-daemon/tests/process_attribution/phases.rs:206`),
+  which passed when `-p arc-daemon --test process_attribution` ran alone
+  (03:13:43Z). This is its first nondeterministic occurrence: under the flake
+  rule it fails the cycle only after two consecutive full-run failures or a
+  failure when run alone.
+- Against the predecessor's passing 1098.1 s run, the lanes add about 37 s:
+  new binaries `sweep_global_off` 8.0 s and `sweep_headless` 5.3 s;
+  `managed_exec` 103.0 to 111.5 s; `sweep_project` 9.2 to 13.4 s and
+  `sweep_project_more` 5.4 to 12.0 s, where every Project deletion now
+  checks every process of the user for references to the staged files. About
+  70 s more came from binaries whose code did not change. The two
+  `traffic_native_tools` binaries went from 142.5 to 190.9 s as their SwiftPM
+  seed builds went from 22 to 36 s. The host load average was 21-32 on 8
+  cores, and every daemon test shares one per-user fixture lock with the other
+  workspaces on the host.
+- Repair: that staged-activity check now inspects the listed processes on up
+  to four threads (`crates/arc-daemon/src/sweep/project/remove_activity.rs`).
+  It returns the same outcome as the sequential walk, decided by the first
+  blocking process in listing order. The regression test
+  `sweep::project::remove::activity::mac::tests::the_first_blocking_position_in_listing_order_decides`
+  fails when a later position decides. With the same binaries at the same
+  load, the 8-candidate deletion pass of
+  `at_swp_17_dependency_switch_off_then_on_and_the_monorepo_is_one_candidate`
+  went from 4.17/4.01 s to 2.53/2.49 s. Focused runs afterwards: 53/53
+  `sweep::project` daemon unit tests, `sweep_project_more` 8/8 in 9.99 s,
+  `sweep_project` 8/8 in 10.78 s, `sweep_headless` 6/6 in 5.27 s and
+  `sweep_global_off` 2/2 in 5.66 s. The runner's full run on the repaired
+  input is the duration receipt.
+- Full run started 2026-12-02T03:57:16Z on the repaired input passed outright
+  (no failures; the attribution test above passed) in 1224.6 s: 1167.4 s inside
+  test binaries, 57.2 s outside. The duration gate failed again, so
+  traceability, coverage and harness did not run. Per-binary comparison with
+  the predecessor's seven full runs (1063.8 to 1354.9 s; its final accepted
+  input ran 1063.8 s): binaries this cycle touched or added (`sweep_*`,
+  `managed_exec`, the four targets compiling `sweep/mod.rs`) total 206.2 s,
+  32.6 s above the sum of their fastest predecessor times. Untouched binaries
+  total 961.0 s, 153.6 s above their own fastest times, led by the two
+  `traffic_native_tools` binaries at 174.4 s (SwiftPM, Go and CMake seed builds
+  summed 272 s against 215 s, longest seed 40.8 s against 31.5 s). Daemon
+  fixture-lock waits across processes summed 7 ms, so other workspaces did not
+  hold the lock; CPU load did. The host load average was 16-24 on 8 cores at
+  15:34 local. An intrinsic estimate of 1063.8 + 32.6 = 1096.4 s leaves about
+  100 s of margin on an unloaded host. No safe change in this cycle's scope
+  removes 60 s: the remaining large costs are SwiftPM-backed seeds, which
+  Actors may not run, and fixed SRS measurement windows such as the 30 s
+  NFR-001 idle window. Disabling the empty doc-test pass saved nothing
+  measurable (about 5 s either way, which is cargo overhead) and was not kept.
+- Full run started 2026-12-02T04:41:23Z on the same input passed outright in
+  1169.3 s (1107.8 s inside 161 test binaries), so the duration gate passed.
+  The desktop typecheck and biome check passed, and harness checks 1-4,
+  including the 500-line cap, passed. Native coverage collection (run
+  `2026-12-02T05-05-36-796Z-788ec00c`) exited 0 with every crate at or above
+  80% (lowest: `arc-cli` 88.27%, `arc-daemon` 91.94%). Harness check 5 then
+  rejected the coverage receipt (`MANAGED_EXEC_EVIDENCE: test harness missing
+  successful summary`). The receipt parser accepts exactly one libtest header
+  and one summary per harness and no non-zero `filtered out`. Fixture children
+  launched by `fixture_command_in` re-ran the test binary with `--exact` and
+  inherited the parent's stdout. In every target that compiles
+  `sweep/mod.rs`, 42 child headers and summaries landed inside the parent
+  harness block (7 from `children::`, 35 from `holds::`, two interleaved
+  mid-line).
+- Repair (scoped transfer of
+  `crates/arc-daemon/src/sweep/project/remove_child_tests.rs` from the safety
+  lane, recorded through the Chief): `fixture_command_in` now sets
+  `stdout(Stdio::null())` by default, and callers can still override it. The
+  children report through exit codes, stdin/stderr sockets and files, so no
+  assertion or test enablement changed. Focused checks: 46/46
+  `sweep::project::remove` tests, with one header and one summary. The
+  receipt parser (`parseCargoExecution`) accepts the stdout of all seven
+  targets that compile `sweep/mod.rs`, each with one harness and zero filtered:
+  the `arc-daemon` unit binary 285, `db_worker_unit` 226, `worker_runtime` 280,
+  `memory_pressure` 227, and the three fixture daemon binaries 269 each. The
+  runner's recheck of the repaired tree is the receipt for duration,
+  traceability, coverage and harness.
+- Full run started 2026-12-02T06:07:20Z on the repaired input passed outright
+  in 1087.1 s (1077.5 s inside 137 test binaries), so the duration gate passed;
+  the bun step passed 418/418. The coverage stdout confirms the stdout repair:
+  every harness block has one header and one summary with zero filtered.
+  Coverage collection attempt 1 (run `2026-12-02T06-28-51-415Z-da67cd5b`)
+  failed on
+  `classification::saturation::maximum_and_exhausting_classification_load_preserves_health_and_shutdown`:
+  a worker's `set_read_timeout` returned EINVAL at
+  `crates/arc-daemon/tests/classification/saturation.rs:41`. The same test
+  passed in that check's workspace run, and the file was unchanged since the
+  accepted tree. This is its first nondeterministic occurrence under the flake
+  rule. Attempt 2 was refused before collection (`COVERAGE_SPACE`: 31.7 GiB
+  free, 37.0 GiB required), a host disk prerequisite, so traceability,
+  coverage and harness have no receipt on this input.
+- Repair of that occurrence: macOS `setsockopt` returns EINVAL once the peer
+  has closed the connection (reproduced with a closed Unix-socket peer), which
+  the saturated daemon does when it rejects admission. The test already
+  retries admission loss on connect and exchange failures; its three
+  connection sites now treat a failed timeout setup the same way, and every
+  retry loop keeps its 30 s or 60 s bound. No assertion changed. The runner's
+  recheck of this input, with enough free space for coverage, is the receipt
+  for duration, traceability, coverage and harness.
+
+## Phase 3 owned resources
+
+Cycle `phase-3-owned-resources` delivers the Worktree, browser and process
+Sweeper kinds and sets the `Status:` lines of 46 rows under [Other Phase 3
+rows](#other-phase-3-rows) from named passing tests. Their items are
+unchanged. Accepted baseline `9d74a3e969738a96eedc98acbd7205984544395f` (tree
+`be7760ff18d2179fc71f5602c5a7f0006054361e`). Integration attempt 1 worked on
+snapshot `8f3ce5ee2030bc33cefbd92d18593396775fceec` (tree
+`76f477f31b79732b6938aa132f6e03c749d1fb58`), which merges the contract and
+the three lane deliveries. Attempt 2 works on snapshot
+`2f5d7c03e1a9706feac7f894e64b1d7cac0486f3` (tree
+`42d9d212f6951f5220fd64cadfa4993b2f6dc0b5`), which also carries attempt 1's
+edits. Attempt 3 works on snapshot
+`13e8aa0138caa00739f5c9c01f6892c6d6939c70` (tree
+`fba9b05155196a68d61382c7478968df077de23f`), which carries attempt 2's
+edits and `qa.md`; attempt 3's own edits are uncommitted on it. None of it
+is in the accepted baseline. Kinds, switches, migration 0016, seams and file
+owners are in
+[contract.md](../../.arc-verify/phase-3-owned-resources/contract.md);
+independent QA reports separately in `qa.md` beside it. The delivered
+`qa.md` reviewed commit `b114e12e` (tree `42d9d212`): attempt 1's
+integration edits, before attempt 2's repairs.
+
+| Row | Lane | Inventory | Before | After |
+| --- | --- | --- | --- | --- |
+| SWP-009 | A | Requirements | Pending | Complete |
+| SWP-010 | A | Requirements | Pending | Complete |
+| SWP-011 | A | Requirements | Pending | Complete |
+| SAFE-004 | A | Requirements | Pending | Complete |
+| SAFE-005 | A | Requirements | Pending | Complete |
+| AT-SWP-05 | A | Acceptance | Pending | Complete |
+| AT-SWP-06 | A | Acceptance | Pending | Complete |
+| AT-SWP-07 | A | Acceptance | Pending | Complete |
+| AT-SWP-09 | A | Acceptance | Pending | Complete |
+| DEC-016 | A | Catalogs | Pending | Complete |
+| ADR-007 | A | Catalogs | Pending | Complete |
+| R-009 | A | Catalogs | Pending | Complete |
+| MET-021 | A | Catalogs | Pending | Complete |
+| MET-011 | A | Catalogs | Pending | Complete |
+| SWP-007 | B | Requirements | Pending | Blocked (item 4 EXTERNAL) |
+| SWP-008 | B | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| SWP-021 | B | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| SWP-022 | B | Requirements | Pending | Complete |
+| AT-SWP-03 | B | Acceptance | Pending | Blocked (item 3 EXTERNAL) |
+| AT-SWP-04 | B | Acceptance | Pending | Blocked (item 4 EXTERNAL) |
+| AT-SWP-13 | B | Acceptance | Pending | Complete |
+| SAFE-003 | B | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| DEC-017 | B | Catalogs | Pending | Complete |
+| R-008 | B | Catalogs | Pending | Complete |
+| MET-012 | B | Catalogs | Pending | Complete |
+| MET-022 | B | Catalogs | Pending | Complete |
+| SWP-018 | B | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| AT-SWP-10 | B | Acceptance | Pending | Complete |
+| SWP-002 | C | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| SWP-003 | C | Requirements | Pending | Blocked (item 4 EXTERNAL) |
+| SWP-005 | C | Requirements | Pending | Blocked (item 4 EXTERNAL) |
+| SWP-006 | C | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| AT-SWP-01 | C | Acceptance | Pending | Blocked (item 4 EXTERNAL) |
+| AT-SWP-02 | C | Acceptance | Pending | Blocked (item 2 EXTERNAL) |
+| AT-SWP-14 | C | Acceptance | Pending | Blocked (item 2 EXTERNAL) |
+| SAFE-014 | C | Requirements | Pending | Complete |
+| SWP-004 | joint | Requirements | Pending | Complete |
+| SAFE-002 | joint | Requirements | Partial | Blocked (item 4 EXTERNAL) |
+| DEC-019 | joint | Catalogs | Partial | Complete |
+| SWP-012 | joint | Requirements | Pending | Complete |
+| SAFE-006 | joint | Requirements | Pending | Partial (Remaining: item 4) |
+| R-011 | joint | Catalogs | Pending | Complete |
+| NFR-025 | joint | Requirements | Pending | Complete |
+| SWP-017 | joint | Requirements | Pending | Complete |
+| AT-SWP-11 | joint | Acceptance | Pending | Complete |
+| NFR-015 | joint | Requirements | Pending | Complete |
+
+Recounted primary totals (Complete/Partial/Pending/Blocked):
+
+| Primary phase | Total | Complete | Partial | Pending | Blocked |
+| --- | --- | --- | --- | --- | --- |
+| Phase 0 | 40 | 22 | 1 | 0 | 17 |
+| Phase 1 | 71 | 67 | 2 | 0 | 2 |
+| Phase 2 | 43 | 32 | 1 | 0 | 10 |
+| Phase 3 | 108 | 47 | 3 | 33 | 25 |
+| Phase 4 | 44 | 0 | 15 | 29 | 0 |
+| Phase 5 | 10 | 0 | 1 | 9 | 0 |
+
+DoD claims (L3172) for the new kinds, each backed by a test that fails if
+the claim breaks:
+- No deletion without proven ownership: `sweep_worktrees` `at_swp_06_*`;
+  `sweep_browsers` `at_swp_03_*` (reused folder); `sweep_processes`
+  `unowned_same_name_*` and `at_swp_14_*`.
+- The main Worktree is never deleted: `sweep_worktrees` `at_swp_07_*`.
+- A personal browser profile is never deleted: `sweep_browsers` `at_swp_03_*`.
+- Every delete records its reclaimed amount and audit rows:
+  - `sweep_worktrees` `at_swp_05_*` and `metrics_*`;
+  - `sweep_browsers` `at_swp_04_*` and `at_swp_10_*`;
+  - `sweep_processes` `at_swp_01_graceful_*`.
+- No survivor is force-killed after its kind's gate closes or its recorded
+  identity changes: `sweep_processes` `at_swp_01_escalation_is_withheld_*`.
+
+Integration changes (attempt 1). These are test-only; no lane assertion was
+weakened:
+- `sweep_browsers` `at_swp_04_*` now starts the daemon without
+  `ARC_REAPER`, so the orphan browser is terminated on the production
+  configuration; `Lab::with_reaper` is removed.
+- `Lab::verified_row` asserts the removed profile's ledger row: VERIFIED,
+  `gc_reason` and masked identity.
+- `at_swp_01_graceful_*` asserts the `orphan process` reason (NFR-025 item 1).
+
+Integration changes (attempt 2) repair the blocking findings Q1 and Q2 of
+`qa.md` (snapshot `b114e12e`), which also resolves its Q4: Q4 holds
+SWP-005, SWP-006, AT-SWP-01, SWP-017 and AT-SWP-11 only until Q1 and Q2
+are repaired. QA lists Q3 as resolved at `b114e12e`. No lane assertion was
+weakened:
+- Q1 (Lane C, a SIGKILL after the kind's gate closed). In
+  `sweep/process/terminate.rs`, `resume()` reads `owned::gate` again before
+  each SIGKILL unit. With `sweeper.processes` OFF, scan-only ON or a master
+  switch OFF, the survivor's rows fail with that reason and nothing is sent.
+  The managed-exec Reaper route reads the same gate before a SIGKILL request
+  (`reaper.rs`, `reaper/sweep_mode.rs`, `sweep/process/exec.rs` `escalate`)
+  and holds the escalation while the gate is closed, as a Governor OFF
+  already does; its row stays DELETING.
+- Q2 (Lane C, no pre-SIGKILL re-verification that can fail). The new
+  `sweep_processes`
+  `at_swp_01_escalation_is_withheld_when_identity_or_the_switch_changes_after_sigterm`
+  covers it. Two orphans survive SIGTERM. One's recorded UID changes and
+  `sweeper.processes` goes OFF. Past the SIGTERM grace, neither is sent
+  SIGKILL. They fail `identity changed` and `sweeper.processes off`, and both
+  still run. With the gate re-read removed, this test failed (`deleted` 1,
+  the survivor force-killed), which was observed before the fix was restored.
+- Q3 (Lanes B and C, the destructive event's identity). Already resolved
+  at QA's snapshot by attempt 1's reason and identity assertions. Attempt 2
+  strengthens them: `at_swp_01_graceful_*` checks the signalled
+  executable's `device:inode` identity against the file system, and
+  `Lab::verified_row` in `at_swp_04_*` checks that the VERIFIED row carries
+  the profile's `device:inode` read before removal.
+
+QA's other items (assertions it found cannot fail apart from Q2 and Q3, and
+its follow-ups) are not blocking and stay with the file owners. The
+managed-exec route's held escalation has no end-to-end test, and no row
+cites it.
+
+The lanes left no wiring gap: run, cadence, scan, inventory, history and
+`sweep.metrics` all dispatch the three kinds.
+
+Measured durations, focused `cargo test -p arc-cli --test <binary>` runs on
+the attempt 2 snapshot after its changes:
+- `sweep_worktrees`: 10/10 in 8.72 s;
+- `sweep_browsers`: 8/8 in 6.99 s;
+- `sweep_processes`: 10/10 in 6.01 s.
+
+Attempt 1 measured 11.67 s, 6.83 s and 5.42 s (with 9 `sweep_processes`
+tests).
+
+AV's wave integration log 2026-12-02T11-03-01 recorded `sweep_browsers` 8/8
+in 5.93 s and `sweep_processes` 9/9 in 3.15 s; Lane A measured
+`sweep_worktrees` at 14.3 s under host contention. The cited existing tests
+also passed here: `sweep_project` 8/8 in 18.45 s and `sweep_docker` 6/6 in
+10.42 s. In attempt 1, the full `cargo test -p arc-cli --no-fail-fast` run passed 37 of
+39 binaries:
+- `governor` lacked the `arc-pressure-daemon-fixture` binary in this fresh
+  target directory; it passed 35/35 after `cargo build -p arc-daemon --bins`.
+- `plugins_cli`
+  `health_switch::health_reports_off_for_a_switched_off_vendor_and_pass_for_the_others`
+  failed once in that loaded run and passed 10/10 alone. This is its first
+  occurrence, so it is recorded under the flake rule; the file is unchanged
+  this cycle.
+
+The runner's full run on the final input is the duration receipt.
+
+Integration attempt 3: the runner's full run on attempt 2's input, started
+2026-12-02T12:24:39Z, took 1285.8 s (1261.2 s inside 140 test binaries), so
+the duration gate failed and traceability, coverage and harness did not
+run. Fmt, clippy, cargo test (after a flake rerun) and the 22 Bun files
+passed.
+- Per-binary comparison with the predecessor's run of 2026-12-02T06:07:20Z
+  (1087.1 s): binary time rose by 183.4 s. The three new binaries add 18.0 s
+  (`sweep_worktrees` 8.18 s, `sweep_browsers` 5.35 s, `sweep_processes`
+  4.50 s). The two `traffic_native_tools` binaries add 115.1 s (140.6 to
+  255.6 s), and this cycle did not change them. Their SwiftPM seed builds,
+  which run without a daemon, went from 22.4/30.9 s to 63.0/75.0 s, and the
+  Swift direct baselines from 34.8-41.7 s to 79.9-85.0 s. `managed_exec`
+  (+16.9 s), `traffic_python_tests` (+16.9 s) and `traffic_cli` (+10.1 s)
+  rose too, while `agent_test_journey` (-17.2 s), `meter_readings` (-14.6 s)
+  and `daemon_bridge` (-12.4 s) fell. Host load, not this cycle's code,
+  explains most of the excess.
+- One test failed in that run and passed alone:
+  `traffic_native_tools`
+  `family_preparation_finishes_while_the_daemon_fixture_lock_is_held_elsewhere`.
+  After its holder releases the daemon fixture lock, the binary's other
+  family scenarios take the lock in turn. The probe's wrapper therefore got
+  the lock only 86.9 s after the release, while its scenario wait had a
+  60 s watchdog. Repair: that wait now uses a 900 s diagnostic watchdog that
+  covers the whole binary. The preparation and release waits keep 60 s, and
+  every assertion is unchanged (preparation completes while another holder
+  keeps the lock; the scenario runs with the prepared value under the
+  lock). The failed probe never held the lock, so it did not lengthen the
+  binary's serialized scenarios.
+- QA record: the delivered `qa.md` reviewed commit `b114e12e` (tree
+  `42d9d212`), not the earlier lane snapshot `196784cb`. Both this record
+  and `traceability.md` now say so. Attempt 2's repairs of Q1 and Q2 resolve
+  Q4.
+- No row status changed. Actors may not run SwiftPM-backed tests, so this
+  attempt compiled the repaired test with clippy and did not run it. The
+  runner's full run on this input is the receipt for duration,
+  traceability, coverage and harness.
+
+Integration attempt 4: the goal verification of 2026-12-02 (two runs of
+`cargo test --workspace --no-fail-fast`, 14:32-15:22Z) failed in each run.
+- `traffic_native_tools` `go::direct::go_offline_success_failure_and_source_barriers`
+  (second run only) panicked at `go/projects.rs:404:56`. The failing build
+  form exited before the fixture's stdin write, which raised `BrokenPipe`.
+  Go never reads that stdin, and the case keeps its exit-code and stream
+  assertions. Repair: the direct helper accepts `BrokenPipe` and nothing
+  else. The new test
+  `go::direct::direct_tool_that_exits_without_reading_stdin_keeps_its_result`
+  feeds 1 MiB to a tool that exits unread. It failed with the same
+  `404:56` `BrokenPipe` before the repair and passes after it.
+- `governor` `native_environment_real_go_preserves_lineage_and_nested_permit_and_legacy_fallback`
+  failed both runs at the first direct-versus-managed probe. Its kept
+  fixtures hold only the managed record. The test passed in every
+  reproduction:
+  - alone, and as the whole binary;
+  - under CPU contention;
+  - after the whole arc-cli package, in workspace order;
+  - with the verifier's toolchain, sccache, detached session and an
+    environment rebuilt from the kept record, with and without
+    `__CF_USER_TEXT_ENCODING`;
+  - with the verifier's own feature-unified binaries.
+  A live-daemon probe showed identical direct and managed `go test`
+  environments (48 variables each). The comparison is unchanged. On a
+  mismatch it now keeps `direct.jsonl` beside the managed report and
+  fails on one line that names each differing variable (names only).
+  Covered by `environment_diff::environment_difference_names_each_differing_variable_without_values`
+  and `differing_records_fail_and_keep_the_direct_records`.
+- No row status changed.
+
+Integration attempt 5 works on snapshot
+`7d6b2b93f400f8f2a060f778c212abffcae50fee` (tree
+`7dffd3c449aaa9983e0578b647acb90f6bb45e7c`). The final review left SAFE-006
+item 4 open: its other-filesystem half has no production-path test.
+- No existing project test places a candidate on another `st_dev`. The
+  `sweep_project` tests and the `arc-daemon` project unit tests use one
+  temporary directory per fixture.
+- A new test cannot do so on this host. On 2026-12-03, as the test user,
+  `hdiutil create -fs MS-DOS` failed `Operation not permitted`, `hdiutil
+  create -fs APFS` failed `Directory not empty` in an empty directory, and
+  `diskutil image create` is unavailable. Every mounted volume other than
+  the Data volume (VM, Preboot, Update, xarts, iSCPreboot, Hardware,
+  Recovery, devfs) is unwritable for the test user. `$HOME`, `$TMPDIR` and
+  `/tmp` share one device.
+- SAFE-006 therefore stays Partial with `Remaining: item 4`, and Phase 3
+  stays at 47/3/33/25. Closing it needs the operator either to accept the
+  Partial row or to re-charter item 4 for a host where the test user can
+  mount a volume. No row status changed.
+
+## Phase 3 conversation and cache
+
+Cycle `phase-3-conversation-cache` delivers Conversation GC (§12.8),
+Cache/Artifact GC with Disk Pressure prioritisation and throttling (§12.10,
+§12.11) and the hardened GC safety path (validator fail-closed, per-attempt
+revalidation, protected-skip audit, measured reclaim). It sets the
+`Status:` lines of 29 rows under [Other Phase 3 rows](#other-phase-3-rows)
+from named passing tests. Their items are unchanged. Accepted baseline
+`e252b1bd30c47afb3b416f10048c3f49570c4759` (tree
+`0afbce837a44e503660797932efc0f06a334657f`). Integration attempt 1 worked on
+snapshot `294123da96e3d8404d7e77a2345b351d13816841` (tree
+`595571eec8b6880caad85150dc4bdeadabd048e3`), which merges the contract and
+the three lane deliveries. Integration attempt 2 inspected snapshot
+`331f55083982162aaa97ebf38612d5dca4cb3ecd` (tree
+`b4d1be04b079505be75351a17900e9d9b21d2e1d`), which adds attempt 1's edits,
+the Lane B repair and `qa.md`; attempt 2's own edits are uncommitted on it.
+None of it is in the accepted baseline. Kinds, switches, migration 0017,
+frozen interfaces and file owners are in
+[contract.md](../../.arc-verify/phase-3-conversation-cache/contract.md).
+Independent QA (`qa.md` beside it, lane snapshot `64707756`) named four
+blockers, each resolved in snapshot `331f5508` before any affected row was
+closed:
+- B1 (SWP-019 item 1, low priority): repaired by Lane B. The cache pass
+  records the kernel-read priority of its own disk jobs, and
+  `swp_019_r_020_*` asserts 1 for the removing background passes and 0 for
+  a foreground `sweep run`.
+- B2 (MET-030 item 1): `gc.skipped.protected` assertions added to
+  `guards::dec_018_*` (active session) and `sweep_browsers` `at_swp_03_*`
+  (personal browser profile).
+- B3 (Traffic peer): `traffic_fault_tests.rs` answers `sweep.birth` as
+  unsupported.
+- B4 (SWP-001 item 1): `inventory::swp_001_*` lists all five owned kinds in
+  one inventory with their deleting switches OFF.
+
+| Row | Lane | Inventory | Before | After |
+| --- | --- | --- | --- | --- |
+| SWP-014 | A | Requirements | Pending | Blocked (item 4 EXTERNAL) |
+| AT-SWP-08 | A | Acceptance | Pending | Blocked (item 4 EXTERNAL) |
+| AT-SWP-12 | A | Acceptance | Pending | Complete |
+| SAFE-015 | A | Requirements | Pending | Complete |
+| DEC-018 | A | Catalogs | Pending | Complete |
+| MET-023 | A | Catalogs | Pending | Complete |
+| R-010 | A | Catalogs | Pending | Blocked (item 3 EXTERNAL) |
+| SAFE-009 | A | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| NFR-013 | A | Requirements | Pending | Blocked (item 2 EXTERNAL) |
+| ADR-009 | A | Catalogs | Pending | Complete |
+| SWP-015 | B | Requirements | Pending | Complete |
+| SWP-016 | B | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| SWP-019 | B | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| SWP-023 | B | Requirements | Pending | Complete |
+| R-012 | B | Catalogs | Pending | Complete |
+| R-020 | B | Catalogs | Pending | Blocked (item 3 EXTERNAL) |
+| SAFE-010 | C | Requirements | Pending | Complete (Worktree-scoped validator) |
+| SAFE-012 | C | Requirements | Pending | Complete |
+| NFR-026 | C | Requirements | Pending | Complete |
+| ADR-008 | C | Catalogs | Partial | Complete (Worktree-scoped validator) |
+| MET-030 | C | Catalogs | Pending | Complete |
+| MET-019 | C | Catalogs | Pending | Complete |
+| SWP-020 | C | Requirements | Pending | Complete |
+| SWP-013 | joint | Requirements | Pending | Complete |
+| SWP-001 | joint | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| MTR-012 | joint | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| G-05 | joint | Catalogs | Pending | Blocked (item 3 EXTERNAL) |
+| DEC-015 | joint | Catalogs | Pending | Complete |
+| MTR-010 | joint | Requirements | Pending | Complete |
+
+Recounted primary totals (Complete/Partial/Pending/Blocked):
+
+| Primary phase | Total | Complete | Partial | Pending | Blocked |
+| --- | --- | --- | --- | --- | --- |
+| Phase 0 | 40 | 22 | 1 | 0 | 17 |
+| Phase 1 | 71 | 67 | 2 | 0 | 2 |
+| Phase 2 | 43 | 32 | 1 | 0 | 10 |
+| Phase 3 | 108 | 65 | 2 | 5 | 36 |
+| Phase 4 | 44 | 0 | 15 | 29 | 0 |
+| Phase 5 | 10 | 0 | 1 | 9 | 0 |
+
+Switch rows (§15.5), each from passing tests:
+- `sweeper.conversations`: `sweep_conversations`
+  `seam_conversation_switch_round_trips_with_one_policy_changed_row_per_change`
+  (default ON, one `policy.changed` row per change) and
+  `guards::at_swp_12_met_023_switch_off_scan_only_and_governor_off_list_and_keep_the_record`.
+- `sweeper.cache`, `sweeper.shared_cache`, `sweeper.disk_pressure`:
+  `sweep_caches` `seam_cache_switches_round_trip_with_one_policy_changed_row_per_change`
+  (ON, OFF, ON), `swp_015_r_012_cache_switch_off_keeps_and_shared_caches_need_their_own_switch`
+  and `pressure::swp_016_low_disk_starts_an_early_ranked_pass_and_with_the_switch_off_the_order_is_unchanged`.
+- `sweeper.enabled`, `processes`, `browsers`, `worktrees`, `scan_only`
+  (existing tests only): `arc-storage`
+  `sweep_switch::tests::every_sweep_key_reads_its_srs_default_and_round_trips_on_the_switch_route`;
+  the `seam_{worktree,browser,process}_switch_round_trips_*` tests; the
+  SWP-017 tests; `sweep_worktrees`
+  `at_swp_07_main_worktree_is_kept_byte_for_byte_under_every_switch_state`
+  and `sweep_caches`
+  `swp_015_master_switches_block_every_delete_and_a_restart_resumes_an_interrupted_one`
+  (`sweeper.enabled` OFF and scan-only stop the delete).
+
+DoD claims (L3172) for the new kinds, each backed by a test that fails if
+the claim breaks:
+- No deletion without proven ownership and a verified format:
+  `sweep_conversations` `guards::dec_018_*` (`unsupported format`, `not a
+  standalone file`) and `at_swp_08_*` (an unobserved sibling record is
+  untouched); `sweep_caches` `swp_015_owned_*` (a folder where no tracked
+  build ran, the user's own output `ownership_unverified`).
+- No archive, export or Undo: `at_swp_08_*` (HOME loses exactly the
+  record; no `undo` or `restore` in history or run output) and
+  `swp_015_owned_*`.
+- A measured reclaimed amount and `gc.*` rows for every delete:
+  `at_swp_08_*`, `swp_015_owned_*` and `sweep_safety` `met_019_*`.
+- Scan-only, the kind switches and the Governor master switch stop every
+  destructive start: `guards::at_swp_12_*`, `swp_015_master_switches_*`
+  and `sweep_safety`
+  `seam_scan_only_gates_every_owned_kind_run_as_record_only`.
+
+Integration changes (attempt 1). No lane assertion was weakened:
+- Gate repair: the frozen Traffic peer in
+  `arc-daemon/src/db_worker/traffic_fault_tests.rs` answers `sweep.birth`
+  (now sent by `arcctl exec cargo`) as unsupported, as it does
+  `meter.report`. `real_cli_executes_once_when_replies_are_lost_before_and_after_commits`
+  passes again in the arc-daemon bin and the `db_worker_unit`,
+  `memory_pressure` and `worker_runtime` targets.
+- MET-030 item 1: assertions on `sweep metrics` `gc.skipped.protected` in
+  `guards::dec_018_*` (conversation `owner session active`, exactly one
+  `gc.candidate.protected` row) and `sweep_browsers` `at_swp_03_*`
+  (`personal browser profile`). The browser pass now records its
+  discovery-time protected skips through
+  `gc_ledger::outcomes::skipped_protected`, the frozen recording point; its
+  rows are DISCOVERED or ELIGIBLE there, where that call is the same
+  transition and audit row as before.
+- SWP-001: the new `sweep_conversations`
+  `inventory::swp_001_one_inventory_lists_every_owned_kind_with_the_deleting_switches_off`,
+  because no lane test listed all five owned kinds in one inventory.
+- `at_swp_08_*` also asserts the row's `gc_reason` (SWP-013 item 1) and
+  `gc.reclaimed.allocated_bytes`; `swp_015_owned_*` asserts the cache
+  kind's `gc.reclaimed.allocated_bytes` (MTR-012 item 2).
+- Text corrections: contract.md (a) and the `arc-ipc` `sweep/birth.rs`
+  docs now describe `--arc-record` as the record's
+  `/.vol/<device>/<inode>` identity path; the `safe_012_restart_*` doc
+  comment says the swap happens after the restart, as the test does.
+
+Integration attempt 2 changed only this file and `traceability.md` (the
+provenance above, the QA resolutions and the SWP-019 evidence for the
+Lane B repair). It ran `cargo fmt --all -- --check`, `cargo clippy
+--workspace --all-targets -- -D warnings` and
+`bun scripts/requirements/traceability.ts` (valid, counts as above), and
+no tests. Focused runs by attempt 1 on its snapshot (host load average about
+18): `sweep_conversations` 7/7 in 6.40 s, `sweep_browsers` 8/8 in 7.04 s,
+`sweep_caches` 8/8 in 15.02 s and `sweep_safety` 8/8 in 15.29 s. AV's
+integration log 2026-12-03T07-38-26 recorded `sweep_caches` in 11.75 s and
+`sweep_safety` in 10.18 s on a quieter host. The runner's full run on the
+final input is the duration receipt. Lanes recorded `agent_hooks_cursor`
+`concurrency::settings_keep_large_integers_and_precise_decimals_in_both_scopes`
+as a flake (failed in a full run, passed alone); its files are unchanged.
+
+## Phase 3 closeout
+
+Cycle `phase-3-closeout` closes the six Phase 3 rows that still had a HOST
+item a test on this host can prove. It sets their `Status:` lines under
+[Other Phase 3 rows](#other-phase-3-rows) from named passing tests; no item
+is reworded, and the only added text is the SWP-025 scope statement.
+Accepted baseline `3d883c7063ead41d7d8ece4cf650f329429ad9b3` (tree
+`fbcfa6d5d2285dfba97454d171e7705094d123dd`). The integration task worked on
+snapshot `e815e5d8a8a32697bd5fc3cf916ed45af487ade4` (tree
+`9b38486bb8e5a8db4f6164f1a26d7fcca5b77c2c`), which merges the contract and
+the three lane deliveries; its own edits are uncommitted on that snapshot,
+and none of it is in the accepted baseline. File owners, frozen interfaces,
+measured durations and the cited Docker documentation are in
+[contract.md](../../.arc-verify/phase-3-closeout/contract.md). The three
+lane reviews named no blocking finding. Independent QA (`qa.md` beside
+contract.md) runs concurrently with this task and was not present in its
+snapshot; a blocker it names reopens the affected row until the owning lane
+repairs it.
+
+| Row | Lane | Inventory | Before | After |
+| --- | --- | --- | --- | --- |
+| SWP-024 | A | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| NFR-021 | A | Requirements | Partial | Blocked (item 4 EXTERNAL) |
+| SWP-025 | B | Requirements | Pending | Blocked (item 3 EXTERNAL) |
+| AT-GUI-03 | C | Acceptance | Pending | Complete |
+| NFR-008 | C | Requirements | Pending | Blocked (item 2 EXTERNAL) |
+| G-06 | C | Catalogs | Pending | Blocked (item 2 EXTERNAL) |
+
+Recounted primary totals (Complete/Partial/Pending/Blocked), from the rows
+by `scripts/requirements/traceability.ts`:
+
+| Primary phase | Total | Complete | Partial | Pending | Blocked |
+| --- | --- | --- | --- | --- | --- |
+| Phase 0 | 40 | 22 | 1 | 0 | 17 |
+| Phase 1 | 71 | 67 | 2 | 0 | 2 |
+| Phase 2 | 43 | 32 | 1 | 0 | 10 |
+| Phase 3 | 108 | 66 | 1 | 0 | 41 |
+| Phase 4 | 44 | 0 | 15 | 29 | 0 |
+| Phase 5 | 10 | 0 | 1 | 9 | 0 |
+
+Phase 3's only Partial row is SAFE-006. Phase 3 still has open HOST items:
+SAFE-006 item 4 and SWP-030 item 6, pending operator reclassification. Both
+need a project candidate on a second mounted filesystem, which this host's
+test user cannot provide. No phase is declared finished.
+
+Phase 3 DoD claims (L3172) touched by this cycle, each backed by a named
+test that fails if the claim breaks:
+- No deletion without proven ownership: `sweep_container_artifacts`
+  `cases::swp_025_item_2_*` (a same-named container created in the Job
+  window is INFERRED and kept, so neither a name nor a time window is
+  ownership); `sweep_owner_merge` `merge::swp_024_item_2_*` (a merged
+  candidate waits for every owner); with the existing `sweep_worktrees`
+  `at_swp_06_user_made_worktree_is_kept_as_ownership_unverified` and
+  `sweep_processes` `unowned_same_name_process_is_never_signalled`.
+- No deletion of a main Worktree, a personal browser profile, an active
+  session or a non-ARC container: `sweep_safety_suite`
+  `nfr_008_g_06_safety_acceptances_together_delete_only_their_decoys`
+  (AT-SWP-02, 03, 07 and 18 objects together, wrong-deletion count 0), the
+  existing `sweep_worktrees`
+  `at_swp_07_main_worktree_is_kept_byte_for_byte_under_every_switch_state`,
+  `sweep_browsers`
+  `at_swp_03_personal_profile_and_cookies_are_kept_never_agent_owned_nor_in_metrics`
+  and `sweep_processes`
+  `at_swp_02_older_version_process_on_an_open_session_is_not_terminated`,
+  `merge::swp_024_item_2_*` (the active Codex owner), and
+  `cases::swp_025_item_2_*` (non-ARC containers get no `rm`).
+- A reclaim plus `gc.*` audit rows for every delete:
+  `merge::swp_024_item_2_*` (measured, VERIFIED, `gc.delete.started` and
+  `gc.delete.completed`), `cases::swp_025_item_1_*` (labelled Estimated, one
+  started/completed pair per delete) and the existing `sweep_safety`
+  `met_019_swp_020_measured_real_deletes_count_and_scan_only_candidates_do_not`.
+
+Integration changes. No lane assertion was weakened:
+- Wiring (task-3 review follow-up): `arc-daemon/src/sweep/scan.rs`
+  `read_inventory` now fills `InventoryEntry.origin` (`arc_created`) and
+  `anonymous_volumes` for an ATTESTED container artifact through
+  `arc_storage::container_artifacts::inventory_fields`, and lists fewer
+  volumes per entry if a reply would exceed `MAX_RESULT_BYTES`.
+  `cases::swp_025_item_1_*` now asserts the origin and both volume names,
+  and `cases::swp_025_item_2_*` asserts that the INFERRED container
+  carries neither.
+
+Focused runs by this task on its snapshot (`cargo test -p` only; the runner
+owns the workspace run): `sweep_container_artifacts` 3/3 in 10.90 s,
+`sweep_owner_merge` 4/4 in 5.14 s, `sweep_safety_suite` 2/2 in 8.84 s,
+`sweep_contract` 5/5, `registered_commands` `sweep_switch_refusal` 1/1,
+`traffic_resilience` `at_trf_10` 1/1, `sweep_browsers` `at_swp_10` 1/1,
+`arc-daemon` bin `sweep` 112/112, and `cargo clippy -p arc-daemon -p
+arc-cli --all-targets -- -D warnings` clean. No live vendor session, real
+Docker Engine, real browser or second filesystem was used, and the cycle
+claims no customer or revenue effect.

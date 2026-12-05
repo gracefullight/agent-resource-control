@@ -13,7 +13,7 @@ fn database() -> Connection {
             "CREATE TABLE jobs(id TEXT PRIMARY KEY, job_class TEXT, state TEXT, vendor TEXT,
                project_key TEXT, hook_overhead_ms INTEGER, session_key TEXT,
                footprint_start_bytes INTEGER, footprint_start_completeness TEXT,
-               footprint_end_bytes INTEGER, footprint_end_completeness TEXT, vendor_codex TEXT);
+               footprint_end_bytes INTEGER, footprint_end_completeness TEXT, vendor_codex TEXT, vendor_ext TEXT);
              CREATE TABLE job_lifecycle(job_id TEXT PRIMARY KEY, registered_at_ms INTEGER);
              CREATE TABLE job_meter_summaries(job_id TEXT PRIMARY KEY, relation TEXT,
                report_json TEXT, process_tree_json TEXT);",
@@ -55,7 +55,7 @@ fn insert(c: &Connection, job: &Job) {
     let id = format!("{:032x}", job.id);
     let (start, end) = job.footprint.unzip();
     c.execute(
-        "INSERT INTO jobs VALUES(?1,?2,'SUCCEEDED',?3,NULL,NULL,?4,?5,?6,?7,?8,NULL)",
+        "INSERT INTO jobs VALUES(?1,?2,'SUCCEEDED',?3,NULL,NULL,?4,?5,?6,?7,?8,NULL,NULL)",
         params![
             id,
             job.class,

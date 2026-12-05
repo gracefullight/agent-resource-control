@@ -8,9 +8,12 @@ pub(crate) fn of(classification: JobClass, reason: Reason) -> Locality {
         // machine runs in a container here (SRS 8.5: local Docker engine,
         // local Buildx builder, `act`). It is local compute for admission.
         JobClass::Build if reason == Reason::LocalEndpointBuild => Locality::LocalContainer,
-        JobClass::Build | JobClass::Test | JobClass::Lint | JobClass::Typecheck => {
-            Locality::HostLocal
-        }
+        JobClass::Build
+        | JobClass::Test
+        | JobClass::Lint
+        | JobClass::Typecheck
+        | JobClass::DevServer
+        | JobClass::Watch => Locality::HostLocal,
         JobClass::RemoteCi | JobClass::RemoteExec => Locality::Remote,
         JobClass::Mixed => Locality::Mixed,
         JobClass::Unknown => Locality::Unknown,

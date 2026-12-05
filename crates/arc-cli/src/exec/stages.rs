@@ -14,6 +14,10 @@
 #[allow(clippy::duplicate_mod, dead_code)]
 #[path = "../hooks/stages/compound.rs"]
 mod compound;
+// SWP-025: the cidfile of a captured local `docker run` (kept under this
+// module so every crate that mounts `exec/` compiles it unchanged).
+#[path = "container_artifact.rs"]
+mod container_artifact;
 
 use super::{traffic, transport};
 use arc_ipc::{
@@ -99,7 +103,14 @@ pub(super) fn command(
     let mut command = Command::new(&argv[0]);
     match staged {
         Some(source) => command.arg(&argv[1]).arg(source),
-        None => command.args(&argv[1..]),
+        // SWP-025: a captured local `docker run` writes its container id.
+        None => match container_artifact::capture(argv, request, &classification) {
+            Some((index, path)) => {
+                let args = container_artifact::with_cidfile(argv, index, &path);
+                command.args(&args[1..])
+            }
+            None => command.args(&argv[1..]),
+        },
     };
     command
 }

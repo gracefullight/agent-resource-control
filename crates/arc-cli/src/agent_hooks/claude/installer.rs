@@ -1,4 +1,6 @@
 //! Scoped settings updates with a per-settings installation identity.
+#[path = "identity.rs"]
+pub(crate) mod identity;
 #[path = "lossless_json.rs"]
 mod lossless_json;
 #[path = "metadata.rs"]
@@ -6,27 +8,25 @@ mod metadata;
 #[path = "path_guard.rs"]
 mod path_guard;
 #[path = "transaction.rs"]
-mod transaction;
+pub(crate) mod transaction;
 
-use super::super::{HookContext, InstallAction, Scope};
+use super::super::{install_notice::transaction::Journal, HookContext, InstallAction, Scope};
+use identity::{
+    create_identity, encode_identity, identity_path, read_identity, remove_identity, Identity,
+};
 use lossless_json::Settings;
 use serde_json::{json, Value};
 use std::{
     ffi::{CString, OsStr},
-    fs::{self, OpenOptions},
-    io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawFd},
+    fs, io,
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 
 const COMMAND_SUFFIX: &str = " hooks run claude # ARC Claude Code hook";
-const MARKER: &str = "# ARC Claude Code hook id=";
-const INVALID_IDENTITY: &str = "Invalid Claude hook identity; restore settings.json.arc-claude-id, or review and manually remove the identity and marked hook before retrying.";
-
-struct Identity {
-    id: String,
-    commands: Vec<String>,
-}
+/// ARC-entry recogniser, read by `plugins` (health, override scan).
+pub(crate) const MARKER: &str = "# ARC Claude Code hook id=";
+const EVENTS: [&str; 3] = ["PreToolUse", "SessionStart", "SessionEnd"];
 
 pub(super) fn configure(
     action: InstallAction,
@@ -118,57 +118,128 @@ fn configure_inner(
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .ok_or("Claude hooks must be a JSON object.")?;
-    if matches!(action, InstallAction::Uninstall) && !hooks.contains_key("PreToolUse") {
-        remove_identity(&identity_path)?;
-        return Ok(());
-    }
-    let pre_tool_use = hooks
-        .entry("PreToolUse")
-        .or_insert_with(|| json!([]))
-        .as_array_mut()
-        .ok_or("Claude PreToolUse hooks must be a JSON array.")?;
     let new_command = entry
         .as_ref()
         .and_then(|entry| entry["hooks"][0]["command"].as_str())
         .map(str::to_owned);
-    let changed = update_entries(pre_tool_use, entry, known_commands);
+    let new_commands = new_command.as_ref().map(|command| {
+        vec![
+            command.clone(),
+            format!("{command} event=SessionStart"),
+            format!("{command} event=SessionEnd"),
+        ]
+    });
+    let mut created_events = existing_identity
+        .as_ref()
+        .map_or_else(Vec::new, |identity| identity.created_events.clone());
+    let mut changed = false;
+    for event_name in EVENTS {
+        if !hooks.contains_key(event_name) {
+            if matches!(action, InstallAction::Uninstall) {
+                continue;
+            }
+            if event_name != "PreToolUse" && !created_events.iter().any(|name| name == event_name) {
+                created_events.push(event_name.to_owned());
+            }
+        }
+        let groups = hooks
+            .entry(event_name)
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or("Claude event hooks must be a JSON array.")?;
+        let event_entry = entry.as_ref().map(|entry| {
+            if event_name == "PreToolUse" {
+                entry.clone()
+            } else {
+                let command = format!(
+                    "{} event={event_name}",
+                    entry["hooks"][0]["command"]
+                        .as_str()
+                        .expect("generated command")
+                );
+                json!({"hooks": [{"type":"command", "command":command}]})
+            }
+        });
+        changed |= update_entries(groups, event_entry, known_commands, event_name);
+        if matches!(action, InstallAction::Uninstall)
+            && created_events.iter().any(|name| name == event_name)
+            && groups.is_empty()
+        {
+            hooks.remove(event_name);
+            changed = true;
+        }
+    }
     let created_identity = existing_identity.is_none() && matches!(action, InstallAction::Install);
-    let mut expected_identity = identity_snapshot.bytes.clone();
-    if created_identity {
-        let identity = Identity {
-            id,
-            commands: vec![new_command.clone().unwrap()],
-        };
-        create_identity(&identity_path, &identity)?;
-        expected_identity = Some(encode_identity(&identity)?);
-    } else if changed && matches!(action, InstallAction::Install) {
-        let mut identity = existing_identity.unwrap();
-        let command = new_command.unwrap();
-        if !identity.commands.contains(&command) {
-            identity.commands.push(command);
+    let encoded_settings = if changed {
+        Some(settings.encode()?)
+    } else {
+        None
+    };
+    // Every write below is inside one masked window. A failure, a failed
+    // read-back or SIGINT/SIGTERM restores the settings file and the
+    // identity sidecar together to their earlier consistent pair, which
+    // keeps a later retry safe.
+    let mut journal = Journal::begin(".arc-claude-");
+    let result = (|| -> Result<(), &'static str> {
+        let mut expected_identity = identity_snapshot.bytes.clone();
+        if created_identity {
+            let identity = Identity {
+                id,
+                commands: new_commands.clone().unwrap(),
+                created_events,
+            };
             let encoded = encode_identity(&identity)?;
-            identity_snapshot.write(&identity_path, &encoded)?;
+            create_identity(&identity_path, &identity)?;
+            journal.record(&identity_path, None, Some(&encoded))?;
             expected_identity = Some(encoded);
+        } else if changed && matches!(action, InstallAction::Install) {
+            let mut identity = existing_identity.unwrap();
+            identity.created_events = created_events;
+            for command in new_commands.unwrap() {
+                if !identity.commands.contains(&command) {
+                    identity.commands.push(command);
+                }
+            }
+            let encoded = encode_identity(&identity)?;
+            if identity_snapshot.bytes.as_deref() != Some(encoded.as_slice()) {
+                journal.publish(
+                    &identity_path,
+                    identity_snapshot.bytes.clone(),
+                    &encoded,
+                    || identity_snapshot.write(&identity_path, &encoded),
+                )?;
+                expected_identity = Some(encoded);
+            }
         }
-    }
-    if changed {
-        // Keep the identity if the settings update fails. It records both
-        // possible commands and permits a safe retry after a stale snapshot.
-        let committed_identity = transaction::Snapshot::read(&identity_path)?;
-        if committed_identity.bytes != expected_identity {
-            return Err("Claude hook identity changed during the update; review the current settings and retry.");
+        if let Some(encoded_settings) = &encoded_settings {
+            let committed_identity = transaction::Snapshot::read(&identity_path)?;
+            if committed_identity.bytes != expected_identity {
+                return Err("Claude hook identity changed during the update; review the current settings and retry.");
+            }
+            // Journaled before publication: an error after the new bytes
+            // are in place (a failed cleanup) still restores the previous
+            // settings.
+            journal.publish(
+                &path,
+                settings_snapshot.bytes.clone(),
+                encoded_settings,
+                || {
+                    settings_snapshot.write_with(&path, encoded_settings, || {
+                        before_replace();
+                        guard.check()?;
+                        committed_identity.ensure_current(&identity_path)
+                    })
+                },
+            )?;
         }
-        settings_snapshot.write_with(&path, &settings.encode()?, || {
-            before_replace();
-            guard.check()?;
-            committed_identity.ensure_current(&identity_path)
-        })?;
-    }
-    if matches!(action, InstallAction::Uninstall) {
-        identity_snapshot.ensure_current(&identity_path)?;
-        remove_identity(&identity_path)?;
-    }
-    Ok(())
+        if matches!(action, InstallAction::Uninstall) {
+            identity_snapshot.ensure_current(&identity_path)?;
+            remove_identity(&identity_path)?;
+            journal.record(&identity_path, identity_snapshot.bytes.clone(), None)?;
+        }
+        Ok(())
+    })();
+    journal.finish(result)
 }
 
 fn reject_unknown_candidates(
@@ -179,17 +250,24 @@ fn reject_unknown_candidates(
     // elsewhere may be a moved hook or a user-authored copy; neither is ours
     // to delete or update by command text alone.
     let markers = marker_count(settings);
-    let owned = settings
-        .get("hooks")
-        .and_then(|value| value.get("PreToolUse"))
-        .and_then(Value::as_array)
-        .map_or(0, |groups| {
-            groups
-                .iter()
-                .filter(|group| owned_group(group, known_commands))
-                .count()
-        });
-    if markers == 0 || (markers == 1 && owned == 1) {
+    let hooks = settings.get("hooks").and_then(Value::as_object);
+    let mut owned = 0;
+    for event_name in EVENTS {
+        let count = hooks
+            .and_then(|hooks| hooks.get(event_name))
+            .and_then(Value::as_array)
+            .map_or(0, |groups| {
+                groups
+                    .iter()
+                    .filter(|group| owned_group(group, known_commands, event_name))
+                    .count()
+            });
+        if count > 1 {
+            return Err("Ambiguous ARC Claude hook: restore its matching settings.json.arc-claude-id, or review and manually remove the candidate before retrying.");
+        }
+        owned += count;
+    }
+    if markers == owned {
         Ok(())
     } else {
         Err("Ambiguous ARC Claude hook: restore its matching settings.json.arc-claude-id, or review and manually remove the candidate before retrying.")
@@ -227,11 +305,15 @@ fn valid_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-fn owned_group(value: &Value, known_commands: &[String]) -> bool {
+/// ARC-entry recogniser, read by `plugins` (health, override scan).
+pub(crate) fn owned_group(value: &Value, known_commands: &[String], event_name: &str) -> bool {
     let Some(group) = value.as_object() else {
         return false;
     };
-    if group.len() != 2 || group.get("matcher").and_then(Value::as_str) != Some("Bash") {
+    if (event_name == "PreToolUse"
+        && (group.len() != 2 || group.get("matcher").and_then(Value::as_str) != Some("Bash")))
+        || (event_name != "PreToolUse" && group.len() != 1)
+    {
         return false;
     }
     let Some(handlers) = group.get("hooks").and_then(Value::as_array) else {
@@ -248,18 +330,30 @@ fn owned_group(value: &Value, known_commands: &[String]) -> bool {
         && handler
             .get("command")
             .and_then(Value::as_str)
-            .is_some_and(|command| known_commands.iter().any(|known| known == command))
+            .is_some_and(|command| {
+                let event_matches = match event_name {
+                    "SessionStart" => command.ends_with(" event=SessionStart"),
+                    "SessionEnd" => command.ends_with(" event=SessionEnd"),
+                    "PreToolUse" => {
+                        !command.ends_with(" event=SessionStart")
+                            && !command.ends_with(" event=SessionEnd")
+                    }
+                    _ => false,
+                };
+                event_matches && known_commands.iter().any(|known| known == command)
+            })
 }
 
 fn update_entries(
     groups: &mut Vec<Value>,
     entry: Option<Value>,
     known_commands: &[String],
+    event_name: &str,
 ) -> bool {
     match (
         groups
             .iter()
-            .position(|group| owned_group(group, known_commands)),
+            .position(|group| owned_group(group, known_commands, event_name)),
         entry,
     ) {
         (Some(index), Some(entry)) if groups[index] != entry => {
@@ -278,26 +372,10 @@ fn update_entries(
     }
 }
 
-fn managed_command(command: &str, id: &str) -> bool {
-    let suffix = format!("{COMMAND_SUFFIX} id={id}");
-    let Some(quoted_path) = command.strip_suffix(&suffix) else {
-        return false;
-    };
-    let Some(encoded_path) = quoted_path
-        .strip_prefix('\'')
-        .and_then(|path| path.strip_suffix('\''))
-    else {
-        return false;
-    };
-    // Match exactly the quoting emitted by hook_entry, including embedded
-    // apostrophes. A suffix alone must not claim a user's compound command.
-    let path = encoded_path.replace("'\\''", "'");
-    Path::new(&path).is_absolute()
-        && !path.contains('\0')
-        && path.replace('\'', "'\\''") == encoded_path
-}
-
-fn settings_path(scope: Scope, workspace: Option<&Path>) -> Result<PathBuf, &'static str> {
+pub(crate) fn settings_path(
+    scope: Scope,
+    workspace: Option<&Path>,
+) -> Result<PathBuf, &'static str> {
     let directory = match scope {
         Scope::User => {
             if workspace.is_some() {
@@ -330,14 +408,20 @@ fn hook_entry(context: &HookContext, id: &str) -> Result<Value, &'static str> {
         .filter(|path| path.is_absolute() && executable_file(path))
         .and_then(Path::to_str)
         .ok_or("An available absolute arcctl executable is required.")?;
-    let quoted = executable.replace('\'', "'\\''");
+    let quoted = format!("'{}'", executable.replace('\'', "'\\''"));
     Ok(json!({
         "matcher": "Bash",
         "hooks": [{
             "type": "command",
-            "command": format!("'{quoted}'{COMMAND_SUFFIX} id={id}"),
+            "command": hook_command(&quoted, id),
         }],
     }))
+}
+
+/// The PreToolUse hook command for a shell-quoted executable; the install
+/// notice prints it before any write.
+pub(crate) fn hook_command(quoted_executable: &str, id: &str) -> String {
+    format!("{quoted_executable}{COMMAND_SUFFIX} id={id}")
 }
 
 fn executable_file(path: &Path) -> bool {
@@ -349,83 +433,4 @@ fn executable_file(path: &Path) -> bool {
     };
     // SAFETY: path is a live, NUL-terminated C string.
     unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
-}
-
-fn identity_path(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_os_string();
-    name.push(".arc-claude-id");
-    PathBuf::from(name)
-}
-
-fn read_identity(bytes: Option<&[u8]>) -> Result<Option<Identity>, &'static str> {
-    let Some(bytes) = bytes else { return Ok(None) };
-    let record: Value = serde_json::from_slice(bytes).map_err(|_| INVALID_IDENTITY)?;
-    let id = record
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or(INVALID_IDENTITY)?;
-    if id.len() != 32
-        || !id
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
-        return Err(INVALID_IDENTITY);
-    }
-    let commands = record
-        .get("commands")
-        .and_then(Value::as_array)
-        .ok_or(INVALID_IDENTITY)?;
-    if commands.is_empty()
-        || commands.iter().any(|value| {
-            !value
-                .as_str()
-                .is_some_and(|command| managed_command(command, id))
-        })
-    {
-        return Err(INVALID_IDENTITY);
-    }
-    Ok(Some(Identity {
-        id: id.to_owned(),
-        commands: commands
-            .iter()
-            .map(|value| value.as_str().unwrap().to_owned())
-            .collect(),
-    }))
-}
-
-fn encode_identity(identity: &Identity) -> Result<Vec<u8>, &'static str> {
-    serde_json::to_vec(&json!({"id": identity.id, "commands": identity.commands}))
-        .map_err(|_| "Cannot encode Claude hook identity.")
-}
-
-fn create_identity(path: &Path, identity: &Identity) -> Result<(), &'static str> {
-    let parent = path.parent().ok_or("Invalid Claude hook identity path.")?;
-    fs::create_dir_all(parent).map_err(|_| "Cannot create Claude settings directory.")?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-        .map_err(|_| "Cannot create Claude hook identity.")?;
-    if unsafe { libc::fchmod(file.as_raw_fd(), 0o600) } != 0 {
-        let _ = fs::remove_file(path);
-        return Err("Cannot set Claude hook identity permissions.");
-    }
-    if file
-        .write_all(&encode_identity(identity)?)
-        .and_then(|()| file.flush())
-        .is_err()
-    {
-        let _ = fs::remove_file(path);
-        return Err("Cannot write Claude hook identity.");
-    }
-    Ok(())
-}
-
-fn remove_identity(path: &Path) -> Result<(), &'static str> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(_) => Err("Cannot remove Claude hook identity."),
-    }
 }

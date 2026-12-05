@@ -28,20 +28,59 @@ async fn schema_assessment_cancellation_deadline_and_shutdown_keep_worker_owned(
                 rusqlite::hooks::Authorization::Allow
             }))
             .unwrap();
-        let mut limits = config();
-        limits.execution_timeout = Duration::from_millis(100);
-        let metrics = metrics(&limits);
+        // The execution budget bounds the integrity check that precedes the
+        // assessment and the recovery doctor. Each outcome below comes from
+        // the request's cancellation, its own absolute deadline or shutdown,
+        // never from this budget, so it is not one a loaded host can exhaust.
+        let limits = DbConfig {
+            execution_timeout: Duration::from_secs(60),
+            ..config()
+        };
+        let metrics = metrics(&config());
         let mut worker = DbWorker::start(connection, limits, Arc::clone(&metrics)).unwrap();
         let client = worker.client();
-        let request_deadline = Instant::now() + Duration::from_millis(100);
-        let ticket = client
-            .try_doctor(if mode == "deadline" {
-                request_deadline
+        // A request whose deadline passes before the worker reaches the
+        // assessment never opens the gate: the worker refuses it and drops
+        // its outstanding slot. The test then retries with a doubled window.
+        // The first request that opens the gate is the one asserted below.
+        let mut window = Duration::from_millis(100);
+        let (ticket, request_deadline) = loop {
+            let request_deadline = if mode == "deadline" {
+                Instant::now() + window
             } else {
                 deadline()
-            })
-            .unwrap();
-        observed.recv_timeout(Duration::from_secs(60)).unwrap();
+            };
+            let ticket = client.try_doctor(request_deadline).unwrap();
+            let watchdog = Instant::now() + Duration::from_secs(60);
+            let gated = loop {
+                // A gated job holds its slot until the release below.
+                if observed.try_recv().is_ok() {
+                    break true;
+                }
+                if metrics.snapshot().gauge(Gauge::DbOutstanding).current == 0 {
+                    break observed.try_recv().is_ok();
+                }
+                assert!(
+                    Instant::now() < watchdog,
+                    "{mode}: the worker did not finish the request"
+                );
+                tokio::task::yield_now().await;
+            };
+            if gated {
+                break (ticket, request_deadline);
+            }
+            assert_eq!(
+                mode, "deadline",
+                "{mode}: the request ended before the gate"
+            );
+            let early = ticket.receive().await;
+            assert!(matches!(early, Err(DbError::Deadline)), "{mode}: {early:?}");
+            window *= 2;
+            assert!(
+                window <= Duration::from_secs(60),
+                "no request reached the assessment within 60 s"
+            );
+        };
         match mode {
             "shutdown" => {
                 worker.begin_shutdown();

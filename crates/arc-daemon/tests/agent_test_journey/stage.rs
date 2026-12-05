@@ -237,6 +237,26 @@ impl Run {
         });
     }
 
+    /// [`Run::until`], also failing at once when the command's standard error
+    /// stops being a prefix of `expected`, the bytes the finished run must
+    /// have written. A wrapper's notice (for example a fail-open
+    /// `TRACKING_UNCERTAIN`) then fails the case when it is written instead
+    /// of leaving the wait to its watchdog: the final stream comparison is
+    /// already decided.
+    #[track_caller]
+    pub fn until_quiet(&mut self, label: &str, expected: &[u8], mut check: impl FnMut() -> bool) {
+        let stderr = self.stderr.clone();
+        self.until(label, || {
+            let written = fs::read(&stderr).unwrap();
+            assert!(
+                expected.starts_with(&written),
+                "{label}: the command wrote a notice the finished run may not have: {}",
+                String::from_utf8_lossy(&written)
+            );
+            check()
+        });
+    }
+
     /// Supply standard input and close it.
     pub fn input(&mut self, bytes: &[u8]) {
         let mut stdin = self.child.child.stdin.take().unwrap();
@@ -336,7 +356,9 @@ pub fn assert_managed(command: &str, literal: &str) {
                 .split_once(" --arc-hook-overhead-ms ")
                 .unwrap_or_else(|| panic!("no hook overhead: {command}"));
             assert!(
-                matches!(vendor, "claude-code" | "cursor" | "codex"),
+                arc_ipc::jobs::usage::Vendor::ALL
+                    .iter()
+                    .any(|x| x.as_str() == vendor),
                 "not a vendor: {command}"
             );
             let (overhead, session) = overhead

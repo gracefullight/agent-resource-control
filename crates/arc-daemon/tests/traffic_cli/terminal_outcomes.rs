@@ -454,6 +454,7 @@ fn failed_completion_retry_releases_one_permit() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let arc_ipc::traffic::JobResult::Granted {
         permit_generation, ..

@@ -26,8 +26,14 @@ pub(crate) enum Operation {
     },
     JobTree(lanes::job_tree::Query),
     UsageSummary(lanes::usage_summary::Query),
+    Savings(lanes::savings::Query),
     DecisionHistory(lanes::decision_history::Query),
+    /// `plugins.switch.v1` (Lane A); a read is a step without expiry.
+    PluginSwitch(PluginSwitch),
+    /// `plugins.install.v1.record` (Lane C): one `adapter_installations` row.
+    InstallRecord(arc_ipc::plugins::install_record::InstallRecord),
 }
+use crate::connection::plugins_switch_dispatch::Input as PluginSwitch;
 use crate::connection::policy_dispatch as lanes;
 pub(crate) fn execute(
     connection: &mut Connection,
@@ -48,6 +54,19 @@ fn execute_with_clock(
         .map(|r| r as &dyn ObservationProvider)
         .unwrap_or(&arc_policy::evaluator::MissingObservation);
     match operation {
+        Operation::PluginSwitch(PluginSwitch::Get(query)) => {
+            arc_storage::plugin_switch::get(connection, query.vendor)
+                .map(|state| Value::Read(serde_json::json!(state)))
+        }
+        Operation::PluginSwitch(PluginSwitch::Set(request)) => {
+            let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let mutation = arc_storage::plugin_switch::set(&tx, &request, jobs::now())?;
+            tx.commit()?;
+            Ok(Value::Read(serde_json::json!(mutation)))
+        }
+        Operation::InstallRecord(record) => {
+            crate::connection::install_record_dispatch::execute(connection, record, jobs::now())
+        }
         Operation::JobTree(query) => {
             let snapshot = reader.and_then(|r| r.reader().clone());
             lanes::job_tree::read(connection, query, snapshot.as_ref(), jobs::now())
@@ -57,6 +76,9 @@ fn execute_with_clock(
             let snapshot = reader.and_then(|r| r.reader().clone());
             lanes::usage_summary::read(connection, query, snapshot.as_ref(), jobs::now())
                 .map(Value::Read)
+        }
+        Operation::Savings(query) => {
+            lanes::savings::execute(connection, query, jobs::now()).map(Value::Read)
         }
         Operation::DecisionHistory(query) => {
             let snapshot = reader.and_then(|r| r.reader().clone());
@@ -195,16 +217,24 @@ pub(crate) async fn handle(
             .await
             .map(Value::Governor);
     }
+    if let Input::Sweep(input) = input {
+        return crate::sweep::handle(client, input, peer, deadline)
+            .await
+            .map(Value::Read);
+    }
     let unspawned = matches!(&input, Input::Unspawned(_));
     let operation = match input {
-        Input::Governor(_) => unreachable!(),
+        Input::Governor(_) | Input::Sweep(_) => unreachable!(),
+        Input::PluginSwitch(input) => Operation::PluginSwitch(input),
         Input::Current => Operation::Current,
         Input::Job(id) => Operation::Job(id),
         Input::Diagnostics(id) => Operation::Diagnostics(id),
         Input::Decision(id) => Operation::Decision(id),
         Input::JobTree(query) => Operation::JobTree(query),
         Input::UsageSummary(query) => Operation::UsageSummary(query),
+        Input::Savings(query) => Operation::Savings(query),
         Input::DecisionHistory(query) => Operation::DecisionHistory(query),
+        Input::InstallRecord(record) => Operation::InstallRecord(record),
         Input::Launch(request) | Input::Unspawned(request) => {
             use arc_core::process_identity::{probe_live, IdentityStatus};
             if request.observer.pid != peer

@@ -2,7 +2,7 @@ use super::*;
 #[cfg(target_os = "macos")]
 use std::os::unix::fs::MetadataExt;
 
-const AMBIGUOUS: &str = "Cursor ARC marker has ambiguous ownership; compare .cursor/hooks.json and .cursor/.hooks.json.arc.lock, manually remove only the ARC_CURSOR_HOOK_V1 preToolUse entry after confirming ownership, and clear a stale ownership record manually.";
+const AMBIGUOUS: &str = "Cursor ARC marker has ambiguous ownership; compare .cursor/hooks.json and .cursor/.hooks.json.arc.lock, manually remove only the ARC_CURSOR_HOOK_V1 preToolUse or beforeShellExecution entry after confirming ownership, and clear a stale ownership record manually.";
 
 fn config_path(fixture: &Fixture, scope: &str) -> PathBuf {
     let root = if scope == "user" {

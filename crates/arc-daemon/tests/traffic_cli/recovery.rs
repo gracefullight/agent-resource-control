@@ -64,6 +64,7 @@ fn replay_forged_lineage_cancellation_and_spawn_failure_preserve_one_permit() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     // Lose the acknowledgement after sending a complete frame, then retry by ID.
     let mut wire = arc_ipc::Request::new("lost", arc_ipc::traffic::OPERATION_TRAFFIC_JOB);
@@ -82,6 +83,7 @@ fn replay_forged_lineage_cancellation_and_spawn_failure_preserve_one_permit() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     assert_eq!(traffic(&f, &conflict).status, arc_ipc::STATUS_ERROR);
     let cancel = JobRequest::Cancel {
@@ -133,6 +135,7 @@ fn replay_forged_lineage_cancellation_and_spawn_failure_preserve_one_permit() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let JobResult::Granted {
         permit_generation, ..
@@ -194,6 +197,7 @@ fn queued_nested_cli_rechecks_ancestry_and_reuses_active_lineage() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let JobResult::Granted {
         permit_generation, ..

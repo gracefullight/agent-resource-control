@@ -17,6 +17,38 @@ pub const EARLIEST: u32 = 6;
 /// exactly what it added. Extend this list with every new migration.
 const UNDO: &[(u32, &str)] = &[
     (
+        17,
+        "DROP TABLE artifact_records; DROP TABLE conversation_records; DROP TABLE resource_births_gc;
+         DROP INDEX idx_gc_ledger_all_kind_state; DROP INDEX idx_gc_ledger_gc_resource;
+         ALTER TABLE gc_operations DROP COLUMN ledger_kind_gc;",
+    ),
+    (
+        16,
+        "DROP INDEX idx_gc_ledger_any_kind_state; DROP INDEX idx_gc_ledger_ext_resource;
+         DROP TABLE resource_births; ALTER TABLE gc_operations DROP COLUMN ledger_kind_ext;",
+    ),
+    (
+        15,
+        "DROP INDEX idx_gc_ledger_kind_state; DROP INDEX idx_gc_ledger_resource;
+         DROP TABLE telemetry_install; DROP TABLE telemetry_queue; DROP TABLE project_roots;
+         ALTER TABLE gc_operations DROP COLUMN protection_reason;
+         ALTER TABLE gc_operations DROP COLUMN estimated_bytes;
+         ALTER TABLE gc_operations DROP COLUMN estimated;
+         ALTER TABLE gc_operations DROP COLUMN last_activity_evidence;
+         ALTER TABLE gc_operations DROP COLUMN last_activity_at;
+         ALTER TABLE gc_operations DROP COLUMN masked_path;
+         ALTER TABLE gc_operations DROP COLUMN catalogue_class;
+         ALTER TABLE gc_operations DROP COLUMN updated_at;
+         ALTER TABLE gc_operations DROP COLUMN next_attempt_at;
+         ALTER TABLE gc_operations DROP COLUMN attempt_count;
+         ALTER TABLE gc_operations DROP COLUMN ledger_kind;",
+    ),
+    (14, "ALTER TABLE jobs DROP COLUMN vendor_ext;"),
+    (
+        13,
+        "DROP INDEX idx_adapter_installations_vendor_time; DROP TABLE adapter_installations;",
+    ),
+    (
         12,
         "DROP INDEX idx_resource_samples_rollup_next; DROP TABLE resource_rollup_pending_sweeps;",
     ),
@@ -77,12 +109,13 @@ fn shape(connection: &Connection) -> Vec<(String, String, String, Vec<String>)> 
             } else {
                 "SELECT name FROM pragma_index_info(?1)"
             };
+            // An expression index column has no name (`idx_gc_ledger_*_kind_state`).
             let columns = connection
                 .prepare(pragma)
                 .unwrap()
-                .query_map([&name], |row| row.get(0))
+                .query_map([&name], |row| row.get::<_, Option<String>>(0))
                 .unwrap()
-                .map(Result::unwrap)
+                .map(|column| column.unwrap().unwrap_or_else(|| "<expression>".into()))
                 .collect();
             (kind, name, table, columns)
         })
@@ -170,7 +203,7 @@ mod tests {
         let schema = assess_schema(&connection).unwrap();
         assert_eq!(
             (schema.status, schema.applied_version),
-            (SchemaStatus::Compatible, Some(12))
+            (SchemaStatus::Compatible, Some(17))
         );
         assert_eq!(
             connection

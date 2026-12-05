@@ -12,11 +12,12 @@ use arc_ipc::{
     jobs::JobId,
     traffic::decision_history::{ClassSettings, DecisionHistory, HistoryEntry, PolicySettings},
 };
-use arc_traffic::{start_rate::CLASSES, Policy, TrafficClass};
+use arc_traffic::{start_rate::CLASSES, Policy};
 use rusqlite::{Connection, OptionalExtension};
 
-fn class_of(tag: &str) -> Option<TrafficClass> {
-    serde_json::from_value(serde_json::Value::String(tag.to_owned())).ok()
+/// A short-job class or a WATCH/DEV_SERVER long lease (TRF-019).
+fn class_of(tag: &str) -> Option<start_rate::Bucket> {
+    start_rate::Bucket::of_tag(tag)
 }
 
 fn settings(connection: &Connection, policy: &Policy) -> JobResult<PolicySettings> {
@@ -102,7 +103,7 @@ pub fn read(
         if let (true, Some(class)) = (held, class_of(&class)) {
             if start_rate::state(&tx)?.enabled {
                 expected_schedule_ms =
-                    start_rate::next_token(&tx, class, policy.start_rate.class(class), now_ms)?;
+                    start_rate::next_token(&tx, class, class.rate(policy), now_ms)?;
             }
         }
     }

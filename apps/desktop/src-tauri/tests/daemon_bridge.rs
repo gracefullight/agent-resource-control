@@ -19,6 +19,18 @@ mod meter_router;
 #[allow(dead_code)] // Other native suites use the remaining shared fixture ports.
 #[path = "../../../../crates/arc-daemon/tests/support/native_fixture.rs"]
 mod native;
+#[cfg(target_os = "macos")]
+#[path = "daemon_bridge_support/phase1_savings.rs"]
+mod phase1_savings;
+#[cfg(target_os = "macos")]
+#[path = "daemon_bridge_support/phase1_vendor_resources.rs"]
+mod phase1_vendor_resources;
+#[cfg(target_os = "macos")]
+#[path = "daemon_bridge_support/plugin_switch.rs"]
+mod plugin_switch;
+#[cfg(target_os = "macos")]
+#[path = "daemon_bridge_support/plugins.rs"]
+mod plugins;
 
 mod serialization {
     pub fn serial() -> super::coordination::Serial {

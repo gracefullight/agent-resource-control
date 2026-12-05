@@ -106,6 +106,7 @@ async fn replacement_during_sqlite_backlog_fences_enqueue_and_reserved_launch() 
                         project: None,
                         event: None,
                         usage: None,
+                        scheduling: None,
                     },
                     owner.pid,
                     Instant::now() + Duration::from_secs(10),

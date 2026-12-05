@@ -18,6 +18,8 @@ pub struct Tools {
     pub shims: PathBuf,
     pub directory: PathBuf,
     pub observers: Value,
+    /// Off-lock fixtures never take the last pool tree of a form.
+    background: bool,
     leases: super::pool::Leases,
     _cleanup: super::cleanup::Projects,
     version: String,
@@ -45,6 +47,15 @@ fn output(program: &Path, args: &[&str]) -> String {
 }
 
 impl Tools {
+    /// Tools for daemon-independent work that runs outside the fixture lock.
+    /// Its leases leave one pool tree per form to the lock-holding scenarios.
+    pub fn background() -> Self {
+        Self {
+            background: true,
+            ..Self::installed()
+        }
+    }
+
     pub fn installed() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         static INSTALLED: OnceLock<Installed> = OnceLock::new();
@@ -66,6 +77,7 @@ impl Tools {
             cargo: installed.cargo.clone(),
             sdk: installed.sdk.clone(),
             shims,
+            background: false,
             leases: super::pool::Leases::default(),
             _cleanup: super::cleanup::Projects::new(directory.clone()),
             directory,
@@ -117,12 +129,13 @@ impl Tools {
     }
 
     pub(super) fn lease(&self, form: super::Form, evidence: &Path) -> PathBuf {
-        self.leases.acquire(self, form, evidence)
+        self.leases.acquire(self, form, evidence, self.background)
     }
 
     #[cfg(test)]
     pub(super) fn reacquire(&self, form: super::Form, evidence: &Path, project: &Path) -> PathBuf {
-        self.leases.reacquire(self, form, evidence, project)
+        self.leases
+            .reacquire(self, form, evidence, project, self.background)
     }
 
     pub(super) fn release_baseline(&self, path: &Path) {

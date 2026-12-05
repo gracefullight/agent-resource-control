@@ -74,6 +74,7 @@ pub(super) fn handle(
                     project: _,
                     event: _,
                     usage: _,
+                    scheduling: _,
                 } => {
                     if matches!(mode, PeerMode::UnsupportedBunThenUnavailable) {
                         return Some(Response::error(

@@ -228,7 +228,7 @@ fn rows(connection: &Connection, query: &UsageQueryV2, codex: bool) -> JobResult
     let from = i64::try_from(query.from_ms).map_err(|_| JobError::InvalidRequest)?;
     let to = i64::try_from(query.to_ms).map_err(|_| JobError::InvalidRequest)?;
     let mut statement = connection.prepare(
-        "SELECT j.job_class,j.state,CASE WHEN ?3 THEN COALESCE(j.vendor_codex,j.vendor) ELSE j.vendor END,j.project_key,l.registered_at_ms,j.hook_overhead_ms,
+        "SELECT j.job_class,j.state,CASE WHEN ?3 THEN COALESCE(j.vendor_codex,j.vendor,j.vendor_ext) ELSE j.vendor END,j.project_key,l.registered_at_ms,j.hook_overhead_ms,
          COALESCE(m.relation='canonical_root' AND m.report_json IS NOT NULL,0),
          json_extract(m.report_json,'$.cpu_core_seconds.total'),
          json_extract(m.report_json,'$.run_elapsed.seconds'),

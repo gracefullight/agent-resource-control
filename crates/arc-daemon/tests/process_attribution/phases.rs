@@ -164,6 +164,10 @@ pub fn assert_envelopes(
     assert_matches_store(&both, store);
 }
 
+/// `deadline` is a watchdog measured from the observed first life, not an
+/// estimate of the cycle's speed: one trip around the sequential PID
+/// allocator took 53.4 s with 16 workers on the 2026-11-25 host.
+///
 /// The role's two lifetimes received one PID and were read by consecutive
 /// scans; the replacement's first reading counted nothing although its CPU
 /// exceeded the old lifetime's last reading, which a PID-only key would
@@ -188,7 +192,7 @@ pub fn assert_same_pid_replacement(
             // This is an observation deadline, not a child-wait watchdog.
             // Cancellation remains owned and reaped on the failure path.
             tree::release(dir);
-            panic!("process_attribution: 16 workers attempted to cycle the native PID allocator; the same-PID replacement was not observed within this target's time budget");
+            panic!("process_attribution: 16 workers attempted to cycle the native PID allocator; the same-PID replacement was not observed before the watchdog measured from the first life expired");
         }
         std::thread::sleep(Duration::from_millis(5));
     };

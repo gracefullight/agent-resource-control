@@ -1,4 +1,10 @@
+use super::super::super::install_notice::transaction::RESTORED;
 use super::*;
+
+/// An in-window failure names its cause and the exact restore.
+fn restored(error: &str, cause: &str) -> bool {
+    error == format!("{cause} {RESTORED}")
+}
 
 #[test]
 fn creation_after_last_comparison_is_never_overwritten() {
@@ -133,7 +139,13 @@ fn owner_edit_after_snapshot_is_preserved_before_settings_or_record_writes() {
             },
         )
         .unwrap_err();
-        assert_eq!(error, AMBIGUOUS, "{scenario}");
+        // Only the owned entry reaches the write window; the others stop at
+        // the ownership check before it.
+        if scenario == "owned-entry" {
+            assert!(restored(error, AMBIGUOUS), "{scenario}: {error}");
+        } else {
+            assert_eq!(error, AMBIGUOUS, "{scenario}");
+        }
         assert_eq!(fs::read(&lock_path).unwrap(), b"intervening owner edit");
         assert_eq!(fs::read(&path).ok(), before, "{scenario}");
         fs::remove_dir_all(dir).unwrap();
@@ -174,21 +186,22 @@ fn valid_owner_edit_after_decision_is_not_accepted_as_the_baseline() {
         },
     )
     .unwrap_err();
-    assert_eq!(error, AMBIGUOUS);
+    assert!(restored(error, AMBIGUOUS), "{error}");
     assert_eq!(fs::read(&path).unwrap(), settings);
     assert_eq!(fs::read(&lock_path).unwrap(), intervening);
     fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
-fn failed_ownership_write_requires_manual_resolution_before_retry() {
+fn failed_ownership_write_restores_the_previous_settings_and_owner() {
     for partial in [false, true] {
         let dir = root("interrupted-owner");
         let path = dir.join("hooks.json");
         let lock_path = dir.join(".hooks.json.arc.lock");
         let original = json!({"version":1,"unrelated":{"keep":true},
             "hooks":{"preToolUse":[{"command":"echo keep","matcher":"Shell"}]}});
-        fs::write(&path, serde_json::to_vec(&original).unwrap()).unwrap();
+        let original_bytes = serde_json::to_vec(&original).unwrap();
+        fs::write(&path, &original_bytes).unwrap();
         let hook = entry();
         let error = update_config_with(
             InstallAction::Install,
@@ -210,30 +223,11 @@ fn failed_ownership_write_requires_manual_resolution_before_retry() {
             },
         )
         .unwrap_err();
-        for name in [".cursor/hooks.json", ".cursor/.hooks.json.arc.lock", MARKER] {
-            assert!(error.contains(name), "{error}");
-        }
-        let settings = fs::read(&path).unwrap();
-        let owner = fs::read(&lock_path).unwrap();
-        for action in [InstallAction::Install, InstallAction::Uninstall] {
-            assert_eq!(
-                update_config(action, &dir, &path, Some(&hook), || {}, || {}),
-                Err(AMBIGUOUS)
-            );
-            assert_eq!(fs::read(&path).unwrap(), settings);
-            assert_eq!(fs::read(&lock_path).unwrap(), owner);
-        }
-
-        // Simulate a human resolving the two files after identifying the
-        // installed entry; the installer itself does not repair either file.
-        let mut resolved: Value = serde_json::from_slice(&settings).unwrap();
-        resolved["hooks"]["preToolUse"]
-            .as_array_mut()
-            .unwrap()
-            .retain(|candidate| candidate != &hook);
-        assert_eq!(resolved, original);
-        fs::write(&path, serde_json::to_vec(&resolved).unwrap()).unwrap();
-        fs::write(&lock_path, b"").unwrap();
+        // The half-written pair is rolled back together (VND-010 item 1).
+        assert!(restored(error, AMBIGUOUS), "{error}");
+        assert_eq!(fs::read(&path).unwrap(), original_bytes);
+        assert!(fs::read(&lock_path).unwrap().is_empty());
+        assert_eq!(temporaries(&dir), 0);
         update_config(
             InstallAction::Install,
             &dir,
@@ -250,6 +244,17 @@ fn failed_ownership_write_requires_manual_resolution_before_retry() {
         );
         fs::remove_dir_all(dir).unwrap();
     }
+}
+
+fn temporaries(dir: &Path) -> usize {
+    fs::read_dir(dir)
+        .unwrap()
+        .filter(|item| {
+            let name = item.as_ref().unwrap().file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(".hooks.json.arc-") && name.ends_with(".tmp")
+        })
+        .count()
 }
 
 #[test]
@@ -276,10 +281,11 @@ fn owner_edit_after_publication_is_not_overwritten() {
             },
         },
     );
-    assert_eq!(result, Err(AMBIGUOUS));
+    // ARC's published settings are rolled back; the other writer's owner
+    // record is kept.
+    assert!(restored(result.unwrap_err(), AMBIGUOUS));
     assert_eq!(fs::read(&lock_path).unwrap(), b"intervening owner edit");
-    let settings: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(settings["unrelated"], true);
-    assert_eq!(settings["hooks"]["preToolUse"], json!([hook]));
+    assert_eq!(fs::read(&path).unwrap(), b"{\"unrelated\":true}");
+    assert_eq!(temporaries(&dir), 0);
     fs::remove_dir_all(dir).unwrap();
 }

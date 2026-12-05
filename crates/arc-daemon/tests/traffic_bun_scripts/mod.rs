@@ -17,7 +17,9 @@ use std::{
 pub mod agent_hooks;
 pub mod compatibility;
 pub mod contention;
+#[path = "../support/fixture_digest.rs"]
 mod hashing;
+mod observe;
 pub mod outputs;
 pub mod preservation;
 pub mod projects;
@@ -27,6 +29,7 @@ pub mod repository;
 pub mod semantics;
 
 pub use hashing::sha;
+pub use observe::rows;
 
 pub type Read = fn(&Path, &str, Value) -> Value;
 pub fn root() -> PathBuf {
@@ -46,6 +49,9 @@ pub fn binary(name: &str) -> PathBuf {
     );
     path
 }
+/// Wait for observed state. Success comes only from `f`; the 1 ms pause
+/// between observations keeps a waiting case from spinning a core (and
+/// opening a database connection per spin) against the real tools it waits on.
 #[track_caller]
 pub fn eventually(mut f: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(60);
@@ -54,8 +60,17 @@ pub fn eventually(mut f: impl FnMut() -> bool) {
             Instant::now() < end,
             "native Bun-script synchronization timed out"
         );
-        thread::yield_now();
+        thread::sleep(Duration::from_millis(1));
     }
+}
+/// A queued wrapper writes its "QUEUED / Waiting to start." notice through a
+/// short-lived helper process and reaps it right after the write, so a read
+/// that follows the notice can still list that helper. Wait until the wrapper
+/// has no child: an original tool that was started is held by its fixture
+/// barrier and stays listed, so this still fails at the watchdog.
+#[track_caller]
+pub fn queued_wrapper_has_no_child(wrapper: u32) {
+    eventually(|| cleanup::children(wrapper).unwrap().is_empty());
 }
 pub fn exchange(socket: &Path, operation: &str, payload: Value) -> Value {
     let mut request = arc_ipc::Request::new("bun-script-native", operation);
@@ -79,21 +94,6 @@ pub fn direct_read(socket: &Path, command: &str, args: Value) -> Value {
         _ => panic!("unsupported fixture read"),
     };
     exchange(socket, operation, args)
-}
-pub fn rows(database: &Path, sql: &str) -> Vec<Value> {
-    let mut command = Command::new("/usr/bin/sqlite3");
-    command
-        .args(["-readonly", "-json", "-cmd", ".timeout 2000"])
-        .arg(database)
-        .arg(sql);
-    let output = projects::fixture_output(&mut command).unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert!(output.stderr.is_empty());
-    if output.stdout.is_empty() {
-        vec![]
-    } else {
-        serde_json::from_slice(&output.stdout).unwrap()
-    }
 }
 pub fn executable(pid: u32) -> PathBuf {
     let mut buffer = [0_u8; 4096];

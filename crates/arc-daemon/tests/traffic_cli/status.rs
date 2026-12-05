@@ -67,6 +67,7 @@ fn status_reports_unattached_grant_as_unconfirmed_and_keeps_the_permit() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let JobResult::Granted {
         permit_generation, ..
@@ -165,6 +166,7 @@ fn status_identifies_a_retained_live_child_as_running() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let JobResult::Granted {
         permit_generation, ..

@@ -154,6 +154,7 @@ fn custom_shell_bypasses_held_build_and_preserves_native_execution_on_fail_open(
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let JobResult::Granted {
         permit_generation, ..

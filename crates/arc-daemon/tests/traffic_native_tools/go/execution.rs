@@ -22,22 +22,24 @@ pub fn semantics(read: Read) {
                 workers.push(scope.spawn(move || {
                     // Each independent parity case receives its own writable
                     // clone of the once-per-binary Go seed.
-                    let tools = Tools::installed();
-                    let path = project(
-                        &case.artifacts,
-                        &tools,
-                        &format!("{}-{fail}", form.id()),
-                        form,
-                        false,
-                        fail,
-                    );
-                    parity(case, &path, form, fail, class_slot)
+                    let worker = format!("{}-{fail}", form.id());
+                    let tools =
+                        super::super::timing::measure(&worker, "private-cache", Tools::installed);
+                    let path = project(&case.artifacts, &tools, &worker, form, false, fail);
+                    let evidence = super::super::timing::measure(&worker, "parity", || {
+                        parity(case, &path, form, fail, class_slot)
+                    });
+                    super::super::timing::measure(&worker, "cleanup", || drop(tools));
+                    evidence
                 }));
             }
         }
         workers
             .into_iter()
-            .map(|worker| worker.join().unwrap())
+            .map(|worker| match worker.join() {
+                Ok(evidence) => evidence,
+                Err(panic) => std::panic::resume_unwind(panic),
+            })
             .collect::<Vec<_>>()
     });
     assert_eq!(case.active()["permits"], 0);
@@ -101,7 +103,7 @@ pub fn semantics(read: Read) {
     let permits = ["BUILD", "TEST", "LINT"].map(|class| permit_history(&case, class, 6, 1));
     case.save("go-execution-semantics", json!({"tools":case.tools.receipt(),"successFailure":observations,
         "unsupportedModesStillExecute":bypasses,"permitHistory":permits,"fixtureOnlyIsolation":true}));
-    case.done();
+    crate::suite::timing::measure("go-semantics", "cleanup", || case.done());
 }
 
 fn parity(
@@ -121,7 +123,9 @@ fn parity(
     let args: Vec<_> = arguments.iter().map(String::as_str).collect();
     // Contention and queue notices are verified by the ordered-pair tests.
     // Parity compares native streams, so admit at most one job per class here.
-    let _class_slot = class_slot.lock().unwrap();
+    let _class_slot = class_slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut run = Run::start_with(case, path, &args, |cmd| {
         configure(path, cmd);
         cmd.stdin(Stdio::piped());
@@ -136,12 +140,16 @@ fn parity(
     assert_eq!(
         run.wait().code(),
         expected.status.code(),
-        "{}",
+        "{} fail={fail}: managed stderr: {}",
+        form.id(),
         log(&path.join("stderr"))
     );
     assert_eq!(
         compare::streams(form, &fs::read(path.join("stdout")).unwrap()),
-        compare::streams(form, &expected.stdout)
+        compare::streams(form, &expected.stdout),
+        "{} fail={fail}: managed stderr: {}",
+        form.id(),
+        log(&path.join("stderr"))
     );
     assert_eq!(
         compare::streams(form, &fs::read(path.join("stderr")).unwrap()),

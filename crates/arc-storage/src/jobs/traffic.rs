@@ -12,6 +12,7 @@ pub use diagnostics::diagnostics;
 mod fair_head;
 pub mod governor;
 mod pressure;
+mod scheduling;
 pub use pressure::{
     acknowledge_unspawned_launch, discard_unreleased_launch, enqueue, launch, poll_with_proof,
 };

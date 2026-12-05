@@ -11,10 +11,11 @@ use serde_json::{json, Value};
 
 /// Every policy-change audit row, oldest first: (type, entity, payload).
 fn audits(f: &Fixture) -> Vec<(String, String, Value)> {
-    database(f)
+    let db = database(f);
+    let legacy: Vec<(String, String, Value)> = db
         .prepare(
             "SELECT event_type,entity_id,payload_redacted_json FROM audit_events
-             WHERE event_type LIKE 'POLICY_%' ORDER BY rowid",
+             WHERE event_type IN ('POLICY_SWITCH_CHANGED','POLICY_CONFIGURATION_CHANGED') ORDER BY rowid",
         )
         .unwrap()
         .query_map([], |r| {
@@ -27,7 +28,25 @@ fn audits(f: &Fixture) -> Vec<(String, String, Value)> {
         })
         .unwrap()
         .map(Result::unwrap)
-        .collect()
+        .collect();
+    let current: Vec<(String, Value)> = db
+        .prepare("SELECT entity_id,payload_redacted_json FROM audit_events WHERE event_type='policy.changed' ORDER BY rowid")
+        .unwrap()
+        .query_map([], |r| {
+            let payload: String = r.get(1)?;
+            Ok((r.get(0)?, serde_json::from_str(&payload).unwrap()))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        current,
+        legacy
+            .iter()
+            .map(|(_, entity, payload)| (entity.clone(), payload.clone()))
+            .collect::<Vec<_>>()
+    );
+    legacy
 }
 
 fn read(f: &Fixture, key: GovernorSwitchKey) -> GovernorSwitchState {

@@ -2,7 +2,10 @@
 //!
 //! Native evidence is gathered by the caller. This module never signals: it
 //! records what was observed and fences each claim in its own transaction.
-use crate::jobs::{self, JobError, JobResult};
+use crate::{
+    audit::{self, Class, Event, Severity},
+    jobs::{self, JobError, JobResult},
+};
 use arc_core::process_identity::{random_job_id, ProcessIdentity};
 use arc_ipc::{
     jobs::{JobId, JobSnapshot, MAX_TIMESTAMP},
@@ -308,7 +311,7 @@ pub fn decide(connection: &mut Connection, decision: &Decision) -> JobResult<boo
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    if latest.is_some_and(|(state, reason)| {
+    if latest.as_ref().is_some_and(|(state, reason)| {
         state == decision.state.code() && reason.as_deref() == Some(decision.reason)
     }) {
         return Ok(false);
@@ -318,6 +321,43 @@ pub fn decide(connection: &mut Connection, decision: &Decision) -> JobResult<boo
         [&id],
         |row| row.get(0),
     )?;
+    let payload = serde_json::json!({
+        "job_id": decision.job_id.as_str(),
+        "resource_type": "managed_process",
+        "state": decision.state.code(),
+        "reason": decision.reason,
+        "ownership_level": level,
+    });
+    let record = |class, severity| {
+        audit::append(
+            &tx,
+            &Event {
+                class,
+                severity,
+                entity_id: Some(decision.job_id.as_str().to_owned()),
+                payload_redacted: Some(payload.clone()),
+                created_at_ms: decision.observed_at_ms,
+            },
+        )
+    };
+    // Each newly recorded decision is based on an observed candidate. Repeated
+    // identical decisions remain suppressed, including after daemon restart.
+    record(Class::GcCandidateFound, Severity::Info)?;
+    let after_claim = latest
+        .as_ref()
+        .is_some_and(|(state, _)| state == STATE_TERMINATING);
+    let event = match decision.state {
+        DecisionState::Terminating => Some((Class::GcDeleteStarted, Severity::Info)),
+        DecisionState::Reclaimed => Some((Class::GcDeleteCompleted, Severity::Info)),
+        DecisionState::PartialFailure => Some((Class::GcDeleteFailed, Severity::Warn)),
+        DecisionState::Blocked if after_claim => Some((Class::GcDeleteFailed, Severity::Warn)),
+        DecisionState::Blocked | DecisionState::Skipped | DecisionState::RetryLater
+            if decision.reason != "JOB_COMPLETED" && !after_claim =>
+        {
+            Some((Class::GcCandidateProtected, Severity::Info))
+        }
+        _ => None,
+    };
     let ended = (decision.state != DecisionState::Terminating).then_some(at);
     tx.execute(
         "INSERT INTO gc_operations(id,resource_id,gc_reason,ownership_evidence,state,started_at,ended_at,error_code) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -338,6 +378,9 @@ pub fn decide(connection: &mut Connection, decision: &Decision) -> JobResult<boo
         "INSERT INTO audit_events(id,severity,event_type,entity_id,payload_redacted_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
         params![random_id()?, severity, AUDIT_EVENT, id, payload.to_string(), at],
     )?;
+    if let Some((class, severity)) = event {
+        record(class, severity)?;
+    }
     let next = match (decision.state, decision.tracking) {
         (DecisionState::Terminating, _) => Some(STATE_TERMINATING),
         (DecisionState::Reclaimed, _) => Some("RECLAIMED"),
@@ -358,6 +401,12 @@ pub fn decide(connection: &mut Connection, decision: &Decision) -> JobResult<boo
     tx.commit()?;
     Ok(true)
 }
+
+/// Headless-Sweeper contract: `gc.process.terminated` (owned by the metrics
+/// lane).
+#[path = "reaper/metric.rs"]
+mod metric;
+pub use metric::confirmed_terminations;
 
 #[cfg(test)]
 #[path = "reaper/tests.rs"]

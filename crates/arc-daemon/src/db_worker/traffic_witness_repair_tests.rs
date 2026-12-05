@@ -344,6 +344,7 @@ async fn exercise(point: FailurePoint) {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let context = LineageContext::try_from("a".repeat(64)).unwrap();
     let next = traffic::enqueue(

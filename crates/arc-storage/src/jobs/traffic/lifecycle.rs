@@ -186,6 +186,7 @@ pub(super) fn finish(
         "UPDATE traffic_entries SET state='COMPLETED' WHERE job_id=?1",
         [job.job_id.as_str()],
     )?;
+    super::super::transitions::audit_outcome(connection, &job.job_id, outcome, now)?;
     release_if_done(connection, &job.job_id, e, now)
 }
 

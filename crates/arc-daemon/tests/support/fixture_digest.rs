@@ -1,5 +1,5 @@
-use super::projects;
-use std::{fs, path::Path, process::Command};
+use sha2::{Digest, Sha256};
+use std::{fmt::Write, fs, io::Read, path::Path};
 
 pub fn sha(path: &Path) -> String {
     use std::{
@@ -44,16 +44,25 @@ pub fn sha(path: &Path) -> String {
     {
         return hash.clone();
     }
-    let mut command = Command::new("/usr/bin/shasum");
-    command.args(["-a", "256"]).arg(path);
-    let out = projects::fixture_output(&mut command).unwrap();
-    assert!(out.status.success());
-    let hash = String::from_utf8(out.stdout)
-        .unwrap()
-        .split_whitespace()
-        .next()
-        .unwrap()
-        .to_owned();
+    let digest = if let Some(bytes) = &small {
+        Sha256::digest(bytes)
+    } else {
+        let mut digest = Sha256::new();
+        let mut file = fs::File::open(path).unwrap();
+        let mut buffer = [0; 32 * 1024];
+        loop {
+            let count = file.read(&mut buffer).unwrap();
+            if count == 0 {
+                break;
+            }
+            digest.update(&buffer[..count]);
+        }
+        digest.finalize()
+    };
+    let mut hash = String::with_capacity(64);
+    for byte in digest {
+        write!(&mut hash, "{byte:02x}").unwrap();
+    }
     assert_eq!(
         identity(&before),
         identity(&fs::metadata(path).unwrap()),

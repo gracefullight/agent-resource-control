@@ -140,6 +140,7 @@ fn negotiated_four_classes_preserve_original_argv_cwd_env_streams_exit_and_signa
                         project: _,
                         event: _,
                         usage: _,
+                        scheduling: _,
                     },
             } = traffic::scripts::decode_job(&request.operation, &request.payload).unwrap()
             else {

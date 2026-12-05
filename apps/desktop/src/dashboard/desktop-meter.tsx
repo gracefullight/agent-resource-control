@@ -1,10 +1,15 @@
 import type { MeterMeasurement, MeterSnapshot } from "@/bridge/meter.types";
+import type { SavingsReport } from "@/bridge/savings.types";
+import type { VendorResources } from "@/bridge/vendor-resources.types";
 import { RecordedTime, type TimeFormat } from "@/components/recorded-time";
+import type { RecordedSection } from "@/dashboard/desktop-refresh-state";
 import {
   type MeterSection,
   meterFieldStale,
   meterFields,
 } from "@/dashboard/meter-read-state";
+import { SavingsPanel } from "@/dashboard/savings-panel";
+import { VendorResourcesPanel } from "@/dashboard/vendor-resources-panel";
 import {
   desktopErrorMessages,
   desktopMessages as m,
@@ -108,8 +113,15 @@ function MeterRow({
 
 interface DesktopMeterProps extends TimeFormat {
   section: MeterSection;
+  vendorResources: RecordedSection<VendorResources>;
+  savings: RecordedSection<SavingsReport>;
 }
-export function DesktopMeter({ section, ...format }: DesktopMeterProps) {
+export function DesktopMeter({
+  section,
+  vendorResources,
+  savings,
+  ...format
+}: DesktopMeterProps) {
   const s = section.value?.data;
   const fields = s ? meterFields(s) : [];
   const partial = fields.some((f) => f.reading.availability !== "available");
@@ -306,11 +318,13 @@ export function DesktopMeter({ section, ...format }: DesktopMeterProps) {
           </dd>
         </dl>
       </section>
+      <VendorResourcesPanel section={vendorResources} />
+      <SavingsPanel section={savings} />
       <dl className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-3">
         {[
           m.disk,
-          m.reclaimed,
-          m.agents,
+          ...(savings.value ? [] : [m.reclaimed]),
+          ...(vendorResources.value ? [] : [m.agents]),
           m.runningTotal,
           m.queuedTotal,
           m.usage,

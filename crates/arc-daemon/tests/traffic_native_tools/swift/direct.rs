@@ -86,7 +86,7 @@ fn wait_for_gate<T>(
                 &format!("{cleanup:?}"),
             ));
         }
-        std::thread::yield_now();
+        crate::suite::pause_between_observations();
     }
 }
 

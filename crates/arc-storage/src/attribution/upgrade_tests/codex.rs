@@ -34,7 +34,7 @@ pub(super) fn run() {
     let mut next = interval(T0 + 999, T0 + 2_000, 0.0, 0.0, 0.0);
     next.proven.push(("codex".into(), 3.0));
     files.store.close(&id, 2, 3, &next, T0 + 1_999, T0).unwrap();
-    assert_eq!(count(&files.store, "PRAGMA user_version"), 5);
+    assert_eq!(count(&files.store, "PRAGMA user_version"), 6);
     let after = files.read(T0, T0 + 2_000, Some(&live(&id, None)));
     assert_eq!(
         after

@@ -182,11 +182,7 @@ fn exact_event_worker() {
         };
         let mut original = updated.clone();
         // Only an event with both ids names itself in the command.
-        let adapter = match vendor {
-            Vendor::Claude => event_key::CLAUDE,
-            Vendor::Cursor => event_key::CURSOR,
-            Vendor::Codex => event_key::CODEX,
-        };
+        let adapter = vendor.adapter().identity_tag();
         assert!(original["command"]
             .as_str()
             .unwrap()
@@ -249,59 +245,75 @@ fn exact_event_worker() {
     println!("ARC_EXACT_EVENT_WORKER_COMPLETE");
 }
 
+/// A fake adapter that records the install route it was given.
+type Route = Option<(bool, bool, Option<PathBuf>)>;
+struct Recording(std::sync::Mutex<Route>);
+
+impl registry::VendorAdapter for Recording {
+    fn id(&self) -> arc_ipc::plugins::VendorId {
+        arc_ipc::plugins::VendorId::Kiro
+    }
+    fn documented_scopes(&self) -> &'static [registry::DocumentedScope] {
+        &[registry::DocumentedScope {
+            workspace: false,
+            paths: &["~/fixture"],
+        }]
+    }
+    fn configure(
+        &self,
+        action: InstallAction,
+        scope: Scope,
+        workspace: Option<&Path>,
+        _context: &HookContext,
+    ) -> Result<(), registry::InstallError> {
+        *self.0.lock().unwrap() = Some((
+            matches!(action, InstallAction::Install),
+            matches!(scope, Scope::User),
+            workspace.map(Path::to_path_buf),
+        ));
+        Ok(())
+    }
+}
+
+/// `hooks install|uninstall` reach the adapter with the requested action,
+/// scope and workspace; the shared scope checks run before any adapter, and
+/// a scope the adapter does not document is refused without calling it.
+/// (Per-vendor routing is the registry's table: `registry::tests`.)
 #[test]
 fn run_and_installer_dispatch_select_the_requested_vendor() {
     let fixture = Fixture::new();
     let context = HookContext { executable: None };
-    let event = serde_json::json!({"command":"cargo build", "unrelated": 17});
-    for (vendor, expected) in [(Vendor::Claude, "claude"), (Vendor::Cursor, "cursor")] {
-        let response = dispatch_with(
-            vendor,
-            &event,
-            &context,
-            |input, _| Some(serde_json::json!({"route":"claude", "input":input})),
-            |input, _| Some(serde_json::json!({"route":"cursor", "input":input})),
-        )
-        .unwrap();
-        assert_eq!(response["route"], expected);
-        assert_eq!(response["input"], event);
-        for (action, scope, workspace) in [
-            (InstallAction::Install, Scope::User, None),
-            (
-                InstallAction::Uninstall,
-                Scope::Workspace,
-                Some(fixture.0.clone()),
-            ),
-        ] {
-            let called = std::cell::Cell::new("");
-            let check =
-                |route, received_action, received_scope, received_workspace: Option<&Path>| {
-                    assert_eq!(
-                        matches!(received_action, InstallAction::Install),
-                        matches!(action, InstallAction::Install)
-                    );
-                    assert_eq!(
-                        matches!(received_scope, Scope::User),
-                        matches!(scope, Scope::User)
-                    );
-                    assert_eq!(received_workspace, workspace.as_deref());
-                    called.set(route);
-                    Ok(())
-                };
-            assert_eq!(
-                configure_with(
-                    vendor,
-                    action,
-                    scope,
-                    workspace.clone(),
-                    &context,
-                    |a, s, w, _| check("claude", a, s, w),
-                    |a, s, w, _| check("cursor", a, s, w),
-                ),
-                ExitCode::SUCCESS
-            );
-            assert_eq!(called.get(), expected);
-        }
+    for (action, scope, workspace, expected) in [
+        (
+            InstallAction::Install,
+            Scope::User,
+            None,
+            Some((true, true, None)),
+        ),
+        (
+            InstallAction::Uninstall,
+            Scope::User,
+            None,
+            Some((false, true, None)),
+        ),
+        (
+            InstallAction::Install,
+            Scope::Workspace,
+            Some(fixture.0.clone()),
+            None,
+        ),
+        (InstallAction::Install, Scope::Workspace, None, None),
+        (
+            InstallAction::Install,
+            Scope::User,
+            Some(fixture.0.clone()),
+            None,
+        ),
+    ] {
+        let adapter = Recording(std::sync::Mutex::new(None));
+        let code = configure_with(&adapter, action, scope, workspace, &context);
+        assert_eq!(code == ExitCode::SUCCESS, expected.is_some());
+        assert_eq!(adapter.0.lock().unwrap().take(), expected);
     }
     assert!(!fixture.0.join("executed").exists());
 }

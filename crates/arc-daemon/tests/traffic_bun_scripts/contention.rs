@@ -8,9 +8,7 @@ fn queued(case: &Case, run: &mut Run, kind: Kind, reason: &str) -> Value {
     });
     assert_eq!(run.count("bun") + run.count("cargo"), 0);
     assert!(!run.project.join("bodies").exists());
-    assert!(cleanup::children(run.wrapper.child.id())
-        .unwrap()
-        .is_empty());
+    queued_wrapper_has_no_child(run.wrapper.child.id());
     let snapshot = case.reconcile(&id, kind.class(), kind.reason());
     assert_eq!(snapshot["diagnostic"]["admission"]["wait_reason"], reason);
     assert_eq!(snapshot["diagnostic"]["admission"]["permit_active"], false);

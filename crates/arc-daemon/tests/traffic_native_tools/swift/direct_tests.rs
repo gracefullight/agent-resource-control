@@ -34,7 +34,7 @@ impl Drop for Fixture {
     }
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_direct_large_output_does_not_block_before_readiness() {
     let fixture = Fixture::new();
     let mut child = fixture.child();
@@ -62,7 +62,7 @@ fn swift_direct_large_output_does_not_block_before_readiness() {
         .success());
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_direct_watchdog_reports_both_streams_and_child_identity() {
     let fixture = Fixture::new();
     let mut child = fixture.child();

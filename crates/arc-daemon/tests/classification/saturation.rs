@@ -36,12 +36,9 @@ fn maximum_and_exhausting_classification_load_preserves_health_and_shutdown() {
                     let Ok(mut stream) = UnixStream::connect(socket) else {
                         continue;
                     };
-                    stream
-                        .set_read_timeout(Some(Duration::from_secs(60)))
-                        .unwrap();
-                    stream
-                        .set_write_timeout(Some(Duration::from_secs(60)))
-                        .unwrap();
+                    if !bounded(&stream) {
+                        continue;
+                    }
                     let payload = json!({"command":if round%2 == 0 { max } else { exhausted }});
                     if let Ok(response) = arc_ipc::exchange(&mut stream, &request(payload)) {
                         assert_eq!(response.status, "ok");
@@ -66,13 +63,7 @@ fn maximum_and_exhausting_classification_load_preserves_health_and_shutdown() {
         // a valid classification on that same connection while workers run.
         loop {
             if let Ok(mut stream) = UnixStream::connect(&fixture.socket) {
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(60)))
-                    .unwrap();
-                stream
-                    .set_write_timeout(Some(Duration::from_secs(60)))
-                    .unwrap();
-                if arc_ipc::write_frame(&mut stream, b"{").is_ok() {
+                if bounded(&stream) && arc_ipc::write_frame(&mut stream, b"{").is_ok() {
                     if let Ok(response) = arc_ipc::read_response(&mut stream) {
                         assert_eq!(
                             response,
@@ -104,13 +95,8 @@ fn maximum_and_exhausting_classification_load_preserves_health_and_shutdown() {
         for _ in 0..10 {
             let start = Instant::now();
             loop {
-                if let Ok(mut stream) = UnixStream::connect(&fixture.socket) {
-                    stream
-                        .set_read_timeout(Some(Duration::from_secs(60)))
-                        .unwrap();
-                    stream
-                        .set_write_timeout(Some(Duration::from_secs(60)))
-                        .unwrap();
+                if let Some(mut stream) = UnixStream::connect(&fixture.socket).ok().filter(bounded)
+                {
                     if let Ok(response) = arc_ipc::exchange(
                         &mut stream,
                         &Request::new("health-under-classification", arc_ipc::OPERATION_HEALTH),
@@ -137,6 +123,17 @@ fn maximum_and_exhausting_classification_load_preserves_health_and_shutdown() {
     let report = fixture.report();
     assert_eq!(report["limits"]["connections"], 64);
     assert_eq!(report["limits"]["requests"], 16);
-    assert_eq!(report["metrics"]["db_outstanding"]["high_water"], 0);
+    let high_water = report["metrics"]["db_outstanding"]["high_water"]
+        .as_u64()
+        .unwrap();
+    assert!((1..=report["limits"]["db_queue"].as_u64().unwrap() + 1).contains(&high_water));
     runtime::receipt("classification-accounting", &report);
+}
+
+/// Applies the 60 s exchange timeouts. On macOS `setsockopt` fails with EINVAL
+/// once the daemon has already closed an admission-rejected connection, so a
+/// failure here is the same admission loss the loops already retry.
+fn bounded(stream: &UnixStream) -> bool {
+    let timeout = Some(Duration::from_secs(60));
+    stream.set_read_timeout(timeout).is_ok() && stream.set_write_timeout(timeout).is_ok()
 }

@@ -9,7 +9,10 @@ use arc_core::{
     job_meter::{JobMeterSummary, SummaryAccounting},
     process_identity::ProcessIdentity,
 };
-use arc_ipc::meter::{attribution::AttributionSection, job_tree::SUMMARY_KEY};
+use arc_ipc::{
+    jobs::usage::Vendor,
+    meter::{attribution::AttributionSection, job_tree::SUMMARY_KEY},
+};
 use arc_storage::attribution::IntervalStore;
 use rusqlite::params;
 use std::{
@@ -57,7 +60,7 @@ pub fn attribution(f: &Fixture, s: &Sandbox, cwd: &Path, from: u64, to: u64) -> 
     for group in value["groups"].as_array().unwrap() {
         let vendor = group["vendor"].as_str();
         assert!(
-            matches!(vendor, Some("claude-code" | "cursor" | "none")),
+            vendor.is_some_and(|v| v == "none" || Vendor::ALL.iter().any(|x| x.as_str() == v)),
             "{group}"
         );
     }

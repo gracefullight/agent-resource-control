@@ -42,16 +42,28 @@ pub const PROVEN_WITHOUT_VENDOR: &str = "none";
 pub const BUCKET_MS: u64 = 60_000;
 pub const BASIS_SCAN_DELTAS: &str = "scan_deltas";
 
-/// The finite executable-to-vendor list, from the two vendor hook adapters
-/// (`arcctl hooks install claude|cursor`): Claude Code's CLI executable is
-/// `claude`; Cursor's agent CLI is `cursor-agent` and its application
-/// process is `Cursor`. The match is exact and case-sensitive on the OS
-/// process name; any other name, including a vendor's runtime host such as
-/// `node`, is not an agent executable.
-pub const AGENT_EXECUTABLES: [(&str, Vendor); 3] = [
+/// The finite executable-to-vendor list, from the vendor fact table
+/// (docs/requirements/closing.md, "Executable" column): Claude Code's CLI
+/// executable is `claude`; Cursor's agent CLI is `cursor-agent` and its
+/// application process is `Cursor`; Antigravity `agy`, Grok Build `grok`,
+/// Kiro `kiro-cli`, Qwen Code `qwen`, DeepSeek Harness `dsh`, Pi `pi`,
+/// Command Code `cmd` (alias `command-code`) and OpenCode `opencode`. The
+/// match is exact and case-sensitive on the OS process name; any other name,
+/// including a vendor's runtime host such as `node`, is not an agent
+/// executable.
+pub const AGENT_EXECUTABLES: [(&str, Vendor); 12] = [
     ("claude", Vendor::ClaudeCode),
     ("cursor-agent", Vendor::Cursor),
     ("Cursor", Vendor::Cursor),
+    ("agy", Vendor::Antigravity),
+    ("grok", Vendor::GrokBuild),
+    ("kiro-cli", Vendor::Kiro),
+    ("qwen", Vendor::QwenCode),
+    ("dsh", Vendor::DeepseekHarness),
+    ("pi", Vendor::Pi),
+    ("cmd", Vendor::CommandCode),
+    ("command-code", Vendor::CommandCode),
+    ("opencode", Vendor::Opencode),
 ];
 
 pub fn vendor_for_executable(name: &str) -> Option<Vendor> {
@@ -172,7 +184,31 @@ mod tests {
         assert_eq!(vendor_for_executable("claude"), Some(Vendor::ClaudeCode));
         assert_eq!(vendor_for_executable("cursor-agent"), Some(Vendor::Cursor));
         assert_eq!(vendor_for_executable("Cursor"), Some(Vendor::Cursor));
-        for other in ["Claude", "claude-code", "cursor", "node", "", "claude "] {
+        assert_eq!(vendor_for_executable("agy"), Some(Vendor::Antigravity));
+        assert_eq!(vendor_for_executable("grok"), Some(Vendor::GrokBuild));
+        assert_eq!(vendor_for_executable("kiro-cli"), Some(Vendor::Kiro));
+        assert_eq!(vendor_for_executable("qwen"), Some(Vendor::QwenCode));
+        assert_eq!(vendor_for_executable("dsh"), Some(Vendor::DeepseekHarness));
+        assert_eq!(vendor_for_executable("pi"), Some(Vendor::Pi));
+        assert_eq!(vendor_for_executable("cmd"), Some(Vendor::CommandCode));
+        assert_eq!(
+            vendor_for_executable("command-code"),
+            Some(Vendor::CommandCode)
+        );
+        assert_eq!(vendor_for_executable("opencode"), Some(Vendor::Opencode));
+        for other in [
+            "Claude",
+            "claude-code",
+            "cursor",
+            "node",
+            "",
+            "claude ",
+            "Kiro",
+            "kiro",
+            "qwen-code",
+            "Pi",
+            "dsh ",
+        ] {
             assert_eq!(vendor_for_executable(other), None, "{other}");
         }
         assert_eq!(Confidence::Unattributed.letter(), 'D');

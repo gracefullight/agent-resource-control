@@ -51,6 +51,11 @@ pub(super) fn installer_case(fixture: &Fixture, scope: Scope, custom: bool, syml
         .push(json!({
             "matcher": "Bash", "hooks": [{"type": "command", "command": command}]
         }));
+    for event in ["SessionStart", "SessionEnd"] {
+        expected["hooks"][event] = json!([{"hooks": [{
+            "type": "command", "command": format!("{command} event={event}")
+        }]}]);
+    }
     assert_eq!(installed, expected);
     if symlink {
         assert!(fs::symlink_metadata(&path)
@@ -82,6 +87,10 @@ pub(super) fn installer_case(fixture: &Fixture, scope: Scope, custom: bool, syml
         .unwrap()
         .last_mut()
         .unwrap()["hooks"][0]["command"] = json!(updated_command);
+    for event in ["SessionStart", "SessionEnd"] {
+        expected["hooks"][event][0]["hooks"][0]["command"] =
+            json!(format!("{updated_command} event={event}"));
+    }
     assert_eq!(
         serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
         expected
@@ -231,6 +240,12 @@ pub(super) fn authored_commands(fixture: &Fixture, scope: Scope) {
         .as_array_mut()
         .unwrap()
         .pop();
+    for event in ["SessionStart", "SessionEnd"] {
+        without_managed["hooks"]
+            .as_object_mut()
+            .unwrap()
+            .remove(event);
+    }
     assert_eq!(
         without_managed, baseline,
         "initial install changed user hooks"
@@ -275,6 +290,13 @@ pub(super) fn authored_commands(fixture: &Fixture, scope: Scope) {
         relocated.to_str().unwrap().replace('\'', "'\\''"),
         identity(&path)
     ));
+    for event in ["SessionStart", "SessionEnd"] {
+        expected["hooks"][event][0]["hooks"][0]["command"] = json!(format!(
+            "'{}'{suffix} id={} event={event}",
+            relocated.to_str().unwrap().replace('\'', "'\\''"),
+            identity(&path)
+        ));
+    }
     claude::configure(InstallAction::Install, scope, workspace, &updated_context).unwrap();
     assert_eq!(
         read_settings(&path),
@@ -289,6 +311,9 @@ pub(super) fn authored_commands(fixture: &Fixture, scope: Scope) {
         .as_array_mut()
         .unwrap()
         .remove(managed_index);
+    for event in ["SessionStart", "SessionEnd"] {
+        expected["hooks"].as_object_mut().unwrap().remove(event);
+    }
     claude::configure(
         InstallAction::Uninstall,
         scope,

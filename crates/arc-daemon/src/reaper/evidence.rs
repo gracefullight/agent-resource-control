@@ -86,6 +86,20 @@ pub(super) fn child(recorded: &ChildEvidence) -> Child {
     }
 }
 
+/// Ranking signal only (SRS 12.6 version rule): the executable file was
+/// rewritten after the child started, so the child runs an older version.
+/// Never a reason to signal on its own.
+pub(super) fn older_version(capability: &Capability) -> bool {
+    let Ok(start_us) = capability.child.process.start_token.parse::<u128>() else {
+        return false;
+    };
+    std::fs::metadata(&capability.child.executable)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+        .is_some_and(|modified| modified.as_micros() > start_us)
+}
+
 pub(super) fn live(identity: &ProcessIdentity) -> IdentityStatus {
     probe_live(identity)
 }

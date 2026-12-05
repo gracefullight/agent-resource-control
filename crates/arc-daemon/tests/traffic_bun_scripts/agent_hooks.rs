@@ -412,9 +412,7 @@ fn builds(read: Read, claude_first: bool) {
     assert!(second.wrapper.child.try_wait().unwrap().is_none());
     assert_eq!(second.count("bun") + second.count("cargo"), 0);
     assert!(!paths[1].join("bodies").exists());
-    assert!(cleanup::children(second.wrapper.child.id())
-        .unwrap()
-        .is_empty());
+    queued_wrapper_has_no_child(second.wrapper.child.id());
     assert_eq!(case.active()["permits"], 1);
     let queued = case.reconcile(&second_id, "BUILD", order[1].1.reason());
     assert_eq!(

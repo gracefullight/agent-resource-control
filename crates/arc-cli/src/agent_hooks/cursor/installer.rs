@@ -8,7 +8,8 @@ mod metadata;
 #[path = "snapshot.rs"]
 mod snapshot;
 
-use super::super::{HookContext, InstallAction, Scope};
+use super::super::{install_notice::transaction::Journal, HookContext, InstallAction, Scope};
+use super::guard_install::OWNED_EVENTS;
 use serde_json::{json, Map, Value};
 use std::{
     env,
@@ -26,6 +27,37 @@ pub(super) fn configure(
     context: &HookContext,
 ) -> Result<(), &'static str> {
     configure_with(action, scope, workspace, context, || {}, || {})
+}
+
+/// The Guard grade's install: the same transaction with the Guard entry.
+pub(super) fn configure_guard(
+    scope: Scope,
+    workspace: Option<&Path>,
+    context: &HookContext,
+) -> Result<(), &'static str> {
+    let root = root(scope, workspace)?;
+    let quoted = quoted_executable(context)?;
+    let entry = super::guard_install::guard_entry(&quoted);
+    let dir = root.join(".cursor");
+    let path = dir.join("hooks.json");
+    update_config(
+        InstallAction::Install,
+        &dir,
+        &path,
+        Some(&entry),
+        || {},
+        || {},
+    )
+}
+
+fn quoted_executable(context: &HookContext) -> Result<String, &'static str> {
+    let executable = context
+        .executable
+        .as_deref()
+        .filter(|path| executable_available(path))
+        .and_then(Path::to_str)
+        .ok_or("Cursor hook requires an available absolute arcctl path.")?;
+    Ok(format!("'{}'", executable.replace('\'', "'\\''")))
 }
 
 #[cfg(test)]
@@ -56,33 +88,10 @@ fn configure_with(
     on_contention: impl FnOnce(),
     before_check: impl FnOnce(),
 ) -> Result<(), &'static str> {
-    let root = match scope {
-        Scope::User if workspace.is_none() => {
-            let home = env::var_os("HOME").ok_or("Cursor user scope requires HOME.")?;
-            let home = PathBuf::from(home);
-            if !home.is_absolute() || !home.is_dir() {
-                return Err("Cursor user scope requires an existing absolute HOME.");
-            }
-            home
-        }
-        Scope::Workspace => {
-            let root = workspace.ok_or("Cursor workspace scope requires a workspace.")?;
-            if !root.is_absolute() || !root.is_dir() {
-                return Err("Cursor workspace scope requires an existing absolute workspace.");
-            }
-            root.to_path_buf()
-        }
-        _ => return Err("--workspace is only valid for workspace scope."),
-    };
+    let root = root(scope, workspace)?;
     let entry = if matches!(action, InstallAction::Install) {
-        let executable = context
-            .executable
-            .as_deref()
-            .filter(|path| executable_available(path))
-            .and_then(Path::to_str)
-            .ok_or("Cursor hook requires an available absolute arcctl path.")?;
         Some(json!({
-            "command": format!("'{}' hooks run cursor # ARC_CURSOR_HOOK_V1", executable.replace('\'', "'\\''")),
+            "command": hook_command(&quoted_executable(context)?),
             "matcher": "^Shell$"
         }))
     } else {
@@ -100,7 +109,43 @@ fn configure_with(
     )
 }
 
-fn owned_entry(value: &Value) -> bool {
+fn root(scope: Scope, workspace: Option<&Path>) -> Result<PathBuf, &'static str> {
+    match scope {
+        Scope::User if workspace.is_none() => {
+            let home = env::var_os("HOME").ok_or("Cursor user scope requires HOME.")?;
+            let home = PathBuf::from(home);
+            if !home.is_absolute() || !home.is_dir() {
+                return Err("Cursor user scope requires an existing absolute HOME.");
+            }
+            Ok(home)
+        }
+        Scope::Workspace => {
+            let root = workspace.ok_or("Cursor workspace scope requires a workspace.")?;
+            if !root.is_absolute() || !root.is_dir() {
+                return Err("Cursor workspace scope requires an existing absolute workspace.");
+            }
+            Ok(root.to_path_buf())
+        }
+        _ => Err("--workspace is only valid for workspace scope."),
+    }
+}
+
+/// The hooks.json the installer writes for `scope`.
+pub(crate) fn settings_path(
+    scope: Scope,
+    workspace: Option<&Path>,
+) -> Result<PathBuf, &'static str> {
+    Ok(root(scope, workspace)?.join(".cursor").join("hooks.json"))
+}
+
+/// The preToolUse hook command for a shell-quoted executable; the install
+/// notice prints it before any write.
+pub(crate) fn hook_command(quoted_executable: &str) -> String {
+    format!("{quoted_executable} hooks run cursor # ARC_CURSOR_HOOK_V1")
+}
+
+/// ARC-entry recogniser, read by `plugins` (health, override scan).
+pub(crate) fn owned_entry(value: &Value) -> bool {
     let Some(object) = value.as_object() else {
         return false;
     };
@@ -121,8 +166,8 @@ fn owned_entry(value: &Value) -> bool {
         && path.replace('\'', "'\\''") == quoted_path
 }
 
-const AMBIGUOUS: &str = "Cursor ARC marker has ambiguous ownership; compare .cursor/hooks.json and .cursor/.hooks.json.arc.lock, manually remove only the ARC_CURSOR_HOOK_V1 preToolUse entry after confirming ownership, and clear a stale ownership record manually.";
-const MARKER: &str = "ARC_CURSOR_HOOK_V1";
+const AMBIGUOUS: &str = "Cursor ARC marker has ambiguous ownership; compare .cursor/hooks.json and .cursor/.hooks.json.arc.lock, manually remove only the ARC_CURSOR_HOOK_V1 preToolUse or beforeShellExecution entry after confirming ownership, and clear a stale ownership record manually.";
+pub(crate) const MARKER: &str = "ARC_CURSOR_HOOK_V1";
 
 fn exact_marker(text: &str) -> bool {
     text.match_indices(MARKER).any(|(index, _)| {
@@ -146,7 +191,8 @@ fn contains_marker(value: &Value) -> bool {
 }
 
 // A matching command shape alone is not proof. Only an entry matching the
-// installer's recorded entry in hooks.preToolUse is safe to change.
+// installer's recorded entry in hooks.preToolUse or, for the Guard grade,
+// hooks.beforeShellExecution is safe to change.
 fn check_marker_ownership(value: &Value, owner: Option<&Value>) -> Result<bool, &'static str> {
     let root = value
         .as_object()
@@ -162,7 +208,7 @@ fn check_marker_ownership(value: &Value, owner: Option<&Value>) -> Result<bool, 
                     if exact_marker(event) {
                         return Err(AMBIGUOUS);
                     }
-                    if event == "preToolUse" {
+                    if OWNED_EVENTS.contains(&event.as_str()) {
                         if let Some(entries) = entries.as_array() {
                             for entry in entries {
                                 if contains_marker(entry) {
@@ -301,7 +347,7 @@ fn update_config_with(
             || root
                 .get("hooks")
                 .and_then(Value::as_object)
-                .is_some_and(|hooks| !hooks.contains_key("preToolUse")))
+                .is_some_and(|hooks| !OWNED_EVENTS.iter().any(|e| hooks.contains_key(*e))))
     {
         return Ok(());
     }
@@ -310,26 +356,13 @@ fn update_config_with(
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .ok_or("Cursor hooks must be an object.")?;
-    let entries = hooks
-        .entry("preToolUse")
-        .or_insert_with(|| json!([]))
-        .as_array_mut()
-        .ok_or("Cursor preToolUse hooks must be an array.")?;
     match action {
-        InstallAction::Install => {
-            let entry = entry.ok_or("Cursor hook entry is missing.")?;
-            if let Some(candidate) = entries
-                .iter_mut()
-                .find(|candidate| Some(&**candidate) == owner.as_ref())
-            {
-                *candidate = entry.clone();
-            } else {
-                entries.push(entry.clone());
-            }
-        }
-        InstallAction::Uninstall => {
-            entries.retain(|candidate| Some(candidate) != owner.as_ref());
-        }
+        InstallAction::Install => super::guard_install::place(
+            hooks,
+            owner.as_ref(),
+            entry.ok_or("Cursor hook entry is missing.")?,
+        )?,
+        InstallAction::Uninstall => super::guard_install::remove(hooks, owner.as_ref())?,
     }
     if *value == before {
         return Ok(());
@@ -338,6 +371,11 @@ fn update_config_with(
     let nonce = arc_core::process_identity::random_job_id()
         .map_err(|_| "Cannot allocate Cursor configuration temporary file.")?;
     let temporary = dir.join(format!(".hooks.json.arc-{nonce}.tmp"));
+    let lock_path = dir.join(".hooks.json.arc.lock");
+    // Every write below is inside one masked window. A failure, a failed
+    // read-back or SIGINT/SIGTERM restores hooks.json and the owner record
+    // together to their earlier consistent pair.
+    let mut journal = Journal::begin(".hooks.json.arc-");
     let result = (|| {
         let mut file = OpenOptions::new()
             .write(true)
@@ -369,19 +407,34 @@ fn update_config_with(
         let owner_bytes = lock::owner_bytes(recorded)?;
         let cleanup = interceptors.remove_temporary;
         let cleanup_failed = publish(&temporary, path, snapshot.is_some(), cleanup)?;
+        // Post-write verification: the published file must hold the bytes
+        // prepared above.
+        journal.record(
+            path,
+            snapshot.as_ref().map(|old| old.bytes.clone()),
+            Some(&bytes),
+        )?;
         (interceptors.after_publish)().map_err(|_| AMBIGUOUS)?;
         lock_snapshot.check(&mut lock, dir)?;
-        let published = snapshot::read(path).map_err(|_| AMBIGUOUS)?;
-        if published.is_none_or(|current| current.bytes != bytes) {
-            return Err(AMBIGUOUS);
-        }
-        (interceptors.write_owner)(&mut lock, &owner_bytes).map_err(|_| AMBIGUOUS)?;
+        let written = (interceptors.write_owner)(&mut lock, &owner_bytes).map_err(|_| AMBIGUOUS);
+        let verified = journal.record_in_place(
+            &lock_path,
+            Some(lock_snapshot.bytes.clone()),
+            Some(&owner_bytes),
+        );
+        written.and(verified)?;
         Ok(cleanup_failed)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
-    let cleanup_failed = result?;
+    let cleanup_failed = match result {
+        Ok(cleanup_failed) => {
+            journal.finish(Ok(()))?;
+            cleanup_failed
+        }
+        Err(error) => return journal.finish(Err(error)),
+    };
     if cleanup_failed {
         Err("Cursor configuration was updated, but its temporary file could not be removed; retry after reviewing the directory.")
     } else {

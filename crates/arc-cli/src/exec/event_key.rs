@@ -47,7 +47,7 @@ pub(super) fn with_event<T>(event: Option<EventKey>, run: impl FnOnce() -> T) ->
 }
 
 /// The key of the scoped run. Read on the thread that entered `with_event`.
-fn scoped() -> Option<EventKey> {
+pub(super) fn scoped() -> Option<EventKey> {
     EVENT.with(|slot| slot.borrow().clone())
 }
 

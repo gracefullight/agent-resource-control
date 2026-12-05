@@ -11,6 +11,10 @@ use std::{
 };
 
 pub(crate) enum Operation {
+    #[allow(dead_code)] // Reserved for the audit lanes.
+    Audit(arc_storage::audit::Event),
+    /// A maintenance audit row with a stable id, written at most once.
+    AuditOnce(String, arc_storage::audit::Event),
     Start(StartRequest, StartEvidence, u64),
     Complete(CompleteRequest),
     Get(JobId),
@@ -30,6 +34,9 @@ pub(crate) enum Operation {
     Attribution(super::attribution::Operation),
     #[allow(dead_code)] // Lane B.
     Footprint(super::footprint::Operation),
+    /// Phase 3 sweep and usage-statistics work (`crate::sweep`): one bounded
+    /// closure on this writer; no filesystem walk or Docker call inside it.
+    Sweep(SweepWork),
     /// An operation whose own commit may make a footprint reading due,
     /// with the readings taken before it was submitted.
     Watched(
@@ -39,6 +46,8 @@ pub(crate) enum Operation {
     ),
 }
 pub(crate) enum Value {
+    #[allow(dead_code)] // Consumed by the audit lanes.
+    Audit(Result<(), JobError>),
     Start(Result<StartResult, JobError>),
     Complete(Result<CompleteResult, JobError>),
     Get(Result<Option<JobSnapshot>, JobError>),
@@ -58,8 +67,11 @@ pub(crate) enum Value {
     Attribution(super::attribution::Value),
     #[allow(dead_code)] // Lane B.
     Footprint(super::footprint::Value),
+    Sweep(Box<dyn std::any::Any + Send>),
     Watched(Box<Value>, Option<arc_storage::footprint::Point>),
 }
+pub(crate) type SweepWork =
+    Box<dyn FnOnce(&mut rusqlite::Connection) -> Box<dyn std::any::Any + Send> + Send>;
 static TIME_SOURCE: OnceLock<fn() -> u64> = OnceLock::new();
 
 // Only the native fixture installs a source. The resident daemon always uses
@@ -77,6 +89,25 @@ pub(crate) fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+/// Fixture-only writer whose gate holds the first diagnostic (`doctor`),
+/// after earlier writes such as the startup `daemon.started` audit commit.
+#[cfg(test)]
+pub(crate) fn start_with_doctor_gate(
+    connection: rusqlite::Connection,
+    config: super::DbConfig,
+    metrics: std::sync::Arc<crate::runtime_metrics::RuntimeMetrics>,
+    hooks: super::WorkerTestHooks,
+) -> Result<super::DbWorker, super::DbError> {
+    super::DbWorker::start_inner(
+        connection,
+        config,
+        metrics,
+        super::execution::Hooks {
+            doctor_gate: Some(hooks),
+            ..Default::default()
+        },
+    )
 }
 #[cfg(test)]
 pub(crate) fn execute(connection: &mut rusqlite::Connection, op: Operation) -> Value {
@@ -107,9 +138,15 @@ pub(crate) fn execute_observed(
                 | super::traffic::Operation::Candidates(_)
                 | super::traffic::Operation::Lineage(_)
                 | super::traffic::Operation::RecoverUncertain(_)
-        )
+        ) | Operation::Policy(super::policy::Operation::PluginSwitch(
+            crate::connection::plugins_switch_dispatch::Input::Get(_)
+        ))
     );
     let value = match op {
+        Operation::Audit(event) => Value::Audit(arc_storage::audit::append(connection, &event)),
+        Operation::AuditOnce(id, event) => {
+            Value::Audit(arc_storage::audit::append_once(connection, &id, &event))
+        }
         Operation::Governor(operation) => {
             Value::Governor(super::governor::execute(connection, operation, reader))
         }
@@ -148,6 +185,7 @@ pub(crate) fn execute_observed(
         // Each leaf wraps its own reply in `Value::Attribution`/`Value::Footprint`.
         Operation::Attribution(operation) => super::attribution::execute(connection, operation),
         Operation::Footprint(operation) => super::footprint::execute(connection, operation),
+        Operation::Sweep(work) => Value::Sweep(work(connection)),
         Operation::Watched(..) => unreachable!("unwrapped above"),
     };
     // Bounded opportunistic expiry shares this connection and its existing
@@ -172,6 +210,35 @@ pub(super) async fn call(
         .map_err(|_| arc_ipc::ERROR_DB_BUSY)?;
     match value {
         DbValue::Lifecycle(value) => Ok(*value),
+        _ => Err(arc_ipc::ERROR_DB_BUSY),
+    }
+}
+/// Run one bounded sweep closure on the single writer within `deadline`.
+/// `maintenance` work (the daemon's own passes) takes the reserved FIFO
+/// position and never a client queue slot or outstanding count.
+pub(crate) async fn sweep<T: Send + 'static>(
+    client: &DbClient,
+    deadline: Instant,
+    maintenance: bool,
+    work: impl FnOnce(&mut rusqlite::Connection) -> T + Send + 'static,
+) -> Result<T, &'static str> {
+    let work: SweepWork = Box::new(move |connection| Box::new(work(connection)));
+    let value = if maintenance {
+        let ticket = client
+            .admit_maintenance(deadline, Operation::Sweep(work))
+            .map_err(|_| arc_ipc::ERROR_DB_BUSY)?;
+        match ticket.receive_value().await {
+            Ok(DbValue::Lifecycle(value)) => *value,
+            _ => return Err(arc_ipc::ERROR_DB_BUSY),
+        }
+    } else {
+        call(client, Operation::Sweep(work), deadline).await?
+    };
+    match value {
+        Value::Sweep(value) => value
+            .downcast::<T>()
+            .map(|value| *value)
+            .map_err(|_| arc_ipc::ERROR_DB_BUSY),
         _ => Err(arc_ipc::ERROR_DB_BUSY),
     }
 }

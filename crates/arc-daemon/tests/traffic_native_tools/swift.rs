@@ -20,8 +20,22 @@ pub fn prewarm() {
     });
 }
 
+pub use semantics::Baseline;
+
+/// Daemon-independent semantics preparation: the seeded pool and the four
+/// completed direct baselines. It never touches the daemon fixture lock.
+pub fn prepared_baselines() -> &'static [Baseline] {
+    prewarm();
+    semantics::baselines()
+}
+
+/// Managed comparisons against completed baselines; run under the daemon lock.
+pub fn compare(read: Read, baselines: &'static [Baseline]) {
+    semantics::managed(read, baselines);
+}
+
 pub fn semantics(read: Read) {
-    semantics::managed(read);
+    compare(read, prepared_baselines());
 }
 pub fn pairs(read: Read) {
     for descriptor in ORDERED_PAIRS.into_iter().filter(|pair| {
@@ -60,7 +74,7 @@ pub fn stream_forwarding(read: Read) {
 }
 
 /// Lane readiness is independent of product admission/diagnostic wiring and binaries.
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_offline_native_readiness() {
     semantics::offline();
 }

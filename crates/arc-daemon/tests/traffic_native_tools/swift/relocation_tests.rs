@@ -40,9 +40,10 @@ fn execute_and_check(tools: &Tools, prepared: &Prepared) {
     );
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_prepared_build_tree_is_private_and_seeded_once() {
-    let tools = Tools::installed();
+    // Off-lock: leave one tree per form to the daemon-lock scenarios.
+    let tools = Tools::background();
     let mut first = prepare(
         &tools.directory,
         &tools,

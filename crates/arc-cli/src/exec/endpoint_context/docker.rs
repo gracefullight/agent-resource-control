@@ -114,6 +114,8 @@ pub(super) fn capture(
     if cli_context.is_some() && cli_host.is_some() {
         return None;
     }
+    // `docker run` needs the engine only: no builder and no Buildx store.
+    let is_run = args.get(i)? == "run";
     let is_buildx = args.get(i)? == "buildx";
     if is_buildx {
         i += 1;
@@ -124,11 +126,11 @@ pub(super) fn capture(
         set(&mut cli_builder, v)?;
         i += 1;
     }
-    if args.get(i)? != "build" {
+    if !is_run && args.get(i)? != "build" {
         return None;
     }
     i += 1;
-    while i < args.len() {
+    while !is_run && i < args.len() {
         if args[i] == "--" {
             break;
         }
@@ -196,7 +198,9 @@ pub(super) fn capture(
     } else {
         context_name
     };
-    let effective = if let Some(builder) = builder {
+    let effective = if is_run {
+        None
+    } else if let Some(builder) = builder {
         Some(builder.to_owned())
     } else {
         selected_builder(&builder_dir, key, reads)?
@@ -223,12 +227,14 @@ pub(super) fn capture(
     } else {
         builder.unwrap_or(selector).to_owned()
     };
-    fact(
-        context,
-        EndpointKind::DockerBuilder,
-        &builder_selector,
-        endpoint.clone(),
-    )?;
+    if !is_run {
+        fact(
+            context,
+            EndpointKind::DockerBuilder,
+            &builder_selector,
+            endpoint.clone(),
+        )?;
+    }
     // Inspect the listener through OS process/descriptor tables; never
     // connect to the endpoint. An unproved or ambiguous listener stays unknown.
     for (index, value) in [host.as_str(), endpoint.as_str()].into_iter().enumerate() {

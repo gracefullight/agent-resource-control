@@ -17,8 +17,11 @@ tauri = { version = "=2.12.5", features = ["tray-icon"] }
 tauri-plugin-opener = "=2.7.3"
 
 [dev-dependencies]
+sha2.workspace = true
 clap.workspace = true
 libc.workspace = true
+# Fixture-only reads of the daemon database in the shared native suites.
+rusqlite.workspace = true
 tauri = { version = "=2.12.5", features = ["test"] }
 
 # Opt-in native observation harness. It runs the production Wry application and

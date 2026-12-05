@@ -10,7 +10,10 @@
 //! exists at this snapshot, so none is audited.
 //!
 //! Payloads hold policy values only: never a path, a command or an identity.
-use crate::jobs::{JobError, JobResult};
+use crate::{
+    audit::{self, Class, Event, Severity},
+    jobs::{JobError, JobResult},
+};
 use arc_ipc::governor::GovernorSwitchState;
 use arc_traffic::{start_rate::CLASSES, Policy};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -26,13 +29,39 @@ fn insert(
     payload: &Value,
     now: u64,
 ) -> JobResult<()> {
-    let payload = serde_json::to_string(payload).map_err(|_| JobError::StorageFailure)?;
-    connection.execute(
-        "INSERT INTO audit_events(id,severity,event_type,entity_id,payload_redacted_json,created_at)
-         VALUES(lower(hex(randomblob(16))),'INFO',?1,?2,?3,?4)",
-        params![event, entity, payload, now.min(i64::MAX as u64) as i64],
-    )?;
-    Ok(())
+    let serialized = serde_json::to_string(payload).map_err(|_| JobError::StorageFailure)?;
+    // The caller may already hold a state transaction. A savepoint also makes
+    // the two records atomic for the startup configuration's autocommit path.
+    connection.execute_batch("SAVEPOINT arc_policy_change_audit")?;
+    let result = (|| {
+        connection.execute(
+            "INSERT INTO audit_events(id,severity,event_type,entity_id,payload_redacted_json,created_at)
+             VALUES(lower(hex(randomblob(16))),'INFO',?1,?2,?3,?4)",
+            params![event, entity, serialized, now.min(i64::MAX as u64) as i64],
+        )?;
+        audit::append(
+            connection,
+            &Event {
+                class: Class::PolicyChanged,
+                severity: Severity::Info,
+                entity_id: Some(entity.to_owned()),
+                payload_redacted: Some(payload.clone()),
+                created_at_ms: now.min(arc_ipc::jobs::MAX_TIMESTAMP),
+            },
+        )
+    })();
+    match result {
+        Ok(()) => {
+            connection.execute_batch("RELEASE arc_policy_change_audit")?;
+            Ok(())
+        }
+        Err(error) => {
+            connection.execute_batch(
+                "ROLLBACK TO arc_policy_change_audit; RELEASE arc_policy_change_audit",
+            )?;
+            Err(error)
+        }
+    }
 }
 
 fn switch_value(state: &GovernorSwitchState) -> Value {
@@ -60,7 +89,8 @@ pub fn switch(
         &entity,
         &json!({"key": key, "before": switch_value(before), "after": switch_value(after)}),
         now_ms,
-    )
+    )?;
+    crate::telemetry_queue::on_switch_changed(connection, after, now_ms)
 }
 
 /// The audited projection of a Traffic configuration.
@@ -151,9 +181,9 @@ mod tests {
 
     fn rows(connection: &Connection) -> Vec<(String, String, Value)> {
         connection
-            .prepare("SELECT event_type,entity_id,payload_redacted_json FROM audit_events WHERE event_type LIKE 'POLICY_%' ORDER BY rowid")
+            .prepare("SELECT event_type,entity_id,payload_redacted_json FROM audit_events WHERE event_type IN (?1,?2) ORDER BY rowid")
             .unwrap()
-            .query_map([], |row| {
+            .query_map([SWITCH_EVENT, CONFIGURATION_EVENT], |row| {
                 Ok((row.get(0)?, row.get(1)?, serde_json::from_str(&row.get::<_, String>(2)?).unwrap()))
             })
             .unwrap()
@@ -206,5 +236,29 @@ mod tests {
             rows[0].2["after"],
             json!({"enabled": false, "revision": 1, "updated_at_ms": 5})
         );
+    }
+
+    #[test]
+    fn configuration_audits_roll_back_together_without_an_outer_transaction() {
+        let db = TempDb::new();
+        let connection = db.connection();
+        let mut changed = Policy::default();
+        changed.budget.cpu_millis = 4_000;
+        connection.execute_batch("CREATE TRIGGER reject_policy_event BEFORE INSERT ON audit_events WHEN NEW.event_type='policy.changed' BEGIN SELECT RAISE(ABORT,'audit failure'); END;").unwrap();
+        assert!(configuration(connection, &changed, 5).is_err());
+        assert!(rows(connection).is_empty());
+        connection
+            .execute_batch("DROP TRIGGER reject_policy_event")
+            .unwrap();
+        configuration(connection, &changed, 6).unwrap();
+        assert_eq!(rows(connection).len(), 1);
+        let count: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM audit_events WHERE event_type='policy.changed'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
     }
 }

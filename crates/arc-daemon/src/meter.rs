@@ -20,17 +20,43 @@ pub(crate) fn start() -> Option<MeterWorker> {
 /// **Test seam.** The daemon's sampling policy: the fixed default, unless
 /// `ARC_METER_ACTIVE_1S` is exactly `1`, which selects the policy's fastest
 /// valid active cadence (1 s, equal to its pressure cadence) so scan-bound
-/// fixtures wait fewer seconds per observed scan. Idle and pressure cadences
-/// are unchanged, so an idle daemon still samples slowly; any other value is
+/// fixtures wait fewer seconds per observed scan, or `ARC_METER_IDLE_10S` is
+/// exactly `1`, which selects the fastest valid idle cadence (10 s, the lower
+/// bound of the idle range) for fixtures that wait on successive idle
+/// publications. Each seam changes only its own cadence; the pressure cadence
+/// never changes and an idle daemon still samples slowly. Any other value is
 /// ignored. Read once per process.
 pub(crate) fn policy() -> SamplingPolicy {
     static POLICY: std::sync::OnceLock<SamplingPolicy> = std::sync::OnceLock::new();
     *POLICY.get_or_init(|| {
-        std::env::var_os("ARC_METER_ACTIVE_1S")
-            .filter(|value| value == "1")
-            .and_then(|_| SamplingPolicy::new(15_000, 1000, 1000).ok())
-            .unwrap_or_default()
+        let selected = |name: &str| std::env::var_os(name).is_some_and(|value| value == "1");
+        policy_for(
+            selected("ARC_METER_IDLE_10S"),
+            selected("ARC_METER_ACTIVE_1S"),
+        )
     })
+}
+
+/// The policy [`policy`] selects for the two seams (see there).
+pub(crate) fn policy_for(idle_10s: bool, active_1s: bool) -> SamplingPolicy {
+    let default = SamplingPolicy::default();
+    if !idle_10s && !active_1s {
+        return default;
+    }
+    SamplingPolicy::new(
+        if idle_10s {
+            10_000
+        } else {
+            default.cadence(false, false).interval_ms
+        },
+        if active_1s {
+            1000
+        } else {
+            default.cadence(true, false).interval_ms
+        },
+        default.cadence(true, true).interval_ms,
+    )
+    .unwrap_or(default)
 }
 
 fn arc_meter_source(epoch: std::time::Instant) -> impl arc_meter::NativeSource {

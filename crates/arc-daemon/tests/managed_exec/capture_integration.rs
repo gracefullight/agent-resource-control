@@ -28,6 +28,8 @@ mod held;
 #[path = "../support/instrumentation.rs"]
 #[allow(clippy::duplicate_mod)] // Shared by independently reusable fixture modules.
 mod instrumentation;
+#[path = "../support/interfaces_library.rs"]
+mod interfaces_library;
 
 struct Sandbox {
     home: PathBuf,
@@ -53,25 +55,12 @@ fn admission_counts(f: &Fixture) -> (i64, i64) {
 }
 
 pub(super) fn fixture_interfaces(f: &Fixture) -> PathBuf {
-    // Each fixture gets a private library and a deterministic inventory.
-    let source = f.root.join("interfaces.c");
-    let interfaces = f.root.join("interfaces-library");
-    write(&source, include_str!("capture_integration/interfaces.c"));
-    let mut compiler = Command::new("/usr/bin/cc");
-    compiler
-        .env_clear()
-        .env("HOME", &f.root)
-        .env("PATH", "/usr/bin:/bin");
-    instrumentation::forward(&mut compiler);
-    if cfg!(target_os = "macos") {
-        compiler.arg("-dynamiclib");
-    } else {
-        compiler.args(["-shared", "-fPIC"]);
-    }
-    compiler.arg("-o").arg(&interfaces).arg(&source);
-    let result = child_watchdog::output(&mut compiler, "fixture interface compiler").unwrap();
-    assert!(result.status.success(), "fixture interface compiler failed");
-    interfaces
+    // Each fixture gets a private library and a deterministic inventory: its
+    // own copy of the library compiled once for this test process.
+    interfaces_library::private_copy(&f.root.join("interfaces-library"), |compiler| {
+        instrumentation::forward(compiler);
+        child_watchdog::output(compiler, "fixture interface compiler").unwrap()
+    })
 }
 
 pub(super) fn preload_key() -> &'static str {

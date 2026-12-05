@@ -96,11 +96,6 @@ pub(crate) async fn supervise_with_source(
             Ok(Some(_)) => " Process Reaper on.",
             _ => "",
         };
-        println!(
-            "arc-daemon ready. Socket: {}. Protocol: 1. Sweeper off.{reaper}",
-            owned_socket.path.display()
-        );
-        io::stdout().flush()?;
         Ok((
             handlers,
             requests,
@@ -109,19 +104,28 @@ pub(crate) async fn supervise_with_source(
             report,
             listener,
             owned_socket,
+            reaper,
         ))
     })();
-    let (mut handlers, requests, mut terminate, mut interrupt, report, listener, mut owned_socket) =
-        match startup {
-            Ok(startup) => startup,
-            Err(error) => {
-                worker.begin_shutdown();
-                worker
-                    .shutdown(Instant::now() + limits.shutdown_timeout)
-                    .await?;
-                return Err(error);
-            }
-        };
+    let (
+        mut handlers,
+        requests,
+        mut terminate,
+        mut interrupt,
+        report,
+        listener,
+        mut owned_socket,
+        reaper_label,
+    ) = match startup {
+        Ok(startup) => startup,
+        Err(error) => {
+            worker.begin_shutdown();
+            worker
+                .shutdown(Instant::now() + limits.shutdown_timeout)
+                .await?;
+            return Err(error);
+        }
+    };
     let _advertisements = (fairness, hook_event, capabilities);
     let profile = match std::env::var_os("ARC_IPC_PROFILE").as_deref() {
         Some(value) if value == "test" => "test",
@@ -129,6 +133,28 @@ pub(crate) async fn supervise_with_source(
     };
     let mut recovery = Recovery::default();
     let client = worker.client();
+    record_lifecycle(
+        &client,
+        arc_storage::audit::Class::DaemonStarted,
+        None,
+        Instant::now()
+            + limits
+                .db_response_timeout
+                .min(RuntimeLimits::default().db_response_timeout),
+    )
+    .await;
+    let sweeper = crate::sweep::startup_health(&client, &limits).await;
+    println!(
+        "arc-daemon ready. Socket: {}. Protocol: 1. {sweeper}{reaper_label}",
+        owned_socket.path.display()
+    );
+    if let Err(error) = io::stdout().flush() {
+        worker.begin_shutdown();
+        worker
+            .shutdown(Instant::now() + limits.shutdown_timeout)
+            .await?;
+        return Err(error.into());
+    }
     let mut meter = supplied_meter.or_else(crate::meter::start);
     let meter_started = meter.is_some();
     if let Some(meter) = &meter {
@@ -138,6 +164,7 @@ pub(crate) async fn supervise_with_source(
     }
     let retention = crate::db_worker::retention::start(&client);
     let meter_reader = meter.as_ref().map(arc_meter::MeterWorker::reader);
+    let pressure_audit = resource_audit::start(&client, meter_reader.clone());
     let reaper = crate::reaper::start(&client);
     let (reason, accept_error) = loop {
         handlers.reap_ready();
@@ -163,6 +190,11 @@ pub(crate) async fn supervise_with_source(
                         let traffic_client = client.clone();
                         let meter_client = client.clone();
                         let policy_client = client.clone();
+                        let audit_client = client.clone();
+                        let audit: connection::audit_handler::Handler = Arc::new(move |event, deadline| {
+                            let client = audit_client.clone();
+                            Box::pin(async move { crate::db_worker::audit::append(&client, event, deadline).await })
+                        });
                         let meter_reader = meter_reader.clone();
                         let reaper = reaper.as_ref().map(crate::reaper::Reaper::handler);
                         let job_meter: crate::job_meter_dispatch::Handler = Arc::new(move |input, peer, deadline| {
@@ -172,11 +204,11 @@ pub(crate) async fn supervise_with_source(
                             Box::pin(crate::db_worker::policy::handle(policy_client.clone(), input, peer, deadline))
                         });
                         handlers.try_spawn(stream, move |stream| {
-                            connection::handle_with_reaper(
+                            connection::handle_with_audit(
                                 stream, limits, requests, metrics,
                                 move |deadline| doctor(client.clone(), deadline),
                                 move |input, deadline| crate::db_worker::jobs::handle(jobs_client.clone(), input, deadline),
-                                (move |input, peer, deadline| crate::db_worker::traffic::handle(traffic_client.clone(), input, peer, deadline), meter_reader, Some(job_meter)), Some(policy), reaper,
+                                (move |input, peer, deadline| crate::db_worker::traffic::handle(traffic_client.clone(), input, peer, deadline), meter_reader, Some(job_meter)), Some(policy), reaper, Some(audit),
                             )
                         });
                     }
@@ -200,6 +232,21 @@ pub(crate) async fn supervise_with_source(
     if let Some(reaper) = reaper {
         reaper.shutdown().await;
     }
+    if let Some(pressure_audit) = pressure_audit {
+        pressure_audit.abort();
+        let _ = pressure_audit.await;
+    }
+    // Leave part of the original deadline for handler cancellation and the
+    // worker join. Audit failure never prevents the normal shutdown path.
+    let audit_budget = deadline.saturating_duration_since(Instant::now()) / 2;
+    let audit_deadline = Instant::now() + audit_budget.min(limits.db_response_timeout);
+    record_lifecycle(
+        &client,
+        arc_storage::audit::Class::DaemonStopped,
+        Some(reason),
+        audit_deadline,
+    )
+    .await;
     worker.begin_shutdown();
     // Both resources use the same absolute deadline; no stage renews it.
     let handler_result = handlers.shutdown(deadline).await;
@@ -255,6 +302,77 @@ pub(crate) async fn supervise_with_source(
         return Err(error.into());
     }
     Ok(())
+}
+
+async fn record_lifecycle(
+    client: &DbClient,
+    class: arc_storage::audit::Class,
+    reason: Option<&'static str>,
+    deadline: Instant,
+) {
+    let Some(created_at_ms) = arc_ipc::locality::now_ms() else {
+        return;
+    };
+    let event = arc_storage::audit::Event {
+        class,
+        severity: arc_storage::audit::Severity::Info,
+        entity_id: None,
+        payload_redacted: reason.map(|reason| serde_json::json!({"reason": reason})),
+        created_at_ms,
+    };
+    let _ = tokio::time::timeout_at(
+        deadline,
+        crate::db_worker::audit::append(client, event, deadline.into_std()),
+    )
+    .await;
+}
+
+#[cfg(test)]
+mod audit_deadline_tests {
+    use super::*;
+    use std::{num::NonZeroUsize, sync::mpsc, time::Duration};
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_blocked_audit_does_not_prevent_worker_shutdown() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        let limits = RuntimeLimits::default();
+        let metrics = Arc::new(RuntimeMetrics::new(&limits));
+        let (started, reached) = mpsc::sync_channel(1);
+        let (_release, held) = mpsc::sync_channel(1);
+        let mut worker = crate::db_worker::start_with_test_hooks(
+            connection,
+            crate::db_worker::DbConfig {
+                queue_capacity: NonZeroUsize::new(2).unwrap(),
+                busy_timeout: limits.db_busy_timeout,
+                execution_timeout: limits.db_execution_timeout,
+            },
+            metrics,
+            crate::db_worker::WorkerTestHooks {
+                started,
+                release: held,
+            },
+        )
+        .unwrap();
+        let client = worker.client();
+        let audit = tokio::spawn(async move {
+            record_lifecycle(
+                &client,
+                arc_storage::audit::Class::DaemonStarted,
+                None,
+                Instant::now() + Duration::from_millis(100),
+            )
+            .await;
+        });
+        reached
+            .recv_timeout(Duration::from_secs(60))
+            .expect("audit reached writer gate");
+        audit.await.unwrap();
+        worker.begin_shutdown();
+        assert!(worker
+            .shutdown(Instant::now() + limits.shutdown_timeout)
+            .await
+            .is_ok());
+    }
 }
 
 pub(crate) async fn doctor(client: DbClient, deadline: std::time::Instant) -> DoctorOutcome {
@@ -333,6 +451,8 @@ mod job_process_meter;
 mod meter_cadence;
 #[path = "process_attribution.rs"]
 mod process_attribution;
+#[path = "resource_audit.rs"]
+mod resource_audit;
 
 #[cfg(test)]
 #[path = "database_failure_tests.rs"]

@@ -71,7 +71,7 @@ pub(super) async fn dispatch(
                     serde_json::json!(wire::DecisionResult {
                         schema_version: 1,
                         job_id: query.job_id,
-                        reason,
+                        reason: legacy_reason(reason),
                     }),
                 ),
                 Err(code) => error(code),
@@ -81,4 +81,14 @@ pub(super) async fn dispatch(
     };
     send(response).await;
     true
+}
+
+// The v1 read predates scheduling.v1 and old v1 readers cannot deserialize
+// the later tags. Decision history retains the raw string for new readers.
+fn legacy_reason(reason: Option<wire::NegotiatedReason>) -> Option<wire::NegotiatedReason> {
+    reason.map(|reason| match reason {
+        wire::NegotiatedReason::Fairness(wire::FairnessReason::ProjectFairTurn) => reason,
+        wire::NegotiatedReason::Fairness(_) => wire::NegotiatedReason::Recorded(reason.projected()),
+        _ => reason,
+    })
 }

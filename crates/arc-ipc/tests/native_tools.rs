@@ -37,6 +37,7 @@ fn enqueue(classification: Classification) -> Value {
             project: None,
             event: None,
             usage: None,
+            scheduling: None,
         }
     })
 }

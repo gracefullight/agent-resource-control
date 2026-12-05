@@ -46,17 +46,20 @@ pub(crate) fn run(argv: Vec<OsString>) -> ExitCode {
 /// The hook route accepts supported literal argv and its silent gh path probe;
 /// execution preserves the caller's environment without a lineage variable.
 /// `request` links this stage's job record to its request and `event` names
-/// the vendor hook event this run delivers; neither reaches a child.
+/// the vendor hook event this run delivers; `record` is the conversation
+/// record path the hook observed (`--arc-record`); none reaches a child.
 pub(crate) fn run_hook(
     argv: Vec<OsString>,
     request: Option<String>,
     event: Option<String>,
     usage: (Option<String>, Option<String>, Option<String>),
+    record: Option<OsString>,
 ) -> ExitCode {
-    let (Ok(request), Ok(event), Ok(usage)) = (
+    let (Ok(request), Ok(event), Ok(usage), Ok(record)) = (
         super::stages::parse_request(request),
         super::event_key::parse(event),
         super::usage_fields::parse(usage.0, usage.1, usage.2),
+        super::births::record::parse(record),
     ) else {
         return super::invalid();
     };
@@ -75,7 +78,9 @@ pub(crate) fn run_hook(
     super::event_key::with_event(event, || {
         super::usage_fields::with_usage(usage, || {
             super::stages::with_request(request, || {
-                super::run_with_environment(argv, true, &Instant::now)
+                super::births::record::with_record(record, || {
+                    super::run_with_environment(argv, true, &Instant::now)
+                })
             })
         })
     })

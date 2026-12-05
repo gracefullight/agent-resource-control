@@ -18,6 +18,10 @@ use tokio::net::UnixStream;
 
 pub(crate) enum Input {
     Governor(super::governor_dispatch::Input),
+    /// `plugins.switch.v1` (Lane A), answered with [`Value::Read`].
+    PluginSwitch(super::plugins_switch_dispatch::Input),
+    /// Phase 3 `sweep.*` and `telemetry.status`, answered with [`Value::Read`].
+    Sweep(super::sweep_dispatch::Input),
     Current,
     Job(arc_ipc::jobs::JobId),
     Diagnostics(arc_ipc::jobs::JobId),
@@ -30,7 +34,12 @@ pub(crate) enum Input {
     #[allow(dead_code)]
     UsageSummary(usage_summary::Query),
     #[allow(dead_code)]
+    Savings(savings::Query),
+    #[allow(dead_code)]
     DecisionHistory(decision_history::Query),
+    /// `plugins.install.v1.record` (Lane C), answered with [`Value::Read`].
+    #[allow(dead_code)]
+    InstallRecord(arc_ipc::plugins::install_record::InstallRecord),
 }
 pub(crate) type Fence = (Instant, Box<dyn Send>);
 pub(crate) enum Value {
@@ -67,6 +76,7 @@ pub(crate) async fn dispatch(
         || fairness::dispatch(stream, request, limits, handler, metrics).await
         || job_tree::dispatch(stream, request, limits, handler, metrics).await
         || usage_summary::dispatch(stream, request, limits, handler, metrics).await
+        || savings::dispatch(stream, request, limits, handler, metrics).await
         || decision_history::dispatch(stream, request, limits, handler, metrics).await
     {
         return true;
@@ -283,5 +293,7 @@ mod diagnostics;
 mod fairness;
 #[path = "job_tree_dispatch.rs"]
 pub(crate) mod job_tree;
+#[path = "savings_dispatch.rs"]
+pub(crate) mod savings;
 #[path = "usage_summary_dispatch.rs"]
 pub(crate) mod usage_summary;

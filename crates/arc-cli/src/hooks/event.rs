@@ -76,75 +76,22 @@ struct RawEvent {
     tool_input: Box<RawValue>,
 }
 
-#[derive(serde::Serialize)]
-struct ClaudeOutput {
-    #[serde(rename = "hookSpecificOutput")]
-    specific: ClaudeSpecific,
-}
-
-#[derive(serde::Serialize)]
-struct ClaudeSpecific {
-    #[serde(rename = "hookEventName")]
-    event: &'static str,
-    #[serde(rename = "updatedInput")]
-    input: BTreeMap<String, Box<RawValue>>,
-}
-
-#[derive(serde::Serialize)]
-struct CodexOutput {
-    #[serde(rename = "hookSpecificOutput")]
-    specific: CodexSpecific,
-}
-
-#[derive(serde::Serialize)]
-struct CodexSpecific {
-    #[serde(rename = "hookEventName")]
-    event: &'static str,
-    #[serde(rename = "permissionDecision")]
-    decision: &'static str,
-    #[serde(rename = "updatedInput")]
-    input: BTreeMap<String, Box<RawValue>>,
-}
-
-#[derive(serde::Serialize)]
-struct CursorOutput {
-    updated_input: BTreeMap<String, Box<RawValue>>,
-}
-
-/// Called only after `decode` has rejected duplicate keys throughout the event.
-pub(super) fn wire_response(vendor: Vendor, bytes: &[u8], response: &Value) -> Option<Vec<u8>> {
+/// The event's original raw tool input with only `command` replaced, as one
+/// raw JSON object, so unrelated number lexemes are never rounded. Each
+/// adapter embeds it in its documented response shape.
+pub(crate) fn restored_input(bytes: &[u8], command: &str) -> Option<Box<RawValue>> {
     let raw: RawEvent = serde_json::from_slice(bytes).ok()?;
     let mut input: BTreeMap<String, Box<RawValue>> =
         serde_json::from_str(raw.tool_input.get()).ok()?;
-    let command = match vendor {
-        Vendor::Claude | Vendor::Codex => {
-            response["hookSpecificOutput"]["updatedInput"]["command"].as_str()?
-        }
-        Vendor::Cursor => response["updated_input"]["command"].as_str()?,
-    };
     input.insert(
         "command".into(),
         RawValue::from_string(serde_json::to_string(command).ok()?).ok()?,
     );
-    match vendor {
-        Vendor::Claude => serde_json::to_vec(&ClaudeOutput {
-            specific: ClaudeSpecific {
-                event: "PreToolUse",
-                input,
-            },
-        })
-        .ok(),
-        Vendor::Codex => serde_json::to_vec(&CodexOutput {
-            specific: CodexSpecific {
-                event: "PreToolUse",
-                decision: "allow",
-                input,
-            },
-        })
-        .ok(),
-        Vendor::Cursor => serde_json::to_vec(&CursorOutput {
-            updated_input: input,
-        })
-        .ok(),
-    }
+    RawValue::from_string(serde_json::to_string(&input).ok()?).ok()
+}
+
+/// Called only after `decode` has rejected duplicate keys throughout the
+/// event; the vendor's adapter writes its documented response shape.
+pub(super) fn wire_response(vendor: Vendor, bytes: &[u8], response: &Value) -> Option<Vec<u8>> {
+    vendor.adapter().wire_response(bytes, response)
 }

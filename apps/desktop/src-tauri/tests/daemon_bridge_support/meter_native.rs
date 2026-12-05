@@ -110,8 +110,11 @@ fn legacy_peer(root: &std::path::Path) -> Value {
 #[test]
 fn successive_native_samples_headless_cli_router_and_restart() {
     let _serial = serialization::serial();
-    let mut case =
-        RealDaemon::host_meter("successive_native_samples_headless_cli_router_and_restart");
+    // Twelve successive samples are awaited: the fastest valid cadences keep
+    // every sample native and every assertion unchanged.
+    let mut case = RealDaemon::host_meter_fastest_cadence(
+        "successive_native_samples_headless_cli_router_and_restart",
+    );
     let first = next(&case, 0);
     assert_eq!(first.sequence, 1);
     assert!(matches!(

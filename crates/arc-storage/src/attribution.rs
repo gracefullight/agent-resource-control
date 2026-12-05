@@ -110,10 +110,23 @@ pub struct ManagedRootEvidence {
 /// A RUNNING job's recorded child whose managed spawn verified ownership,
 /// with the job's vendor or [`PROVEN_WITHOUT_VENDOR`]. The Traffic reservation
 /// must be active with the same generation; the scan independently revalidates
-/// the identity. A RUNNING row alone is not a lease.
+/// the identity. For this Traffic branch a RUNNING row alone is not a lease.
+///
+/// The one lifecycle-only root is an `arcctl launch` run (Managed Launcher,
+/// R-001 item 3): a RUNNING UNKNOWN/OBSERVE registration without any
+/// Traffic entry, whose verified child was spawned by ARC under the vendor
+/// and fresh session key the launcher declared and which carries no hook
+/// overhead (every installed hook's `hook-exec` run records one, so hook
+/// registrations are never roots here; a direct `arcctl exec` that declares
+/// no vendor is never one either, while one that declares `--arc-vendor`
+/// and `--arc-session` is counted under that declared vendor). Its lease is
+/// the lifecycle row itself, and its generation is the row's revision, so a
+/// row that changes between the scan's two reads proves nothing for that
+/// pass. The vendor is the one the user declared; ARC does not verify which
+/// program the launch ran.
 pub fn managed_roots(connection: &Connection) -> JobResult<Vec<ManagedRootEvidence>> {
     let mut statement = connection.prepare(
-        "SELECT l.child_pid,l.child_start_token,l.child_boot_id,COALESCE(j.vendor_codex,j.vendor),j.id,e.generation
+        "SELECT l.child_pid,l.child_start_token,l.child_boot_id,COALESCE(j.vendor_codex,j.vendor,j.vendor_ext),j.id,e.generation
          FROM jobs j JOIN job_lifecycle l ON l.job_id=j.id
          JOIN traffic_entries e ON e.job_id=j.id
          JOIN permits p ON p.job_id=COALESCE(e.root_job_id,e.job_id)
@@ -121,7 +134,16 @@ pub fn managed_roots(connection: &Connection) -> JobResult<Vec<ManagedRootEviden
          WHERE j.state='RUNNING' AND l.child_pid IS NOT NULL
            AND l.child_verified_at_ms IS NOT NULL
            AND e.state='RUNNING' AND p.state='ACTIVE' AND p.released_at IS NULL
-         ORDER BY j.id LIMIT ?1",
+         UNION ALL
+         SELECT l.child_pid,l.child_start_token,l.child_boot_id,COALESCE(j.vendor_codex,j.vendor,j.vendor_ext),j.id,l.revision
+         FROM jobs j JOIN job_lifecycle l ON l.job_id=j.id
+         WHERE j.state='RUNNING' AND j.job_class='UNKNOWN'
+           AND l.classification_uncertainty='OBSERVE'
+           AND l.child_pid IS NOT NULL AND l.child_verified_at_ms IS NOT NULL
+           AND COALESCE(j.vendor_codex,j.vendor,j.vendor_ext) IS NOT NULL
+           AND j.session_key IS NOT NULL AND j.hook_overhead_ms IS NULL
+           AND NOT EXISTS(SELECT 1 FROM traffic_entries t WHERE t.job_id=j.id)
+         ORDER BY 5 LIMIT ?1",
     )?;
     let rows = statement.query_map([MAX_MANAGED_ROOTS + 1], |row| {
         Ok(ManagedRootEvidence {

@@ -1,4 +1,38 @@
 use arc_ipc::{Request, Response};
+use serde::Deserialize;
+use std::future::Future;
+
+// Only finite classification fields cross into the job-audit lane. Cache and
+// compound responses can contain paths and must never reach its callback.
+pub(super) async fn observe<F, T>(operation: &str, response: Option<&Response>, callback: F)
+where
+    F: FnOnce(&'static str, arc_ipc::Classification) -> T,
+    T: Future<Output = ()>,
+{
+    let operation = match operation {
+        arc_ipc::OPERATION_JOB_CLASSIFY => arc_ipc::OPERATION_JOB_CLASSIFY,
+        arc_ipc::locality::OPERATION_CLASSIFY => arc_ipc::locality::OPERATION_CLASSIFY,
+        arc_ipc::compute_location::OPERATION_CLASSIFY => {
+            arc_ipc::compute_location::OPERATION_CLASSIFY
+        }
+        _ => return,
+    };
+    let Some(response) = response.filter(|response| {
+        response.protocol_version == arc_ipc::PROTOCOL_VERSION
+            && response.status == arc_ipc::STATUS_OK
+    }) else {
+        return;
+    };
+    let Some(classification) = response
+        .result
+        .as_ref()
+        .and_then(|result| arc_ipc::Classification::deserialize(result).ok())
+        .filter(arc_ipc::Classification::is_consistent)
+    else {
+        return;
+    };
+    callback(operation, classification).await;
+}
 
 // The clock is supplied at the dispatch boundary, so tests can exercise the
 // real daemon route without depending on how long an IPC request takes.
@@ -45,3 +79,7 @@ mod locality_clock_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "classification_audit_tests.rs"]
+mod audit_tests;

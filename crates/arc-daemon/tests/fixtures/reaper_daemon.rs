@@ -3,7 +3,9 @@
 //! Startup, IPC, storage, validation and the wrapper round trip are production
 //! code. This binary adds only what a test controls through one directory:
 //! `clock` (milliseconds), `pass` (requested sequence), `done` (finished
-//! sequence) and `fault-<name>` (an explicitly injected evidence fault).
+//! sequence), `fault-<name>` (an explicitly injected evidence fault) and
+//! `requests` (one `TERM` or `KILL` line per request frame written to a
+//! wrapper, appended before the write).
 #![allow(dead_code)]
 #[path = "../../src/accept_recovery.rs"]
 mod accept_recovery;
@@ -38,6 +40,8 @@ mod runtime_metrics;
 mod runtime_report;
 #[path = "../../src/server.rs"]
 mod server;
+#[path = "../../src/sweep/mod.rs"]
+mod sweep;
 #[path = "../../src/transport.rs"]
 mod transport;
 #[cfg(test)]
@@ -73,6 +77,19 @@ fn completed(sequence: u64) {
     std::fs::rename(pending, control.join("done")).expect("publish finished pass");
 }
 
+fn emitted(signal: &str) {
+    use std::io::Write;
+    let control = CONTROL.get().expect("fixture control directory");
+    let mut log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(control.join("requests"))
+        .expect("open request log");
+    log.write_all(format!("{signal}\n").as_bytes())
+        .and_then(|()| log.sync_data())
+        .expect("append request log");
+}
+
 fn fault(name: &str) -> Option<String> {
     read(&format!("fault-{name}")).map(|value| value.trim().to_owned())
 }
@@ -93,6 +110,7 @@ async fn main() -> std::process::ExitCode {
         requested,
         completed,
         fault,
+        emitted,
     });
     entry::run(None).await
 }

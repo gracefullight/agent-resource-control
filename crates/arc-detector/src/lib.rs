@@ -2,12 +2,15 @@
 mod argv;
 pub use argv::{analyze_argv, classify_argv};
 mod budget;
+pub mod catalogue;
 mod compute_location;
 mod lexer;
 mod locality;
+pub mod long_lease;
 pub mod native;
 mod parser;
 mod python;
+pub mod registry;
 mod remote_ci;
 mod remote_endpoints;
 mod rules;
@@ -24,6 +27,7 @@ pub use locality::{
     CONTEXT_ENV_KEYS, MAX_CONTEXT_AGE_MS, MAX_CONTEXT_BYTES, MAX_CONTEXT_ENTRIES,
     MAX_CONTEXT_VALUE_BYTES,
 };
+pub use registry::analyze_argv_with_project;
 pub use types::{Classification, ClassifyRequest, JobClass, Locality, Reason, Uncertainty};
 
 /// Classify a literal command within the documented restricted shell grammar.
@@ -69,7 +73,7 @@ fn aggregate(leaves: &[Classification], b: &mut budget::Budget) -> budget::Check
         first
     } else if local && remote {
         Classification::new(JobClass::Mixed, Reason::CompoundMixed)
-    } else if same {
+    } else if same && !long_lease::is_long_lease(&first) {
         Classification::new(
             first.classification,
             if local {

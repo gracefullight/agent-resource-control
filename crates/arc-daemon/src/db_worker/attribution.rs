@@ -3,7 +3,9 @@
 //!
 //! Lane A's scanner (`process_attribution`, on the Meter cadence) reads the
 //! Proven roots here: each RUNNING managed job's verified recorded child
-//! identity, vendor and active lease generation. The scan reads them before
+//! identity, vendor and active lease generation, or an `arcctl launch`
+//! registration's lifecycle revision (`attribution::managed_roots`). The
+//! scan reads them before
 //! and after its native pass and trusts only evidence present in both. Its
 //! aggregates go to the lane's interval store
 //! (`arc_storage::attribution::IntervalStore`), not through this writer.

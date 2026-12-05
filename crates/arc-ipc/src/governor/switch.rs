@@ -11,6 +11,119 @@ pub enum GovernorSwitchKey {
     #[serde(rename = "traffic.start_rate_control")]
     #[cfg_attr(test, ts(skip))]
     StartRateControl,
+    /// Phase 3 sweep and usage-statistics switches (SRS 15.5). They share
+    /// this route without receipts (compare-and-set, like start-rate) and are
+    /// not part of the Governor desktop contract; the desktop reaches them
+    /// through the `sweep_switch_*` bridge commands.
+    #[serde(rename = "sweeper.enabled")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperEnabled,
+    #[serde(rename = "sweeper.scan_only")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperScanOnly,
+    /// Derived: ON with the first registered root, OFF when the last root is
+    /// removed. `policy.set_switch` rejects it; `sweep.roots` owns it.
+    #[serde(rename = "sweeper.project_roots")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperProjectRoots,
+    #[serde(rename = "sweeper.build_artifacts")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperBuildArtifacts,
+    #[serde(rename = "sweeper.dependency_dirs")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperDependencyDirs,
+    #[serde(rename = "sweeper.docker")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperDocker,
+    #[serde(rename = "sweeper.docker_named_volumes")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperDockerNamedVolumes,
+    #[serde(rename = "telemetry.enabled")]
+    #[cfg_attr(test, ts(skip))]
+    TelemetryEnabled,
+    /// Owned-resources kinds (SRS 15.5, L2137-L2140), default ON: the
+    /// Worktree Janitor, the Agent-Owned Browser Reaper and the Process Reaper.
+    #[serde(rename = "sweeper.worktrees")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperWorktrees,
+    #[serde(rename = "sweeper.browsers")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperBrowsers,
+    #[serde(rename = "sweeper.processes")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperProcesses,
+    /// Conversation GC and Cache / Artifact GC (SRS 15.5, L2139-L2143):
+    /// conversations, cache and disk pressure default ON; shared dependency
+    /// caches default OFF.
+    #[serde(rename = "sweeper.conversations")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperConversations,
+    #[serde(rename = "sweeper.cache")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperCache,
+    #[serde(rename = "sweeper.shared_cache")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperSharedCache,
+    #[serde(rename = "sweeper.disk_pressure")]
+    #[cfg_attr(test, ts(skip))]
+    SweeperDiskPressure,
+}
+
+impl GovernorSwitchKey {
+    /// The Phase 3 sweep and usage-statistics keys, in SRS 15.5 order.
+    pub const SWEEP: [Self; 15] = [
+        Self::SweeperEnabled,
+        Self::SweeperScanOnly,
+        Self::SweeperProjectRoots,
+        Self::SweeperBuildArtifacts,
+        Self::SweeperDependencyDirs,
+        Self::SweeperDocker,
+        Self::SweeperDockerNamedVolumes,
+        Self::TelemetryEnabled,
+        Self::SweeperWorktrees,
+        Self::SweeperBrowsers,
+        Self::SweeperProcesses,
+        Self::SweeperConversations,
+        Self::SweeperCache,
+        Self::SweeperSharedCache,
+        Self::SweeperDiskPressure,
+    ];
+    /// The SRS 15.5 initial value; a missing row reads as this at revision 0.
+    pub const fn default_enabled(self) -> bool {
+        !matches!(
+            self,
+            Self::SweeperScanOnly
+                | Self::SweeperProjectRoots
+                | Self::SweeperDependencyDirs
+                | Self::SweeperDockerNamedVolumes
+                | Self::SweeperSharedCache
+        )
+    }
+    pub const fn is_sweep(self) -> bool {
+        !matches!(self, Self::GovernorEnabled | Self::StartRateControl)
+    }
+    /// The stored `policy_states.key`, equal to the wire name.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::GovernorEnabled => "governor.enabled",
+            Self::StartRateControl => "traffic.start_rate_control",
+            Self::SweeperEnabled => "sweeper.enabled",
+            Self::SweeperScanOnly => "sweeper.scan_only",
+            Self::SweeperProjectRoots => "sweeper.project_roots",
+            Self::SweeperBuildArtifacts => "sweeper.build_artifacts",
+            Self::SweeperDependencyDirs => "sweeper.dependency_dirs",
+            Self::SweeperDocker => "sweeper.docker",
+            Self::SweeperDockerNamedVolumes => "sweeper.docker_named_volumes",
+            Self::TelemetryEnabled => "telemetry.enabled",
+            Self::SweeperWorktrees => "sweeper.worktrees",
+            Self::SweeperBrowsers => "sweeper.browsers",
+            Self::SweeperProcesses => "sweeper.processes",
+            Self::SweeperConversations => "sweeper.conversations",
+            Self::SweeperCache => "sweeper.cache",
+            Self::SweeperSharedCache => "sweeper.shared_cache",
+            Self::SweeperDiskPressure => "sweeper.disk_pressure",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,11 +150,20 @@ impl Default for GovernorSwitchState {
     }
 }
 impl GovernorSwitchState {
+    /// The never-written state of `key`: its SRS 15.5 default at revision 0.
+    pub fn default_for(key: GovernorSwitchKey) -> Self {
+        Self {
+            key,
+            enabled: key.default_enabled(),
+            revision: 0,
+            updated_at_ms: None,
+        }
+    }
     pub fn is_valid(&self) -> bool {
         self.revision <= MAX_SAFE_INTEGER
             && match self.updated_at_ms {
                 Some(at) => at <= MAX_SAFE_INTEGER,
-                None => self.enabled && self.revision == 0,
+                None => self.enabled == self.key.default_enabled() && self.revision == 0,
             }
     }
 }

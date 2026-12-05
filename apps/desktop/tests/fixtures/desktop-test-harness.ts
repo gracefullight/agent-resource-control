@@ -175,6 +175,8 @@ export class NativeFixture {
       command === "recent_jobs" ||
       command === "meter_snapshot" ||
       command === "meter_summary" ||
+      command === "meter_vendor_resources" ||
+      command === "meter_savings" ||
       command === "policy_current" ||
       command === "policy_job" ||
       command === "traffic_job_diagnostics" ||
@@ -221,6 +223,9 @@ export class NativeFixture {
             this.jobMeters.get(id) ?? jobMeterReply(unknownJobMeter(id)),
           );
         }
+        case "meter_vendor_resources":
+        case "meter_savings":
+          throw { code: "unsupported", retryable: false };
         case "job_by_id":
           return clone(
             this.jobs.get(args && "job_id" in args ? args.job_id : "") ??

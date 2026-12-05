@@ -103,7 +103,7 @@ fn direct_workers<T: Send>(base: &Path, check: impl Fn(&Path, Form) -> T + Sync)
     })
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn go_offline_success_failure_and_source_barriers() {
     let base = root().join(format!(
         "target/traffic-native-tools/go/direct-{}",
@@ -129,7 +129,7 @@ fn go_offline_success_failure_and_source_barriers() {
     fs::remove_dir_all(base).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn successful_go_workers_clean_projects_when_a_sibling_panics() {
     let root = std::env::temp_dir().join(format!(
         "arc-go-direct-cleanup-{}",
@@ -149,6 +149,29 @@ fn successful_go_workers_clean_projects_when_a_sibling_panics() {
         fs::read(root.join(Form::GoTest.id()).join("evidence")).unwrap(),
         b"go-test"
     );
+    fs::remove_dir_all(root).unwrap();
+}
+
+// A failing Go build exits without reading stdin. More input than one pipe
+// buffer makes that exit a certain broken pipe, which must not fail the case.
+#[cfg_attr(not(arc_desktop_suite_host), test)]
+fn direct_tool_that_exits_without_reading_stdin_keeps_its_result() {
+    let root = std::env::temp_dir().join(format!(
+        "arc-go-direct-stdin-{}",
+        arc_core::process_identity::random_job_id().unwrap()
+    ));
+    fs::create_dir_all(root.join("cache")).unwrap();
+    write(
+        &root.join("fixture-cache-path"),
+        root.join("cache").to_str().unwrap(),
+    );
+    let output = direct(
+        &root,
+        Path::new("/usr/bin/false"),
+        &["false".to_owned()],
+        &vec![b'x'; 1 << 20],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
     fs::remove_dir_all(root).unwrap();
 }
 

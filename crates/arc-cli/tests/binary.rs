@@ -67,6 +67,26 @@ mod hooks;
 mod hooks_install;
 #[path = "binary/installer_hardening.rs"]
 mod installer_hardening;
+// Phase 2 vendor lifecycle: Lane A (switch) and Lane B (consent and
+// transaction) modules, with the real-daemon fixtures they share.
+#[path = "../../arc-daemon/tests/support/child_watchdog.rs"]
+mod child_watchdog;
+#[path = "../../arc-daemon/tests/support/mod.rs"]
+mod coordination;
+#[path = "binary/install_consent.rs"]
+mod install_consent;
+#[path = "binary/install_transaction.rs"]
+mod install_transaction;
+#[allow(clippy::duplicate_mod)] // Also loaded privately by a hooks unit test.
+#[path = "../../arc-daemon/tests/support/instrumentation.rs"]
+mod instrumentation;
+#[allow(dead_code)]
+#[path = "../../arc-daemon/tests/support/native_fixture.rs"]
+mod native;
+#[path = "binary/plugin_switch.rs"]
+mod plugin_switch;
+#[path = "fixtures/plugins_daemon.rs"]
+mod plugins_daemon;
 
 #[test]
 fn fixture_driver_can_compile_the_frozen_dispatch_interface() {
@@ -403,6 +423,7 @@ fn vendor_event_semantics_worker() {
                 hooks::Vendor::Claude => "claude",
                 hooks::Vendor::Codex => "codex",
                 hooks::Vendor::Cursor => "cursor",
+                _ => unreachable!("only the three fixtures above"),
             };
             let hook = execute(
                 cli,
@@ -423,6 +444,7 @@ fn vendor_event_semantics_worker() {
                     &response["hookSpecificOutput"]["updatedInput"]
                 }
                 hooks::Vendor::Cursor => &response["updated_input"],
+                _ => unreachable!("only the three fixtures above"),
             };
             let rewritten = input["command"].as_str().unwrap();
             let mut restored = input.clone();

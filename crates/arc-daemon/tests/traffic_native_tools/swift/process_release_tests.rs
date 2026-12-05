@@ -1,7 +1,7 @@
 //! Validate the sibling helper's release protocol and cleanup on failure.
 use super::*;
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_stopped_leader_is_not_treated_as_exited() {
     let mut tree = HeldTree::start();
     tree.runner.signal_group(libc::SIGSTOP).unwrap();
@@ -37,7 +37,7 @@ fn swift_stopped_leader_is_not_treated_as_exited() {
     fs::remove_dir_all(tree.directory).unwrap();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_group_termination_keeps_the_leader_owned_and_reports_denial() {
     for deny_group in [false, true] {
         let mut tree = HeldTree::start();
@@ -90,11 +90,16 @@ fn swift_group_termination_keeps_the_leader_owned_and_reports_denial() {
     }
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_helper_rejects_closed_release_channel_and_reaps_siblings() {
-    let (mut runner, channel, identities) = separate_group_siblings();
+    let case = "swift-release-eof";
+    let (mut runner, channel, identities) =
+        crate::suite::timing::measure(case, "preparation", separate_group_siblings);
+    channel.shutdown(std::net::Shutdown::Write).unwrap();
     drop(channel);
-    let output = runner.wait_with_output_until_exit().unwrap();
+    let output = crate::suite::timing::measure(case, "release-and-reap", || {
+        runner.wait_with_output_until_exit().unwrap()
+    });
     assert_gone(&identities);
     assert!(
         !output.status.success(),
@@ -102,16 +107,20 @@ fn swift_helper_rejects_closed_release_channel_and_reaps_siblings() {
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("sibling helper release failed"),
+        stderr.contains("sibling helper release failed") && stderr.contains("UnexpectedEof"),
         "missing release failure diagnostic: {stderr}"
     );
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_helper_rejects_unexpected_release_byte_and_reaps_siblings() {
-    let (mut runner, mut channel, identities) = separate_group_siblings();
+    let case = "swift-release-invalid";
+    let (mut runner, mut channel, identities) =
+        crate::suite::timing::measure(case, "preparation", separate_group_siblings);
     channel.write_all(b"?").unwrap();
-    let output = runner.wait_with_output_until_exit().unwrap();
+    let output = crate::suite::timing::measure(case, "release-and-reap", || {
+        runner.wait_with_output_until_exit().unwrap()
+    });
     assert_gone(&identities);
     assert!(
         !output.status.success(),
@@ -124,7 +133,7 @@ fn swift_helper_rejects_unexpected_release_byte_and_reaps_siblings() {
     );
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn swift_helper_release_read_errors_report_failure() {
     struct FailedRead(io::ErrorKind);
     impl Read for FailedRead {

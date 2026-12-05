@@ -13,10 +13,29 @@ use {
 };
 
 mod project;
+mod project_files;
 pub(super) use project::fresh::FreshMetadata;
+
+/// The exec classification and, for `make`, `just` and `task`, how the
+/// project-file cache answered (`arcctl classify --diagnostics`).
+pub(crate) fn classify_with_project(
+    argv: &[OsString],
+) -> (
+    Classification,
+    Option<arc_detector::scripts::cache::Outcome>,
+) {
+    match project_files::classify(argv) {
+        Some((result, cache)) => (result, Some(cache)),
+        None => (classify(argv), None),
+    }
+}
 
 pub(super) fn classify(argv: &[OsString]) -> Classification {
     super::workspace_compound::clear();
+    // Build-graph programs read their captured project file (DET-010 seam).
+    if let Some((result, _)) = project_files::classify(argv) {
+        return result;
+    }
     // These native workload recognizers have no endpoint dependency. Do not
     // make their local admission depend on unrelated environment or clocks.
     let direct = arc_detector::classify_argv(argv);

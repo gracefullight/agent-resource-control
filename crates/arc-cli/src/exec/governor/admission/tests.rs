@@ -15,6 +15,7 @@ fn native_busy_deadline_is_fixed_until_a_healthy_queue_renews_it() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     };
     let continuity = Continuity::default();
     let peer = AdmissionPeer {
@@ -161,6 +162,7 @@ fn governed_queue_notice_retries_only_a_confirmed_non_write() {
             project: None,
             event: None,
             usage: None,
+            scheduling: None,
         };
         let continuity = Continuity::default();
         let peer = AdmissionPeer {

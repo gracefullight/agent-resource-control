@@ -7,6 +7,50 @@ use arc_ipc::jobs::{
 };
 use rusqlite::{Connection, TransactionBehavior};
 
+/// The caller owns the lifecycle transaction and the validated opaque job ID.
+pub(super) fn audit_job(
+    connection: &Connection,
+    class: crate::audit::Class,
+    job_id: &arc_ipc::jobs::JobId,
+    payload: Option<serde_json::Value>,
+    now: u64,
+) -> JobResult<()> {
+    crate::audit::append(
+        connection,
+        &crate::audit::Event {
+            class,
+            severity: if class == crate::audit::Class::JobFailed {
+                crate::audit::Severity::Warn
+            } else {
+                crate::audit::Severity::Info
+            },
+            entity_id: Some(job_id.as_str().to_owned()),
+            payload_redacted: payload,
+            created_at_ms: now,
+        },
+    )
+}
+
+pub(super) fn audit_outcome(
+    connection: &Connection,
+    job_id: &arc_ipc::jobs::JobId,
+    outcome: &Outcome,
+    now: u64,
+) -> JobResult<()> {
+    let class = if matches!(outcome, Outcome::Exited { code: 0 }) {
+        crate::audit::Class::JobCompleted
+    } else {
+        crate::audit::Class::JobFailed
+    };
+    audit_job(
+        connection,
+        class,
+        job_id,
+        Some(serde_json::json!({"outcome": outcome})),
+        now,
+    )
+}
+
 /// Bound native evidence: gather before admission to the database worker.
 /// Private fields prevent a wire assertion from becoming verification evidence.
 #[derive(Debug, Clone)]
@@ -201,6 +245,15 @@ pub fn start(
         }
     };
     codec::write(&tx, &job, disposition == D::Created)?;
+    if disposition == D::Created {
+        audit_job(
+            &tx,
+            crate::audit::Class::JobClassified,
+            &job.job_id,
+            Some(serde_json::json!({"classification": job.classification})),
+            now,
+        )?;
+    }
     if let (D::Created, StartRequest::Register { usage, .. }) = (disposition, request) {
         super::usage_fields::record(&tx, &job.job_id, usage.as_ref(), None)?;
     }
@@ -256,6 +309,7 @@ pub fn complete(
     job.observation.reason = job.reason;
     // Keep the native identity observation time; completion is a separate event.
     codec::write(&tx, &job, false)?;
+    audit_outcome(&tx, &job.job_id, &request.outcome, now)?;
     tx.commit()?;
     Ok(CompleteResult {
         disposition: CompleteDisposition::Applied,

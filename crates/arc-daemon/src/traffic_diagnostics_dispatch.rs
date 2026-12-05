@@ -21,6 +21,9 @@ pub(super) async fn dispatch(
                 | wire::OPERATION_PYTHON_JOB
                 | arc_ipc::traffic::native::OPERATION_DIAGNOSTICS_CAPABILITIES
                 | arc_ipc::traffic::native::OPERATION_DIAGNOSTICS_JOB
+                | arc_ipc::traffic::catalogue::OPERATION_DIAGNOSTICS_CAPABILITIES
+                | arc_ipc::traffic::catalogue::OPERATION_DIAGNOSTICS_JOB
+                | arc_ipc::traffic::long_lease::OPERATION_DIAGNOSTICS_JOB
         )
     {
         return false;
@@ -42,6 +45,7 @@ pub(super) async fn dispatch(
         wire::OPERATION_CAPABILITIES
             | wire::OPERATION_PYTHON_CAPABILITIES
             | arc_ipc::traffic::native::OPERATION_DIAGNOSTICS_CAPABILITIES
+            | arc_ipc::traffic::catalogue::OPERATION_DIAGNOSTICS_CAPABILITIES
     ) {
         send(
             if arc_ipc::traffic::decode_probe(&request.payload).is_ok() {
@@ -49,6 +53,7 @@ pub(super) async fn dispatch(
                     &request.request_id,
                     serde_json::json!({"capability": match request.operation.as_str() {
                         arc_ipc::traffic::native::OPERATION_DIAGNOSTICS_CAPABILITIES => arc_ipc::traffic::native::DIAGNOSTICS_CAPABILITY,
+                        arc_ipc::traffic::catalogue::OPERATION_DIAGNOSTICS_CAPABILITIES => arc_ipc::traffic::catalogue::DIAGNOSTICS_CAPABILITY,
                         wire::OPERATION_PYTHON_CAPABILITIES => wire::PYTHON_CAPABILITY,
                         _ => wire::CAPABILITY,
                     }}),
@@ -81,10 +86,21 @@ pub(super) async fn dispatch(
             // conceal an inconsistent classification or malformed admission.
             let expected = query.expect("validated query").job_id;
             if value.is_valid() && value.job_id == expected {
+                // Only the long-lease read returns a DEV_SERVER or WATCH record.
+                let value = if request.operation
+                    == arc_ipc::traffic::long_lease::OPERATION_DIAGNOSTICS_JOB
+                {
+                    value
+                } else {
+                    Box::new(arc_ipc::traffic::long_lease::project_diagnostic(*value))
+                };
                 let value = if request.operation == wire::OPERATION_JOB {
                     value.legacy()
                 } else if request.operation == wire::OPERATION_PYTHON_JOB {
                     value.before_native()
+                } else if request.operation == arc_ipc::traffic::native::OPERATION_DIAGNOSTICS_JOB {
+                    // Native v1 readers, including the desktop, predate v2.
+                    value.before_catalogue()
                 } else {
                     *value
                 };

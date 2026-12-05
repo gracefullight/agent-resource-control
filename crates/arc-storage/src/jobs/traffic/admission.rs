@@ -13,7 +13,9 @@ use arc_policy::{
 };
 use arc_traffic::{decide, Active, Decision, Policy};
 use rusqlite::{params, Connection, OptionalExtension};
-
+mod claim;
+use claim::claim;
+mod long_lease;
 /// Native liveness observation, collected outside the writer transaction.
 #[derive(Debug, Clone)]
 pub struct OwnerEvidence {
@@ -52,14 +54,12 @@ impl OwnerEvidence {
         Ok(())
     }
 }
-
 #[path = "lineage_admission.rs"]
 mod lineage;
 pub(super) use lineage::validate_lineage;
 pub use lineage::{
     lineage_anchors, lineage_snapshot, lineage_snapshots, LineageProof, LineageSnapshot,
 };
-
 /// Enqueue one eligible job and attempt its admission atomically. `new_context`
 /// must be an unpredictable, freshly minted capability; it is only persisted on
 /// a grant. A context supplied by the requester does not establish ancestry.
@@ -111,17 +111,25 @@ pub(super) fn enqueue_governed(
         project,
         event,
         usage,
+        scheduling,
     } = request
     else {
         return Err(E::InvalidRequest);
     };
+    // The legacy Traffic operation never acquired this extension.
+    if scheduling.is_some() && !negotiated {
+        return Err(E::InvalidRequest);
+    }
     if evidence.identity != *observer {
         return Err(E::InvalidRequest);
     }
     crate::policy::transaction(connection, provider, |tx, effective| {
         if let Some(e) = store::entry(tx, job_id)? {
             let job = matching_job(tx, job_id, observer)?;
-            if job.classification != *classification || e.inherited != *lineage_context {
+            if job.classification != *classification
+                || e.inherited != *lineage_context
+                || super::fair_head::signal(tx, job_id)? != scheduling.map(|s| s.foreground)
+            {
                 return Err(E::Conflict);
             }
             let reply = try_grant(
@@ -154,7 +162,7 @@ pub(super) fn enqueue_governed(
             .map_err(|_| E::InvalidRequest)?
         {
             Decision::Bypass(reason) => return Ok(Reply::Bypassed { reason }),
-            Decision::Admit { .. } => (),
+            Decision::Admit { .. } | Decision::Lease { .. } => (),
             Decision::Wait(_) => return Err(E::InvalidRequest),
         }
         evidence.verify(observer)?;
@@ -191,13 +199,28 @@ pub(super) fn enqueue_governed(
             revision: 1,
         };
         codec::write(tx, &job, true)?;
+        super::super::transitions::audit_job(
+            tx,
+            crate::audit::Class::JobClassified,
+            job_id,
+            Some(serde_json::json!({"classification": job.classification})),
+            now,
+        )?;
         crate::hook_event::record(tx, job_id, event.as_ref())?;
         crate::jobs::usage_fields::record(tx, job_id, usage.as_ref(), project.as_ref())?;
+        super::fair_head::record_signal(tx, job_id, scheduling.as_ref(), now)?;
         tx.execute(
             "UPDATE jobs SET enforcement='SCHEDULED', queue_at=?2 WHERE id=?1",
             params![job_id.as_str(), now as i64],
         )?;
         tx.execute("INSERT INTO traffic_entries(job_id,state,queued_at_ms,inherited_context,project_key) VALUES (?1,'QUEUED',?2,?3,?4)", params![job_id.as_str(), now as i64, lineage_context.as_ref().map(LineageContext::as_str), project.as_ref().map(|key| key.as_str())])?;
+        super::super::transitions::audit_job(
+            tx,
+            crate::audit::Class::JobQueued,
+            job_id,
+            None,
+            now,
+        )?;
         if negotiated {
             tx.execute(
                 "INSERT INTO governor_jobs(job_id,mode,switch_revision) VALUES(?1,'SCHEDULED',?2)",
@@ -225,7 +248,6 @@ pub(super) fn enqueue_governed(
         Ok(reply)
     })
 }
-
 /// Poll consumes no long-lived ticket: each attempt opens and closes one short
 /// transaction. A returned grant is stable after lost replies and restarts.
 /// The daemon must gather fresh owner evidence before each poll; queued jobs
@@ -248,7 +270,6 @@ pub fn poll(
         now,
     )
 }
-
 /// Poll can discover the same verified ancestry as an enqueue, including for
 /// protocol-1 clients that poll after sending a newly generated claim.
 #[allow(clippy::too_many_arguments)]
@@ -297,7 +318,6 @@ pub fn poll_observed(
         Ok(reply)
     })
 }
-
 struct Admission<'a> {
     evidence: &'a OwnerEvidence,
     policy: &'a Policy,
@@ -306,7 +326,6 @@ struct Admission<'a> {
     now: u64,
     effective: &'a EffectivePolicy,
 }
-
 fn try_grant(
     connection: &Connection,
     job: &JobSnapshot,
@@ -383,10 +402,14 @@ fn try_grant(
         )?;
         return store::result(connection, &job.job_id, job, e, WaitReason::MemoryBudget);
     }
-    let head = super::fair_head::select(connection)?;
+    if let Some(reply) = long_lease::try_grant(connection, job, e, &admission)? {
+        return Ok(reply);
+    }
+    let active = store::active(connection)?;
+    let head = super::fair_head::select(connection, active, admission.policy)?;
     match decide(
         job.classification,
-        store::active(connection)?,
+        active,
         admission.policy,
         head.sequence == e.sequence,
     )
@@ -404,7 +427,7 @@ fn try_grant(
             )?;
             store::result(connection, &job.job_id, job, e, reason)
         }
-        Decision::Bypass(_) => Err(E::StorageFailure),
+        Decision::Bypass(_) | Decision::Lease { .. } => Err(E::StorageFailure),
         Decision::Admit { class, reservation } => {
             let (_, config) = store::policy_class(class, admission.policy);
             if config.reservation != reservation {
@@ -414,7 +437,7 @@ fn try_grant(
                 job,
                 sequence: e.sequence,
                 queued_at_ms: e.queued_at,
-                class,
+                class: class.into(),
                 policy: admission.policy,
                 effective: admission.effective,
                 now_ms: admission.now,
@@ -437,16 +460,17 @@ fn try_grant(
             if stored != 1 {
                 return Err(E::Conflict);
             }
+            super::scheduling::record_grant(connection, &job.job_id, generation, admission.now)?;
             connection.execute("UPDATE traffic_entries SET state='RESERVED',granted_at_ms=?2,generation=?4,context=?3 WHERE job_id=?1 AND state='QUEUED'", params![job.job_id.as_str(), admission.now as i64, admission.context.as_str(), generation as i64])?;
             let mut claimed = job.clone();
             claim(connection, &mut claimed, admission.now)?;
             let granted = store::entry(connection, &job.job_id)?.ok_or(E::StorageFailure)?;
-            if head.fair_turn() {
+            if let Some(reason) = head.reason {
                 crate::policy::fairness::record(
                     connection,
                     &job.job_id,
                     admission.effective,
-                    arc_policy::FairnessReason::ProjectFairTurn,
+                    reason,
                     generation,
                     admission.now,
                 )?;
@@ -470,25 +494,4 @@ fn try_grant(
             )
         }
     }
-}
-
-fn claim(connection: &Connection, job: &mut JobSnapshot, now: u64) -> JobResult<()> {
-    valid_now(now, Some(job))?;
-    job.phase = Phase::Launching;
-    job.launch_claimed_at_ms = Some(now);
-    job.reason = R::ClaimedNotAttached;
-    job.observation = IdentityObservation {
-        target: T::None,
-        status: S::NotAttached,
-        observed_at_ms: now,
-        reason: job.reason,
-    };
-    job.updated_at_ms = now;
-    job.revision += 1;
-    codec::write(connection, job, false)?;
-    connection.execute(
-        "UPDATE jobs SET reserved_at=?2 WHERE id=?1",
-        params![job.job_id.as_str(), now as i64],
-    )?;
-    Ok(())
 }

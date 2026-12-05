@@ -30,6 +30,7 @@ export const desktopMessages = {
   lastCheck: "Last successful check",
   noCheck: "No successful check yet.",
   protocol: "Protocol {version} · Sweeper {sweeper}",
+  sweeperState: { off: "off", on: "on", scan_only: "scan only" },
   daemonSample: "Daemon health observation time",
   healthScope: "Connectivity reflects the daemon check only.",
   stale: "Stale · showing last recorded data",

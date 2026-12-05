@@ -32,6 +32,7 @@ pub fn run() {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     });
     let JobResult::Granted {
         permit_generation, ..

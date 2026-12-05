@@ -211,7 +211,7 @@ fn exercise_privacy(tcp: bool) {
     child.stop(libc::SIGTERM);
     no_canaries(&fixture.root, &needles);
     let report = fixture.report();
-    assert_eq!(report["metrics"]["db_outstanding"]["high_water"], 0);
+    assert_sequential_writes(&fixture, &report);
     assert!(!marker.exists());
     endpoint.assert_untouched();
     // Evidence retains identifiers/outcomes only, never command/secret canaries.

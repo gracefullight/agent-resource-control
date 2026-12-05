@@ -95,7 +95,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg_attr(not(arc_desktop_suite_host), test)]
     fn swift_stream_compares_controlled_bytes_and_accepts_variable_vendor_progress() {
         for form in [Form::SwiftBuild, Form::SwiftTest] {
             let (out, err) = fixture(form, "[Provisioning 6 / 6]\n[Planning 135 / 152]");

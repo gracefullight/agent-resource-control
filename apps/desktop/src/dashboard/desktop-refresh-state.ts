@@ -1,3 +1,4 @@
+import type { SavingsReport } from "@/bridge/savings.types";
 import type {
   DaemonHealth,
   DesktopError,
@@ -6,6 +7,7 @@ import type {
   Received,
   RecentJobs,
 } from "@/bridge/types";
+import type { VendorResources } from "@/bridge/vendor-resources.types";
 import type { GovernorSection } from "@/dashboard/governor-switch-state";
 import type { JobMeterSection } from "@/dashboard/job-meter-read-state";
 import type { MeterSection } from "@/dashboard/meter-read-state";
@@ -31,6 +33,8 @@ export interface DashboardSnapshot {
   refreshing: boolean;
   health: RecordedSection<DaemonHealth>;
   meter: MeterSection;
+  vendorResources: RecordedSection<VendorResources>;
+  savings: RecordedSection<SavingsReport>;
   policy: PolicySection;
   governor: GovernorSection;
   jobMeter: JobMeterSection;
@@ -132,6 +136,8 @@ export function initialDashboardSnapshot(
     selectedId: null,
     detail: emptyDetail(),
     traffic: emptyTraffic(),
+    vendorResources: emptySection<VendorResources>(),
+    savings: emptySection<SavingsReport>(),
     ...sections,
   };
 }

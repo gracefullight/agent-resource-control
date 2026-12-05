@@ -14,19 +14,17 @@ use arc_ipc::{
 use serde_json::{json, Value};
 use std::{
     fs,
-    io::Write,
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
+    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 mod client_process;
 mod fault_server;
+mod held_job;
 pub use client_process::{desktop_client, is_client_process, run_client_process};
 pub use fault_server::FaultServer;
+pub use held_job::HeldJob;
 
 fn now_ms() -> u128 {
     SystemTime::now()
@@ -75,6 +73,8 @@ pub struct RealDaemon {
     test_profile: bool,
     daemon_clock: Option<PathBuf>,
     isolated_environment: bool,
+    /// Extra daemon configuration applied on every start, restarts included.
+    env: Vec<(&'static str, &'static str)>,
 }
 
 impl RealDaemon {
@@ -113,8 +113,19 @@ impl RealDaemon {
         )
     }
 
-    pub fn host_meter(name: &str) -> Self {
-        Self::meter_process(name, binary("arc-daemon"))
+    /// The production `arc-daemon` with its native SystemSource and default
+    /// limits, started with its fastest valid Meter cadences
+    /// (`ARC_METER_IDLE_10S`, `ARC_METER_ACTIVE_1S`): fewer seconds per
+    /// awaited sample.
+    #[allow(dead_code)] // Only the successive-samples case waits on many samples.
+    pub fn host_meter_fastest_cadence(name: &str) -> Self {
+        Self::configured_with(
+            name,
+            "target/host-meter/integration",
+            binary("arc-daemon"),
+            (false, false, false),
+            vec![("ARC_METER_IDLE_10S", "1"), ("ARC_METER_ACTIVE_1S", "1")],
+        )
     }
 
     pub fn meter_process(name: &str, binary: PathBuf) -> Self {
@@ -135,6 +146,22 @@ impl RealDaemon {
         test_profile: bool,
         clocked: bool,
         isolated_environment: bool,
+    ) -> Self {
+        Self::configured_with(
+            name,
+            output,
+            daemon_binary,
+            (test_profile, clocked, isolated_environment),
+            Vec::new(),
+        )
+    }
+
+    fn configured_with(
+        name: &str,
+        output: &str,
+        daemon_binary: PathBuf,
+        (test_profile, clocked, isolated_environment): (bool, bool, bool),
+        env: Vec<(&'static str, &'static str)>,
     ) -> Self {
         let fixture = native::Fixture::with_binary(daemon_binary);
         // Evidence belongs to this case's runtime, so successful cleanup
@@ -160,6 +187,7 @@ impl RealDaemon {
             test_profile,
             daemon_clock,
             isolated_environment,
+            env,
         };
         this.start();
         this
@@ -180,6 +208,9 @@ impl RealDaemon {
                 "ARC_PRESSURE_CONTROL",
                 self.fixture.root.join("pressure-source"),
             );
+        }
+        for (name, value) in &self.env {
+            command.env(name, value);
         }
         self.profile_command(&mut command);
         self.daemon = Some(native::OwnedChild::new(command.spawn().unwrap()));
@@ -377,89 +408,6 @@ impl Drop for RealDaemon {
         // signal a PID discovered via a socket or the production anchor.
         self.daemon.take();
         self.copy_logs("last");
-    }
-}
-
-pub struct HeldJob {
-    wrapper: native::OwnedChild,
-    barrier: Option<UnixStream>,
-    pub identity: ProcessIdentity,
-    pub wrapper_identity: ProcessIdentity,
-    pub handshake: Value,
-}
-
-impl HeldJob {
-    pub fn launch(case: &RealDaemon, code: u8) -> Self {
-        let control = case.fixture.root.join("child.sock");
-        let listener = UnixListener::bind(&control).unwrap();
-        let mut command = Command::new(case.fixture.binary("arcctl"));
-        if case.isolated_environment {
-            case.isolate(&mut command);
-        }
-        command
-            .args(["exec", "--"])
-            .arg(case.fixture.binary("arc-exec-fixture"))
-            .env(arc_core::ARC_SOCKET_PATH, &case.fixture.socket)
-            .env(arc_core::ARC_DB_PATH, &case.fixture.database)
-            .env(
-                "ARC_FIXTURE_MODE",
-                if code == 0 { "success" } else { "echo" },
-            )
-            .env("ARC_FIXTURE_CONTROL", &control)
-            .env("ARC_FIXTURE_MARKER", case.fixture.root.join("launches"))
-            .env_remove("ARC_TRAFFIC_LINEAGE")
-            .env_remove("ARC_FIXTURE_PIPE_ROLE")
-            .env_remove("ARC_FIXTURE_HOLD_UNATTACHED")
-            .env_remove("ARC_FIXTURE_LAUNCH")
-            .env_remove("ARC_FIXTURE_FROZEN_TRAFFIC_V1")
-            .current_dir(&case.fixture.root)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(fs::File::create(case.evidence.join("execution.stderr")).unwrap());
-        case.profile_command(&mut command);
-        let wrapper = native::OwnedChild::new(command.spawn().unwrap());
-        let wrapper_identity = ProcessIdentity::capture(wrapper.child.id()).unwrap();
-        let (barrier, handshake) = execution::accept(&listener);
-        let identity: ProcessIdentity =
-            serde_json::from_value(handshake["identity"].clone()).unwrap();
-        assert_eq!(probe_live(&identity), IdentityStatus::VerifiedMatch);
-        assert_eq!(handshake["pid"], identity.pid);
-        assert_eq!(handshake["ppid"], wrapper_identity.pid);
-        Self {
-            wrapper,
-            barrier: Some(barrier),
-            identity,
-            wrapper_identity,
-            handshake,
-        }
-    }
-
-    pub fn release_and_wait(&mut self) -> ExitStatus {
-        self.barrier.take().unwrap().write_all(b"x").unwrap();
-        execution::wait(&mut self.wrapper.child)
-    }
-}
-
-impl Drop for HeldJob {
-    fn drop(&mut self) {
-        if let Some(mut barrier) = self.barrier.take() {
-            let _ = barrier.write_all(b"x");
-            drop(barrier);
-            // On unwind, terminate only the verified fixture generation, then
-            // let its wrapper reap it before the wrapper itself is dropped.
-            match probe_live(&self.identity) {
-                IdentityStatus::VerifiedMatch => {
-                    unsafe { libc::kill(self.identity.pid as i32, libc::SIGKILL) };
-                    let _ = self.wrapper.child.wait();
-                }
-                IdentityStatus::Missing | IdentityStatus::Mismatch => {
-                    let _ = self.wrapper.child.wait();
-                }
-                IdentityStatus::Indeterminate => {
-                    eprintln!("fixture descendant identity is indeterminate during cleanup");
-                }
-            }
-        }
     }
 }
 

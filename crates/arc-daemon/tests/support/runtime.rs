@@ -52,6 +52,12 @@ impl Fixture {
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", home.join("xdg"))
             .env("PATH", "/usr/bin:/bin")
+            // Documented global vendor locations resolve under this absent
+            // fixture path, never the host's `/etc` or `/Library`.
+            .env(
+                "ARC_PLUGINS_SYSTEM_ROOT",
+                self.root.join("plugins-system-root"),
+            )
             .env("ARC_IPC_PROFILE", profile);
         instrumentation::forward(&mut command);
         command
@@ -85,7 +91,7 @@ impl Fixture {
         assert!(doctor.status.success(), "{doctor:?}");
         assert!(doctor.stderr.is_empty());
         let text = String::from_utf8(doctor.stdout).unwrap();
-        assert_eq!(text, "ok. IPC owner-only. Tray not connected. Vendors not detected. Command classification not checked. Sweeper off. Schema compatible. Version 12. Migration history verified.\n");
+        assert_eq!(text, "ok. IPC owner-only. Tray not connected. Vendors not detected. Command classification not checked. Sweeper off. Schema compatible. Version 17. Migration history verified.\n");
         assert!(!text.contains('\u{1b}'));
     }
 

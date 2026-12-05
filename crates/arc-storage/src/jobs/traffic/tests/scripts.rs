@@ -16,6 +16,7 @@ fn script_request(n: u32, class: JobClass, reason: Reason) -> Request {
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     }
 }
 fn submit(c: &mut Connection, n: u32, class: JobClass, reason: Reason, now: u64) -> Reply {

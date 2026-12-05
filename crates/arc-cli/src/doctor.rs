@@ -39,6 +39,7 @@ fn render(response: Response) -> Result<String, String> {
     if response.status != STATUS_OK || response.error.is_some() {
         return Err(super::IPC_ERROR.into());
     }
+    let sweeper = sweeper(response.result.as_ref());
     let report = decode(response.result)?;
     if let Some(code) = report.validation_error() {
         return Err(if code == ERROR_SCHEMA_INCOMPATIBLE {
@@ -56,8 +57,17 @@ fn render(response: Response) -> Result<String, String> {
     };
     Ok(format!(
         "ok. IPC owner-only. Tray not connected. Vendors not detected. \
-         Command classification not checked. Sweeper off. {schema_text}"
+         Command classification not checked. {sweeper} {schema_text}"
     ))
+}
+
+/// The derived `sweeper` sentence; a legacy or unknown value reads as off.
+pub(crate) fn sweeper(result: Option<&serde_json::Value>) -> &'static str {
+    result
+        .and_then(|value| value["sweeper"].as_str())
+        .and_then(arc_ipc::sweep::SweeperHealth::parse)
+        .unwrap_or_default()
+        .sentence()
 }
 
 fn decode(value: Option<serde_json::Value>) -> Result<DoctorReport, String> {

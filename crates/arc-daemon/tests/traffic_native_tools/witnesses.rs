@@ -37,7 +37,7 @@ fn await_witness(description: &str, watchdog: Duration, mut observe: impl FnMut(
             Instant::now() < end,
             "native tool never reached {description}"
         );
-        std::thread::yield_now();
+        pause_between_observations();
     }
 }
 
@@ -89,7 +89,7 @@ pub fn entered<T>(case: &Case<T>, run: &mut Run, prepared: &Prepared) -> ReadyWi
     }
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn admission_and_native_readiness_are_observed_as_separate_states() {
     use std::{fs, sync::mpsc};
 
@@ -155,9 +155,7 @@ pub fn queued<T>(case: &Case<T>, run: &mut Run, form: Form) -> QueueWitness {
     });
     assert_eq!(log(&run.project.join("launches")).lines().count(), 0);
     assert_eq!(log(&run.project.join("bodies")).lines().count(), 0);
-    assert!(crate::cleanup::children(run.wrapper.child.id())
-        .unwrap()
-        .is_empty());
+    super::shared::queued_wrapper_has_no_child(run.wrapper.child.id());
     let facts = case.reconcile(&id, form.class(), form.reason());
     assert!(facts["sqlite"]["child_pid"].is_null());
     assert_eq!(facts["diagnostic"]["admission"]["permit_active"], false);
@@ -212,7 +210,7 @@ fn interval_high_water(rows: &[Value], class: &str, maximum: usize) -> i32 {
     high
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn class_aware_interval_contract_ignores_other_classes_and_orders_tied_release_first() {
     for class in ["BUILD", "TEST", "LINT"] {
         let rows = [

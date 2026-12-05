@@ -11,12 +11,15 @@ mod recovery;
 #[path = "../traffic_bun_scripts/mod.rs"]
 mod shared;
 
-use crate::{cleanup, native};
+use crate::native;
 use arc_core::process_identity::{probe_live, IdentityStatus, ProcessIdentity};
 use projects::{Kind, Tools};
 use serde_json::{json, Value};
 pub use shared::Read;
-use shared::{binary, eventually, exchange, executable, log, sha, write, Case as NativeCase, Run};
+use shared::{
+    binary, eventually, exchange, executable, log, queued_wrapper_has_no_child, sha, write,
+    Case as NativeCase, Run,
+};
 use std::{
     fs::{self, File},
     io::Write,
@@ -128,12 +131,8 @@ fn queued(case: &Case, run: &mut Run, kind: Kind, wait: &str) -> Value {
     });
     assert_eq!(log(&run.project.join("launches")).lines().count(), 0);
     assert_eq!(log(&run.project.join("bodies")).lines().count(), 0);
-    assert!(
-        cleanup::children(run.wrapper.child.id())
-            .unwrap()
-            .is_empty(),
-        "durably queued wrapper has no original child"
-    );
+    // Durably queued: the wrapper has no original child.
+    queued_wrapper_has_no_child(run.wrapper.child.id());
     let mut snapshot = case.reconcile(&id, kind.class(), kind.reason());
     let meter = meter(case, &id);
     assert_eq!(

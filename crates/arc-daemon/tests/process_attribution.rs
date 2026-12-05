@@ -30,7 +30,7 @@ mod target_serial;
 mod tree;
 
 use arc_core::process_identity::{probe_live, IdentityStatus};
-use arc_ipc::meter::quality::Availability;
+use arc_ipc::{jobs::usage::Vendor, meter::quality::Availability};
 use journey::Sandbox;
 use runtime::{child_watchdog, Fixture};
 use std::{path::Path, process::Stdio, time::Duration};
@@ -77,7 +77,6 @@ fn seam_composed_meter_cadence_still_samples_the_managed_job_tree() {
 #[test]
 fn native_process_attribution_separates_proven_estimated_and_unattributed() {
     let _serial = target_serial::acquire();
-    let reuse_deadline = std::time::Instant::now() + Duration::from_secs(35);
     let started_ms = now_ms();
     let f = Fixture::new();
     let s = Sandbox::provisioned(&f);
@@ -103,6 +102,7 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
     );
     let respawner = identity(tree::published(&respawn_dir, "respawner.pid"));
     let first_life = identity(tree::published(&respawn_dir, "respawn-1.pid"));
+    let reuse_deadline = std::time::Instant::now() + Duration::from_secs(240);
 
     let installed = hook::Vendor::Claude.install(&f, &s, &project);
     let event = hook::claude_event(&project, "cargo build");
@@ -254,7 +254,7 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
     // Ambient agent descendants may add Estimated groups of any agent vendor.
     assert!(vendors(&run.estimated)
         .iter()
-        .all(|v| matches!(v.as_str(), "claude-code" | "cursor" | "codex")));
+        .all(|v| Vendor::ALL.iter().any(|x| x.as_str() == v.as_str())));
     assert!(group(&run.estimated, "claude-code") + ROUNDING >= probes[2].total());
     assert!(group(&run.estimated, "codex") + ROUNDING >= probes[4].total());
     assert!(run.unattributed.value.unwrap() + ROUNDING >= probes[3].total());

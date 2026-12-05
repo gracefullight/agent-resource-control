@@ -120,7 +120,7 @@ pub fn check(read: Read) {
     case.done();
 }
 
-#[test]
+#[cfg_attr(not(arc_desktop_suite_host), test)]
 fn synthetic_swift_stream_forwarding_detects_progress_loss_reordering_and_corruption() {
     let expected = [STDOUT.as_bytes(), STDERR.as_bytes()];
     exact(expected, expected);

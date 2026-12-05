@@ -1,0 +1,12 @@
+{
+  "name": "@arc/plugin-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ARC community adapter contract types, generated from the Rust arc-ipc protocol (SRS §5.4).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "types": "./src/adapter-contract.ts",
+  "exports": {
+    ".": "./src/adapter-contract.ts"
+  }
+}

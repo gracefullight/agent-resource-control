@@ -167,6 +167,8 @@ pub(super) fn call_until_with_continuity(
             | arc_ipc::traffic::OPERATION_PYTHON_TESTS_JOB
             | arc_ipc::traffic::native::OPERATION_CAPABILITIES
             | arc_ipc::traffic::native::OPERATION_JOB
+            | arc_ipc::traffic::catalogue::OPERATION_CAPABILITIES
+            | arc_ipc::traffic::catalogue::OPERATION_JOB
             | arc_ipc::traffic::endpoint::OPERATION_CAPABILITIES
             | arc_ipc::traffic::endpoint::OPERATION_JOB
     ) {

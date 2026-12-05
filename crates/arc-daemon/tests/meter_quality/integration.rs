@@ -271,6 +271,7 @@ pub fn assert_traffic_replay_keeps_original_footprint(f: &Fixture, s: &Sandbox, 
         project: None,
         event: None,
         usage: None,
+        scheduling: None,
     });
     assert_eq!(granted["state"], "GRANTED", "{granted}");
     let at_grant = support::allocated(&directory);

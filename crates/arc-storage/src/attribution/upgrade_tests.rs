@@ -109,7 +109,7 @@ fn a_version_1_store_is_preserved_and_its_windows_stay_uncertain_after_reopening
         (0.0, 0.0, 1.0),
     );
     let check = |store: &IntervalStore| {
-        assert_eq!(count(store, "PRAGMA user_version"), 5);
+        assert_eq!(count(store, "PRAGMA user_version"), 6);
         assert_eq!(
             count(store, "SELECT count(*) FROM attribution_v1_intervals"),
             1
@@ -477,6 +477,8 @@ fn a_reversed_range_is_unresolved_live_and_durably_then_failed() {
 
 #[path = "upgrade_tests/codex.rs"]
 mod codex;
+#[path = "upgrade_tests/eleven_vendors.rs"]
+mod eleven_vendors;
 
 #[test]
 fn version_four_cpu_rows_survive_codex_vocabulary_upgrade() {

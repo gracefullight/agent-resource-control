@@ -11,7 +11,7 @@
 //! `--arc-session`. The raw id is read only here; it never reaches the
 //! command, the wire, SQLite or a diagnostic.
 use super::super::event_digest::sha256;
-use super::{event_key, Vendor};
+use super::Vendor;
 use arc_ipc::jobs::usage::{self, SessionKey};
 use serde_json::Value;
 
@@ -39,17 +39,9 @@ fn key(vendor: usage::Vendor, session: &str) -> Option<SessionKey> {
 /// Called by `usage_fields::annotate` only while the daemon holds
 /// `arc_ipc::meter::usage::ADVERTISEMENT_V2`.
 pub(super) fn digest(vendor: Vendor, event: &Value) -> Option<SessionKey> {
-    let adapter = match vendor {
-        Vendor::Claude => event_key::CLAUDE,
-        Vendor::Codex => event_key::CODEX,
-        Vendor::Cursor => event_key::CURSOR,
-    };
-    let stored = usage::Vendor::from_adapter(adapter)?;
-    let session = event
-        .get("session_id")?
-        .as_str()
-        .filter(|value| !value.is_empty())?;
-    key(stored, session)
+    let adapter = vendor.adapter();
+    let stored = usage::Vendor::from_adapter(adapter.identity_tag())?;
+    key(stored, adapter.session_id(event)?)
 }
 
 #[cfg(test)]

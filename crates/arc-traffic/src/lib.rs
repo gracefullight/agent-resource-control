@@ -3,6 +3,7 @@
 use arc_detector::{Classification, JobClass, Locality, Reason};
 use serde::{Deserialize, Serialize};
 
+pub mod long_lease;
 pub mod start_rate;
 
 /// Largest value representable by the SQLite integer columns used by storage.
@@ -167,6 +168,12 @@ pub enum Decision {
         class: TrafficClass,
         reservation: Resources,
     },
+    /// A DEV_SERVER or WATCH long lease (TRF-019, `long_lease`): admitted
+    /// on its own window, never a short-job window or the shared budget.
+    Lease {
+        class: long_lease::LeaseClass,
+        reservation: Resources,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,6 +198,17 @@ pub fn decide(
 ) -> Result<Decision, PolicyError> {
     if !classification.is_consistent() {
         return Err(PolicyError::InvalidClassification);
+    }
+    // A DEV_SERVER or WATCH record never reads the short windows or budget;
+    // this entry point evaluates it with no long lease held. Admission with
+    // the active leases uses `long_lease::decide` directly.
+    if long_lease::class(&classification).is_some() {
+        return long_lease::decide(
+            classification,
+            long_lease::Leases::default(),
+            policy,
+            is_fifo_head,
+        );
     }
     let class = match (classification.classification, classification.reason) {
         (
@@ -218,6 +236,11 @@ pub fn decide(
             Reason::CargoClippy | Reason::CargoFmt | Reason::BunScriptLint | Reason::GoVet,
         ) => TrafficClass::Lint,
         (JobClass::Typecheck, Reason::BunScriptTypecheck) => TrafficClass::Typecheck,
+        // Catalogue reasons carry exactly one class (`is_consistent` above).
+        (JobClass::Build, _) if classification.is_catalogue_tool() => TrafficClass::Build,
+        (JobClass::Test, _) if classification.is_catalogue_tool() => TrafficClass::Test,
+        (JobClass::Lint, _) if classification.is_catalogue_tool() => TrafficClass::Lint,
+        (JobClass::Typecheck, _) if classification.is_catalogue_tool() => TrafficClass::Typecheck,
         _ if classification.locality == Locality::Remote => {
             return Ok(Decision::Bypass(BypassReason::Remote));
         }

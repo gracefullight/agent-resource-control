@@ -199,15 +199,22 @@ static int sleep_observe(const char *role) {
 }
 
 #define WORKERS 16
-/* PIDs left below the target while respawn-1 waits for its next scan. */
+/* PIDs left below the target after the cycle wraps. */
 #define MARGIN 1500
+/* PIDs left below the target while respawn-1 waits for its next scan line.
+ * They cover other processes' allocations during that wait (about 125 PIDs
+ * per second on the 2026-11-25 host) and are the only allocations left once
+ * respawn-1 has exited, so the replacement normally starts before the next
+ * scan. */
+#define NEAR 300
 
 struct shared {
     volatile int stop, hit;
 };
 
-/* Allocate PIDs in WORKERS processes until `done`: phase 0 stops just below
- * `target` after the allocator wrapped; phase 1 gives `target` to a child
+/* Allocate PIDs in WORKERS processes until `done`: phase 0 stops MARGIN
+ * below `target` after the allocator wrapped; phase 2 continues to NEAR
+ * below it while `target` is still held; phase 1 gives `target` to a child
  * that execs `args`, or stops once a PID above it shows it was taken. */
 /* vfork: the PID cycle needs ~100,000 allocations within one test, and its
  * children only call getpid and exec or _exit. */
@@ -216,6 +223,7 @@ struct shared {
 static void allocate(struct shared *shared, pid_t target, int phase, char *const args[],
                      pid_t workers[WORKERS]) {
     pid_t low = target > MARGIN ? target - MARGIN : 1;
+    pid_t near = target > NEAR ? target - NEAR : 1;
     shared->stop = 0;
     for (int w = 0; w < WORKERS; w++) {
         pid_t worker = fork();
@@ -229,9 +237,9 @@ static void allocate(struct shared *shared, pid_t target, int phase, char *const
         pid_t previous = 0;
         int wrapped = 0;
         unsigned long forks = 0;
-        /* Phase 0 only cycles the allocator: let the kernel reap its exited
-         * children instead of a waitpid round trip per PID. */
-        if (phase == 0) {
+        /* Phases 0 and 2 only advance the allocator: let the kernel reap
+         * their exited children instead of a waitpid round trip per PID. */
+        if (phase != 1) {
             signal(SIGCHLD, SIG_IGN);
         }
         while (!shared->stop) {
@@ -261,7 +269,8 @@ static void allocate(struct shared *shared, pid_t target, int phase, char *const
             }
             wrapped |= p < previous;
             previous = p;
-            if ((phase == 0 && wrapped && p >= low) || (phase == 1 && p > target)) {
+            if ((phase == 0 && wrapped && p >= low) || (phase == 2 && p >= near) ||
+                (phase == 1 && p > target)) {
                 shared->stop = 1;
             }
         }
@@ -289,9 +298,11 @@ static int respawn(const char *burner) {
     }
     pid_t workers[WORKERS];
     int status = 0;
-    allocate(shared, first, 0, NULL, workers);
-    for (int w = 0; w < WORKERS; w++) {
-        waitpid(workers[w], NULL, 0);
+    for (int phase = 0; phase <= 2 && !exists("release"); phase += 2) {
+        allocate(shared, first, phase, NULL, workers);
+        for (int w = 0; w < WORKERS; w++) {
+            waitpid(workers[w], NULL, 0);
+        }
     }
     if (exists("release")) {
         int reaped = waitpid(first, &status, 0) == first && WIFEXITED(status) &&

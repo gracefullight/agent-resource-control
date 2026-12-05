@@ -11,7 +11,7 @@ use arc_ipc::{
 use arc_storage::jobs::{traffic, JobError};
 use std::{
     io::{self, Read},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 #[path = "traffic_recovery.rs"]
@@ -22,6 +22,9 @@ use recovery::recover;
 pub(super) use recovery::recover as recover_for_governor;
 #[path = "traffic_configuration.rs"]
 pub(crate) mod configuration;
+#[path = "traffic/status.rs"]
+mod status;
+use status::status;
 
 pub(crate) fn recover_at_start(connection: &mut rusqlite::Connection) -> Result<(), JobError> {
     recovery::recover_at_start(connection)
@@ -215,8 +218,29 @@ async fn handle_inner(
         | JobRequest::Fallback { observer, .. } => Some(observer),
         JobRequest::Status { .. } | JobRequest::StatusV2 { .. } => None,
     };
+    let operation = match &request {
+        JobRequest::Enqueue { .. } => "enqueue",
+        JobRequest::Poll { .. } => "poll",
+        JobRequest::Attach { .. } => "attach",
+        JobRequest::Complete { .. } => "complete",
+        JobRequest::Cancel { .. } => "cancel",
+        JobRequest::Fallback { .. } => "fallback",
+        JobRequest::Status { .. } | JobRequest::StatusV2 { .. } => unreachable!(),
+    };
     if let Some(observer) = observer {
-        if observer.pid != peer_pid || probe_live(observer) != IdentityStatus::VerifiedMatch {
+        if observer.pid != peer_pid {
+            audit_denial(&client, peer_pid, operation, "observer_mismatch", deadline).await;
+            return Err(arc_ipc::ERROR_INVALID_REQUEST);
+        }
+        if probe_live(observer) != IdentityStatus::VerifiedMatch {
+            audit_denial(
+                &client,
+                peer_pid,
+                operation,
+                "identity_unverified",
+                deadline,
+            )
+            .await;
             return Err(arc_ipc::ERROR_INVALID_REQUEST);
         }
     }
@@ -249,6 +273,7 @@ async fn handle_inner(
             ..
         } => {
             if !is_descendant(child, observer) && !super::job_meter::owned_child(child, observer) {
+                audit_denial(&client, peer_pid, operation, "child_not_owned", deadline).await;
                 return Err(arc_ipc::ERROR_INVALID_REQUEST);
             }
             Some(
@@ -292,6 +317,38 @@ async fn handle_inner(
     Err(arc_ipc::ERROR_DB_BUSY)
 }
 
+async fn audit_denial(
+    client: &DbClient,
+    peer_pid: u32,
+    operation: &'static str,
+    reason: &'static str,
+    deadline: Instant,
+) {
+    let event = arc_storage::audit::Event {
+        class: arc_storage::audit::Class::SecurityDenied,
+        severity: arc_storage::audit::Severity::Warn,
+        entity_id: None,
+        payload_redacted: Some(serde_json::json!({
+            "subsystem": "traffic",
+            "operation": operation,
+            "peer_pid": peer_pid,
+            "reason": reason,
+        })),
+        created_at_ms: jobs::now(),
+    };
+    // Keep a stalled writer from changing an explicit denial into the
+    // client's uncertain-result fallback.
+    let audit_deadline = deadline.min(Instant::now() + Duration::from_millis(100));
+    let _ = tokio::time::timeout_at(
+        tokio::time::Instant::from_std(audit_deadline),
+        super::audit::append(client, event, audit_deadline),
+    )
+    .await;
+}
+
+#[cfg(test)]
+#[path = "traffic/denial_tests.rs"]
+mod denial_tests;
 #[cfg(test)]
 #[path = "traffic_fault_tests.rs"]
 mod fault_tests;
@@ -351,76 +408,6 @@ fn live_ancestors(observer: &ProcessIdentity) -> Vec<ProcessIdentity> {
         current = parent;
     }
     result
-}
-
-/// Status must observe a child before describing it as running. Use the legacy
-/// by-ID reconciliation, which applies verified observations transactionally,
-/// then read the Traffic state after any recovery has released its permit.
-async fn status(
-    client: &DbClient,
-    id: &JobId,
-    extended: bool,
-    deadline: Instant,
-) -> Result<serde_json::Value, &'static str> {
-    recover(client, deadline).await?;
-    // Legacy lifecycle records have no Traffic row. Avoid a fresh lifecycle
-    // observation for them: the caller can use the protocol-1 result directly.
-    match call(client, Operation::Status(id.clone()), deadline).await? {
-        Value::Status(value) if matches!(value.as_ref(), Ok(TrafficStatus::NotFound {})) => {
-            return serde_json::to_value(TrafficStatus::NotFound {})
-                .map_err(|_| arc_ipc::ERROR_DB_BUSY);
-        }
-        Value::Status(Err(error)) => return Err(error.code()),
-        Value::Status(Ok(_)) => (),
-        _ => return Err(arc_ipc::ERROR_DB_BUSY),
-    }
-    let lifecycle = jobs::handle(
-        client.clone(),
-        LifecycleRequest::Status(StatusRequest::ById { job_id: id.clone() }),
-        deadline,
-    )
-    .await?;
-    let lifecycle: LifecycleStatus =
-        serde_json::from_value(lifecycle).map_err(|_| arc_ipc::ERROR_DB_BUSY)?;
-    if let LifecycleStatus::Found { ref job } = lifecycle {
-        // This checks the requested row, not only the FIFO head. The storage
-        // transaction rechecks its state and revision before changing it.
-        let observation = traffic::QueueObservation::gather(job, jobs::now());
-        match call(client, Operation::ReconcileQueue(observation), deadline).await? {
-            Value::Reply(value) => {
-                value.map_err(JobError::code)?;
-            }
-            _ => return Err(arc_ipc::ERROR_DB_BUSY),
-        }
-    }
-    let verified_running = matches!(lifecycle,
-        LifecycleStatus::Found { ref job }
-            if job.phase == Phase::Running
-                && job.child.is_some()
-                && job.observation.target == ObservationTarget::Child
-                && job.observation.status == ObservationStatus::VerifiedMatch
-    );
-    let state = match call(client, Operation::Status(id.clone()), deadline).await? {
-        Value::Status(value) => value.map_err(JobError::code)?,
-        _ => return Err(arc_ipc::ERROR_DB_BUSY),
-    };
-    let state = match state {
-        TrafficStatus::Reserved {
-            queued_at_ms,
-            granted_at_ms,
-            ..
-        } if verified_running => TrafficStatus::Running {
-            queue_wait_ms: granted_at_ms
-                .checked_sub(queued_at_ms)
-                .ok_or(arc_ipc::ERROR_DB_BUSY)?,
-        },
-        TrafficStatus::Reserved { .. } if extended => TrafficStatus::Unconfirmed {},
-        // If no current identity confirms a recorded running child, let the
-        // caller fall back to the reconciled lifecycle's unknown status.
-        TrafficStatus::Running { .. } if !verified_running => return Err(arc_ipc::ERROR_DB_BUSY),
-        state => state,
-    };
-    serde_json::to_value(state).map_err(|_| arc_ipc::ERROR_DB_BUSY)
 }
 
 /// Check each native parent link and identity again; unknown ancestry fails closed.

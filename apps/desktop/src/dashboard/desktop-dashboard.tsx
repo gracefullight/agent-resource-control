@@ -30,6 +30,8 @@ interface DesktopDashboardProps extends TimeFormat {
   trend?: ReactNode;
   // The Meter learning effect (MTR-017, MTR-016, POL-013).
   learningEffect?: ReactNode;
+  // The newest resource pressure alert (notifications.critical_pressure).
+  pressureAlert?: ReactNode;
 }
 export function DesktopDashboard({
   snapshot,
@@ -41,6 +43,7 @@ export function DesktopDashboard({
   trafficExplanation,
   trend,
   learningEffect,
+  pressureAlert,
   ...format
 }: DesktopDashboardProps) {
   const { connection, health } = snapshot;
@@ -133,6 +136,7 @@ export function DesktopDashboard({
         vendorResources={snapshot.vendorResources}
         savings={snapshot.savings}
         learningEffect={learningEffect}
+        pressureAlert={pressureAlert}
         {...format}
       />
       {trend}

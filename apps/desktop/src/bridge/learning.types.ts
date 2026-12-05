@@ -3,13 +3,16 @@
 // arc-ipc::traffic::decision_history; the daemon is authoritative and every
 // reply is validated in learning-contract.ts.
 import type { LearnedEvidence } from "@/bridge/policy.types";
+import type { NotificationSwitchKey } from "@/bridge/traffic-polish.types";
 
 // Served by policy_switch_get/policy_switch_set, in SRS 15.5 order.
 export type PolicySwitchKey =
   | "traffic.adaptive"
   | "traffic.foreground_priority"
   | "traffic.start_rate_control"
-  | "learning.enabled";
+  | "learning.enabled"
+  // Phase 4 traffic polish: the resource pressure alert switch (default ON).
+  | NotificationSwitchKey;
 export interface PolicySwitchState {
   key: PolicySwitchKey;
   enabled: boolean;

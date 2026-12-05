@@ -1,4 +1,5 @@
 import { desktopMessages as m, message } from "@/desktop-messages";
+import { intlLocale } from "@/locale/active-locale";
 
 export interface TimeFormat {
   locale?: string;
@@ -14,7 +15,7 @@ export function readableTime(milliseconds: number, format: TimeFormat): string {
   // original number without crashing or inventing a formatted timestamp.
   if (!Number.isFinite(new Date(milliseconds).getTime()))
     return String(milliseconds);
-  return new Intl.DateTimeFormat(format.locale ?? "en", {
+  return new Intl.DateTimeFormat(format.locale ?? intlLocale(), {
     dateStyle: "medium",
     timeStyle: "long",
     ...(format.timeZone ? { timeZone: format.timeZone } : {}),
@@ -33,7 +34,7 @@ export function RecordedTime({
     <details className="min-w-0 text-sm">
       <summary
         aria-label={message(m.exactTime, { label })}
-        className="w-fit max-w-full cursor-pointer rounded-sm text-muted-foreground underline decoration-border underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="w-fit max-w-full cursor-pointer rounded-sm text-muted-foreground underline decoration-input underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <time dateTime={iso ?? undefined}>
           {readableTime(milliseconds, format)}

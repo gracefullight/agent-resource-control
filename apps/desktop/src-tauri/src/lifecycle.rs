@@ -17,6 +17,8 @@ pub const TRAY_MENU: [(&str, &str); 2] = [
     ("open_dashboard", "Open Dashboard"),
     ("quit_desktop", "Quit Desktop (Daemon continues)"),
 ];
+/// English default; the WebView sends the localized one (NFR-020).
+pub const TRAY_TOOLTIP: &str = "Agent Resource Control";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -245,10 +247,17 @@ pub(crate) fn install_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> 
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("Agent Resource Control");
+        .tooltip(TRAY_TOOLTIP);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
-    tray.build(app)?;
+    let tray = tray.build(app)?;
+    // NFR-020: the WebView relabels these through `tray_set_labels`.
+    app.state::<crate::tray_labels::TrayLabelState>()
+        .install(move |labels| {
+            open.set_text(&labels.open_dashboard)?;
+            quit.set_text(&labels.quit_desktop)?;
+            tray.set_tooltip(Some(&labels.tooltip))
+        });
     Ok(())
 }

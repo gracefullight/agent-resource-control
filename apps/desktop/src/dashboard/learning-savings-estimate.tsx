@@ -28,7 +28,7 @@ export function formatEstimateQuantity(
     case "reserved_memory_bytes":
       return `${(value / GIB).toFixed(2)} GiB`;
     case "reserved_cpu_millis":
-      return `${(value / 1000).toFixed(2)} cores`;
+      return message(m.estimateCores, { value: (value / 1000).toFixed(2) });
     case "queue_wait_ms":
       return `${value.toFixed(0)} ms`;
   }

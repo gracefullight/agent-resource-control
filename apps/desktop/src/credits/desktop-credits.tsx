@@ -96,7 +96,7 @@ export function DesktopCredits({ client }: DesktopCreditsProps) {
                     }}
                   />
                 }
-                className={`inline-flex size-10 items-center justify-center border border-border hover:bg-muted ${creditFocus}`}
+                className={`inline-flex size-10 items-center justify-center border border-input hover:bg-muted ${creditFocus}`}
               >
                 <Icon aria-hidden="true" className="size-5" />
               </Tooltip.Trigger>

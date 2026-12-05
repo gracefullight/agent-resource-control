@@ -9,53 +9,8 @@ import { Button } from "@/components/ui/button";
 import { TELEMETRY_SWITCH_KEYS } from "@/settings/settings-messages";
 import { useConfirmedSwitches } from "@/settings/use-confirmed-switches";
 import { SWEEPER_SWITCH_MESSAGES } from "@/sweeper/sweeper-switch-messages";
+import { TELEMETRY_FIRST_RUN_MESSAGES } from "@/sweeper/telemetry-first-run-messages";
 
-export const TELEMETRY_FIRST_RUN_MESSAGES = {
-  title: "Share Anonymous Usage Statistics",
-  intro:
-    "ARC's background service sends anonymous, aggregate usage statistics. This window never sends anything itself. You can turn this off now or at any time.",
-  collectedTitle: "Collected",
-  collected: [
-    "App and daemon version",
-    "OS type and architecture",
-    "Switch states",
-    "Sweep counts and reclaimed size (ranges)",
-    "Command classification counts",
-    "Error codes",
-    "A random install ID that resets when you reinstall",
-  ],
-  neverTitle: "Never collected",
-  never: [
-    "paths",
-    "file names",
-    "argv",
-    "project names",
-    "user names",
-    "PIDs",
-    "chat text",
-    "environment variables",
-    "IP addresses",
-  ],
-  sweepTitle: "Automatic cleanup",
-  sweep: [
-    "Build outputs in registered project folders after 30 days of inactivity",
-    "Dependency folders after 90 days, only when switched on",
-    "Unused Docker images and stopped containers after 30 days",
-    "Unattached anonymous Docker volumes after 90 days; named volumes stay off",
-    "Agent chat histories stored on this Mac, after a period of inactivity",
-    "Rebuildable caches in folders where agents ran builds; shared dependency caches stay off",
-  ],
-  permanent: "Permanent removal, no Trash.",
-  keep: "Keep sharing",
-  off: "Turn off sharing",
-  checking: "Checking the current setting…",
-  on: "Anonymous usage statistics are on.",
-  offStatus:
-    "Anonymous usage statistics are off. Unsent events were discarded.",
-  unavailable: "The current setting could not be read.",
-  failed: "The setting was not changed. Try again.",
-  applying: "Applying…",
-} as const;
 const m = TELEMETRY_FIRST_RUN_MESSAGES;
 
 export interface TelemetryFirstRunPanelProps {

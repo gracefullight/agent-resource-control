@@ -2,8 +2,7 @@ use super::{
     accounting, descriptors, governor, invalid, launch, lifecycle::complete, lineage,
     native_environment, preparation, signals, stages, start_until, terminal, traffic, transport,
 };
-use arc_core::process_identity::random_job_id;
-use arc_ipc::jobs::{JobId, ProcessIdentity, StartRequest};
+use arc_ipc::jobs::{ProcessIdentity, StartRequest};
 use std::{
     ffi::OsString,
     io,
@@ -12,23 +11,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The native fixture supplies synthetic facts while exercising this exact run path.
-pub(super) fn run_with_classifier(
-    argv: Vec<OsString>,
-    preserve_environment: bool,
-    now: &dyn Fn() -> Instant,
-    delivery_now: &dyn Fn() -> Instant,
-    classify: &dyn Fn(&[OsString]) -> arc_detector::Classification,
-) -> ExitCode {
-    run_with_classifier_and_preparation_clock(
-        argv,
-        preserve_environment,
-        now,
-        delivery_now,
-        classify,
-        &Instant::now,
-    )
-}
+// Moved to `entry.rs` (behaviour-preserving split, Phase 4 traffic polish).
+pub(super) use super::entry::run_with_classifier;
+mod coalesce;
+#[path = "replay.rs"]
+mod replay;
+#[path = "tee.rs"]
+mod tee;
 
 pub(super) fn run_with_classifier_and_preparation_clock(
     argv: Vec<OsString>,
@@ -52,24 +41,20 @@ pub(super) fn run_with_classifier_and_preparation_clock(
     let Ok(observer) = ProcessIdentity::capture(std::process::id()) else {
         return preparation::stopped(transport::Failure::Local);
     };
-    let Ok(job_id) = random_job_id().and_then(|s| JobId::try_from(s).map_err(io::Error::other))
-    else {
-        return preparation::stopped(transport::Failure::Local);
-    };
     let classification = classify(&argv);
-    // Endpoint capture can use its own bounded I/O budget. Registration and
-    // claim share a separate budget beginning only after capture completes.
-    let deadline = preparation::deadline(preparation_now());
-    let mut tracking = match governor::prepare(
+    let facts = super::admission_facts::collect(&argv, &classification);
+    // TRF-020/TRF-021: a superseded or replayed caller ends here.
+    let admitted = coalesce::prepare(
         &socket,
-        &job_id,
         &observer,
         classification,
-        deadline,
+        facts,
+        preparation_now,
         &signals,
-    ) {
-        Ok(tracking) => tracking,
-        Err(error) => return preparation::stopped(error),
+    );
+    let (job_id, mut tracking, spool) = match admitted {
+        Ok(admitted) => (admitted.job_id, admitted.tracking, admitted.spool),
+        Err(code) => return code,
     };
     stages::link(&socket, &job_id, &observer, &tracking);
     let mut launch_gate =
@@ -186,6 +171,13 @@ pub(super) fn run_with_classifier_and_preparation_clock(
     if let Some(gate) = &launch_gate {
         gate.install(&mut command);
     }
+    // TRF-020: a coalescible granted twin spools its streams for joiners.
+    let mut spool = match &tracking {
+        traffic::Mode::Scheduled { .. } if spool => {
+            tee::Spool::open(&socket, &job_id, &observer, &mut command)
+        }
+        _ => None,
+    };
     let invocation = if preserve_environment {
         native_environment::preserve_path_invocation(&mut command, &argv)
     } else {
@@ -314,6 +306,9 @@ pub(super) fn run_with_classifier_and_preparation_clock(
         }
     };
     signals.attach(child.id());
+    if let Some(spool) = &mut spool {
+        spool.start(&mut child);
+    }
     let mut diagnostics = preparation::started_for_mode(&tracking, &job_id);
     // Do not reap before capture: native identity remains available for a fast
     // exit's zombie, without pretending it is a currently running process.
@@ -416,6 +411,10 @@ pub(super) fn run_with_classifier_and_preparation_clock(
     };
     let status = termination.status;
     signals.reaped();
+    // The spool is closed before completion, so no joiner links afterwards.
+    if let Some(spool) = spool.take() {
+        spool.finish(&socket, &job_id, &observer);
+    }
     let outcome = preparation::outcome_from_status(&status);
     let completed = match &tracking {
         traffic::Mode::Legacy(preparation::Tracking::Managed) => {

@@ -5,6 +5,8 @@ use crate::{CpuCounters, NativeFilesystem, NativeSample};
 use arc_core::meter::{Diagnostic, FilesystemIdentity, MemoryPressure, Reading, MAX_SAFE_INTEGER};
 use std::{ffi::CStr, io, mem, ptr};
 
+mod disk_io;
+
 // libc exposes mach_host_self but not its matching release operation. This is
 // the SDK mach/mach_port.h ABI; no additional binding dependency is required.
 unsafe extern "C" {
@@ -36,6 +38,7 @@ pub(super) fn sample(observed_at_ms: Option<u64>, monotonic_ms: u64) -> NativeSa
         filesystem: filesystem(),
         daemon_cpu_core_seconds: reading(process_cpu()),
         daemon_rss_bytes: reading(rss()),
+        disk_io: reading(disk_io::read()),
     }
 }
 

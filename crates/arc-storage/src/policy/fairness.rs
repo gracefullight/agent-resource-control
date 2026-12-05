@@ -149,7 +149,8 @@ pub(crate) fn keep(
                         now,
                     );
                 }
-                NegotiatedReason::Recorded(_) => {}
+                // A gate reason never projects to admit/admitted.
+                NegotiatedReason::Gate(_) | NegotiatedReason::Recorded(_) => {}
             }
         }
     }

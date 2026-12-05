@@ -16,7 +16,7 @@
   --color-accent-foreground: oklch(0.205 0 0);
   --color-destructive: oklch(0.48 0.19 27);
   --color-border: oklch(0.82 0 0);
-  --color-input: oklch(0.82 0 0);
+  --color-input: oklch(0.6 0 0);
   --color-ring: oklch(0.48 0 0);
 }
 
@@ -28,6 +28,7 @@ body {
 }
 
 html {
+  color-scheme: light;
   overflow-wrap: break-word;
   word-break: normal;
 }

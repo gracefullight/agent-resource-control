@@ -4,13 +4,25 @@
 // control, and the locked safety policies are text. Limits, windows and
 // thresholds are tuned internally and are never inputs.
 import type { PolicySwitchKey } from "@/bridge/learning.types";
+import { labelled, localized } from "@/locale/localized-catalog";
+import {
+  policySwitchLabelsKo,
+  settingsMessagesKo,
+  unavailableSettingLabelsKo,
+} from "@/settings/settings-messages.ko";
 
-export const POLICY_SWITCH_LABELS: Readonly<Record<PolicySwitchKey, string>> = {
+export const policySwitchLabelsEn: Readonly<Record<PolicySwitchKey, string>> = {
   "traffic.adaptive": "Adaptive Execution Windows",
   "traffic.foreground_priority": "Prioritize Foreground Work",
   "traffic.start_rate_control": "Smooth Job Bursts",
   "learning.enabled": "Learn Local Workloads",
+  "notifications.critical_pressure": "Resource Pressure Alerts",
 };
+export const POLICY_SWITCH_LABELS = localized(
+  "policySwitchLabels",
+  policySwitchLabelsEn,
+  policySwitchLabelsKo,
+);
 
 export const TRAFFIC_SWITCH_KEYS: readonly PolicySwitchKey[] = [
   "traffic.adaptive",
@@ -20,34 +32,54 @@ export const TRAFFIC_SWITCH_KEYS: readonly PolicySwitchKey[] = [
 export const LEARNING_SWITCH_KEYS: readonly PolicySwitchKey[] = [
   "learning.enabled",
 ];
+// Served by policy_switch_get/policy_switch_set like the other policy keys.
+export const PRESSURE_ALERT_SWITCH_KEYS: readonly PolicySwitchKey[] = [
+  "notifications.critical_pressure",
+];
 export const TELEMETRY_SWITCH_KEYS: readonly "telemetry.enabled"[] = [
   "telemetry.enabled",
 ];
 
 // SRS 15.5 keys without a daemon switch in this version, by group.
-export const UNAVAILABLE_SETTINGS = {
+const UNAVAILABLE_KEYS = {
   traffic: [
-    { key: "meter.enabled", label: "Measure Agent Usage" },
-    { key: "traffic.enabled", label: "Control Build & Test Traffic" },
-    { key: "traffic.detect_build", label: "Detect Builds" },
-    { key: "traffic.detect_test", label: "Detect Tests" },
-    { key: "traffic.detect_lint", label: "Detect Lint & Typecheck" },
+    "meter.enabled",
+    "traffic.enabled",
+    "traffic.detect_build",
+    "traffic.detect_test",
+    "traffic.detect_lint",
   ],
-  gc: [
-    { key: "notifications.cleanup", label: "Cleanup Summary Notifications" },
-  ],
-  system: [
-    { key: "startup.daemon", label: "Start Governor at Login" },
-    { key: "startup.desktop", label: "Show ARC in Menu Bar / Tray" },
-    {
-      key: "notifications.critical_pressure",
-      label: "Resource Pressure Alerts",
-    },
-    { key: "diagnostics.local", label: "Keep Local Diagnostics" },
-  ],
+  gc: ["notifications.cleanup"],
+  system: ["startup.daemon", "startup.desktop", "diagnostics.local"],
+} as const;
+export type UnavailableSettingKey =
+  (typeof UNAVAILABLE_KEYS)[keyof typeof UNAVAILABLE_KEYS][number];
+
+export const unavailableSettingLabelsEn: Readonly<
+  Record<UnavailableSettingKey, string>
+> = {
+  "meter.enabled": "Measure Agent Usage",
+  "traffic.enabled": "Control Build & Test Traffic",
+  "traffic.detect_build": "Detect Builds",
+  "traffic.detect_test": "Detect Tests",
+  "traffic.detect_lint": "Detect Lint & Typecheck",
+  "notifications.cleanup": "Cleanup Summary Notifications",
+  "startup.daemon": "Start Governor at Login",
+  "startup.desktop": "Show ARC in Menu Bar / Tray",
+  "diagnostics.local": "Keep Local Diagnostics",
+};
+const unavailableSettingLabels = localized(
+  "unavailableSettingLabels",
+  unavailableSettingLabelsEn,
+  unavailableSettingLabelsKo,
+);
+export const UNAVAILABLE_SETTINGS = {
+  traffic: labelled(UNAVAILABLE_KEYS.traffic, unavailableSettingLabels),
+  gc: labelled(UNAVAILABLE_KEYS.gc, unavailableSettingLabels),
+  system: labelled(UNAVAILABLE_KEYS.system, unavailableSettingLabels),
 } as const;
 
-export const settingsMessages = {
+export const settingsMessagesEn = {
   title: "Settings",
   intro:
     "Every policy is a switch. Each switch shows the setting ARC has confirmed; a change is shown only after ARC accepts it. Limits, execution windows and thresholds are tuned automatically on this Mac.",
@@ -61,9 +93,17 @@ export const settingsMessages = {
     "Foreground preference uses its default headroom while learning is off",
   learningLocal:
     "Learned estimates come only from builds and tests on this Mac and stay on it.",
-  notAvailable: "Not available in this version",
-  notAvailableTitle: "Not available in this version",
+  criticalPressureHelp:
+    "Off: ARC records no resource pressure alert. On: a critical memory or disk pressure alert is recorded and shown in the Dashboard.",
+  notAvailableTitle: "{title}: Not available in this version",
+  unavailableEntry: "{label} — Not available in this version",
   lockedTitle: "Always on (locked)",
+  lockedRule: "{rule} — Always on (locked)",
   lockedHelp:
     "These safety policies are not settings and cannot be turned off.",
 } as const;
+export const settingsMessages = localized(
+  "settingsMessages",
+  settingsMessagesEn,
+  settingsMessagesKo,
+);

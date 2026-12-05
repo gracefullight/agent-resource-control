@@ -7,6 +7,7 @@ mod fairness;
 pub mod learning;
 mod observation;
 mod scripts;
+pub mod traffic_gate;
 
 pub use decision::*;
 pub use fairness::{FairnessReason, NegotiatedReason};

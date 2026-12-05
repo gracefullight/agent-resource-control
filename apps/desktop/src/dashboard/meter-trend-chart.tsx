@@ -9,6 +9,7 @@ import {
   trendRangeMessages,
 } from "@/dashboard/meter-trend-messages";
 import { message } from "@/desktop-messages";
+import { intlLocale } from "@/locale/active-locale";
 import { formatReclaimedBytes } from "@/sweeper/format-reclaimed-bytes";
 
 const WIDTH = 600;
@@ -26,7 +27,7 @@ export function bucketLabel(
       : trend.granularity === "hour"
         ? { dateStyle: "short", timeStyle: "short" }
         : { timeStyle: "short" };
-  return new Intl.DateTimeFormat(format.locale ?? "en", {
+  return new Intl.DateTimeFormat(format.locale ?? intlLocale(), {
     ...options,
     ...(format.timeZone ? { timeZone: format.timeZone } : {}),
   }).format(startMs);
@@ -88,7 +89,7 @@ export function MeterTrendChart({
                 y1={HEIGHT - 3}
                 y2={HEIGHT - 3}
                 stroke="currentColor"
-                strokeOpacity={0.45}
+                strokeOpacity={0.65}
                 strokeDasharray="3 3"
                 strokeWidth={2}
               />

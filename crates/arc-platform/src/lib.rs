@@ -35,6 +35,18 @@ pub struct CpuCounters {
     pub logical_cpu_count: u32,
 }
 
+/// Cumulative host disk I/O counters summed over every
+/// `IOBlockStorageDriver` statistics dictionary (TRF-012; Phase 4
+/// traffic-polish contract). Monotonic per boot; rates, reset handling and
+/// the pressure classification belong to the daemon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskIoCounters {
+    pub bytes_read: u64,
+    pub bytes_written: u64,
+    pub operations_read: u64,
+    pub operations_written: u64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct NativeFilesystem {
     pub identity: Option<FilesystemIdentity>,
@@ -61,6 +73,9 @@ pub struct NativeSample {
     /// This process's user + system CPU time since process launch, in core-seconds.
     pub daemon_cpu_core_seconds: Reading<f64>,
     pub daemon_rss_bytes: Reading<u64>,
+    /// Host disk I/O counters (TRF-012). `Unsupported` until Lane B's
+    /// native reader supplies them.
+    pub disk_io: Reading<DiskIoCounters>,
 }
 
 /// The daemon gives exactly one worker mutable ownership of this source. It may

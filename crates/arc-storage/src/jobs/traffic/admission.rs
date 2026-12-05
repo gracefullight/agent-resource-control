@@ -130,7 +130,8 @@ pub(super) fn enqueue_governed(
             let job = matching_job(tx, job_id, observer)?;
             if job.classification != *classification
                 || e.inherited != *lineage_context
-                || super::fair_head::signal(tx, job_id)? != scheduling.map(|s| s.foreground)
+                || super::fair_head::signal(tx, job_id)?
+                    != scheduling.as_ref().map(|s| s.foreground)
             {
                 return Err(E::Conflict);
             }
@@ -211,6 +212,7 @@ pub(super) fn enqueue_governed(
         crate::hook_event::record(tx, job_id, event.as_ref())?;
         crate::jobs::usage_fields::record(tx, job_id, usage.as_ref(), project.as_ref())?;
         super::fair_head::record_signal(tx, job_id, scheduling.as_ref(), now)?;
+        super::polish::record(tx, &job, scheduling.as_ref(), now)?;
         tx.execute(
             "UPDATE jobs SET enforcement='SCHEDULED', queue_at=?2 WHERE id=?1",
             params![job_id.as_str(), now as i64],
@@ -392,6 +394,12 @@ fn try_grant(
         )?;
         return store::result(connection, &job.job_id, &claimed, &reused, WaitReason::Fifo);
     }
+    // Phase 4 traffic polish: supersession or coalescing (Lane A).
+    if let Some(reply) =
+        super::polish::queued(connection, job, e, admission.effective, admission.now)?
+    {
+        return Ok(reply);
+    }
     if admission.effective.mode == PolicyMode::MemoryHold {
         crate::policy::record(
             connection,
@@ -403,6 +411,12 @@ fn try_grant(
             admission.now,
         )?;
         return store::result(connection, &job.job_id, job, e, WaitReason::MemoryBudget);
+    }
+    // Phase 4 traffic polish: disk I/O pressure and resource conflicts (Lane B).
+    if let Some(reply) =
+        super::polish::hold(connection, job, e, admission.effective, admission.now)?
+    {
+        return Ok(reply);
     }
     if let Some(reply) = long_lease::try_grant(connection, job, e, &admission)? {
         return Ok(reply);

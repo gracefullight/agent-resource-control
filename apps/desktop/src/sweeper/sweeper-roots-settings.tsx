@@ -15,54 +15,12 @@ import type { SweepClient } from "@/bridge/sweep-client";
 import type { DesktopError, Received } from "@/bridge/types";
 import { readableTime, type TimeFormat } from "@/components/recorded-time";
 import { Button } from "@/components/ui/button";
+import { message } from "@/desktop-messages";
 import { formatReclaimedBytes } from "@/sweeper/format-reclaimed-bytes";
+import { sweeperRootsMessages } from "@/sweeper/sweeper-roots-messages";
 
-const m = {
-  title: "Sweep My Project Folders",
-  help: "ARC scans Git repositories under each registered folder every 24 hours and deletes only gitignored, known generated paths.",
-  empty: "No project folders registered. Sweep My Project Folders is off.",
-  on: "Sweep My Project Folders is on.",
-  off: "Sweep My Project Folders is off.",
-  checking: "Checking registered folders…",
-  pathLabel: "Folder path",
-  add: "Add folder",
-  pause: "Pause",
-  resume: "Resume",
-  remove: "Remove",
-  active: "Active",
-  paused: "Paused",
-  lastScan: "last scan",
-  nextScan: "next scan",
-  notYet: "not yet",
-  candidates: "candidates",
-  protectedCount: "protected",
-  reclaimed: "reclaimed",
-  noticeTitle: "Before you register this folder",
-  noticeBuild:
-    "build output (target/, dist/, build/, .next/ …) inactive for 30 days",
-  noticeDeps:
-    "dependency directories (node_modules/, .venv/ …) inactive for 90 days, only when Delete Unused Dependencies is ON",
-  noticeDepsState: (on: boolean | null) =>
-    on === null ? "currently unknown" : on ? "currently ON" : "currently OFF",
-  noticeKeep:
-    "Tracked files, .env and every gitignored file outside this catalogue are never deleted.",
-  noticePermanent:
-    "Permanent removal: deleted files do not go to the Trash and cannot be undone.",
-  noticeControl: "Pause or remove a folder here at any time.",
-  // The specific refusal reason stays on the CLI (arcctl sweep roots).
-  refused:
-    "The daemon refused the change. Check that the folder exists and is not inside, or containing, another registered folder.",
-  // A sent mutation whose reply is lost or is an error reply reaches the
-  // WebView as `uncertain`: the folder list is read again, never assumed.
-  uncertain:
-    "ARC could not confirm the change. The folder list below was read again from the daemon; if the change is missing, check that the folder exists and is not inside, or containing, another registered folder.",
-  stale: "The folder list could not be read again and may be out of date.",
-  unavailable: "The daemon is not reachable. Try again once it is running.",
-  activity: "Recent Project Sweep activity",
-  readActivity: "Load activity",
-  activityEmpty: "No Project Sweep activity recorded.",
-  activityFailed: "Project Sweep activity is unavailable.",
-} as const;
+const m = sweeperRootsMessages;
+type MutationVerb = "Registered" | "Paused" | "Resumed" | "Removed";
 
 function errorText(error: DesktopError): string {
   switch (error.code) {
@@ -74,7 +32,7 @@ function errorText(error: DesktopError): string {
     case "busy":
       return m.unavailable;
     default:
-      return `${m.refused} (${error.code})`;
+      return message(m.refusedWithCode, { code: error.code });
   }
 }
 
@@ -82,13 +40,18 @@ const time = (at: number | undefined, format: TimeFormat) =>
   at === undefined ? m.notYet : readableTime(at, format);
 
 function rootFigures(root: RootEntry): string {
-  const protectedText = `${root.protected_count ?? 0} ${m.protectedCount}${
-    root.top_protection_reason ? ` (${root.top_protection_reason})` : ""
-  }`;
+  const protectedCount = root.protected_count ?? 0;
   return [
-    `${root.candidate_count ?? 0} ${m.candidates}`,
-    protectedText,
-    `${formatReclaimedBytes(root.reclaimed_bytes ?? 0)} ${m.reclaimed}`,
+    message(m.figureCandidates, { count: root.candidate_count ?? 0 }),
+    root.top_protection_reason
+      ? message(m.figureProtectedWithReason, {
+          count: protectedCount,
+          reason: root.top_protection_reason,
+        })
+      : message(m.figureProtected, { count: protectedCount }),
+    message(m.figureReclaimed, {
+      size: formatReclaimedBytes(root.reclaimed_bytes ?? 0),
+    }),
   ].join(" · ");
 }
 
@@ -150,7 +113,11 @@ export function SweeperRootsSettings({
     }
   }
 
-  async function mutate(request: RootsRequest, verb: string, subject: string) {
+  async function mutate(
+    request: RootsRequest,
+    verb: MutationVerb,
+    subject: string,
+  ) {
     setPending(verb);
     setError(null);
     setStatus("");
@@ -160,7 +127,9 @@ export function SweeperRootsSettings({
       if (!mounted.current) return;
       setResult(reply);
       setStatus(
-        reply.data.changed ? `${verb}: ${subject}` : `No change: ${subject}`,
+        message(reply.data.changed ? m[`status${verb}`] : m.statusNoChange, {
+          subject,
+        }),
       );
       if (request.action === "add") setPath("");
     } catch (cause) {
@@ -219,9 +188,11 @@ export function SweeperRootsSettings({
               <div className="min-w-0">
                 <p className="break-all font-medium">{root.path}</p>
                 <p className="text-xs text-muted-foreground">
-                  {root.state === "active" ? m.active : m.paused} · {m.lastScan}{" "}
-                  {time(root.last_scan_at_ms, format)} · {m.nextScan}{" "}
-                  {time(root.next_scan_at_ms, format)}
+                  {message(m.rootLine, {
+                    state: root.state === "active" ? m.active : m.paused,
+                    last: time(root.last_scan_at_ms, format),
+                    next: time(root.next_scan_at_ms, format),
+                  })}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {rootFigures(root)}
@@ -269,12 +240,20 @@ export function SweeperRootsSettings({
           className="grid gap-1 rounded-md border border-border p-3 text-sm"
         >
           <p className="font-medium">
-            {m.noticeTitle}: {trimmed}
+            {message(m.noticeHeading, { path: trimmed })}
           </p>
           <ul className="list-disc pl-5">
             <li>{m.noticeBuild}</li>
             <li>
-              {m.noticeDeps} ({m.noticeDepsState(dependencyDirs)})
+              {message(m.noticeDepsLine, {
+                deps: m.noticeDeps,
+                state:
+                  dependencyDirs === null
+                    ? m.depsUnknown
+                    : dependencyDirs
+                      ? m.depsOn
+                      : m.depsOff,
+              })}
             </li>
           </ul>
           <p>{m.noticeKeep}</p>
@@ -286,7 +265,7 @@ export function SweeperRootsSettings({
         <label className="grid gap-1 text-sm">
           {m.pathLabel}
           <input
-            className="h-9 min-w-64 rounded-md border border-border bg-background px-2 font-mono text-sm"
+            className="h-9 min-w-64 rounded-md border border-input bg-background px-2 font-mono text-sm placeholder:text-muted-foreground"
             value={path}
             disabled={pending !== null}
             onChange={(event) => setPath(event.target.value)}
@@ -327,17 +306,25 @@ export function SweeperRootsSettings({
                 <p>{entry.masked_path}</p>
                 <p>
                   {entry.catalogue_class === "dependency_dir"
-                    ? "Dependency directory"
-                    : "Build output"}
+                    ? m.classDependency
+                    : m.classBuild}
                 </p>
                 <p>{entry.last_activity_evidence}</p>
                 {entry.protection_reason && <p>{entry.protection_reason}</p>}
                 {entry.reclaimed_bytes !== undefined && (
-                  <p>Reclaimed {entry.reclaimed_bytes} bytes</p>
+                  <p>
+                    {message(m.activityReclaimed, {
+                      bytes: entry.reclaimed_bytes,
+                    })}
+                  </p>
                 )}
                 {entry.reclaimed_bytes === undefined &&
                   entry.estimated_bytes !== undefined && (
-                    <p>Estimated {entry.estimated_bytes} bytes</p>
+                    <p>
+                      {message(m.activityEstimated, {
+                        bytes: entry.estimated_bytes,
+                      })}
+                    </p>
                   )}
               </li>
             ))}

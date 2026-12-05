@@ -24,6 +24,8 @@ pub mod native;
 pub mod python;
 pub mod scheduling;
 pub mod scripts;
+mod status_result;
+pub use status_result::StatusResult;
 
 pub const OPERATION_TRAFFIC_CAPABILITIES: &str = "traffic.capabilities";
 pub const OPERATION_TRAFFIC_JOB: &str = "traffic.job";
@@ -248,8 +250,15 @@ impl JobRequest {
             Self::Enqueue {
                 observer,
                 classification,
+                scheduling,
                 ..
-            } => observer.is_valid() && classification.is_consistent(),
+            } => {
+                observer.is_valid()
+                    && classification.is_consistent()
+                    && scheduling
+                        .as_ref()
+                        .is_none_or(scheduling::SchedulingFields::is_valid)
+            }
             Self::Poll { observer, .. } => observer.is_valid(),
             Self::Cancel {
                 observer,
@@ -367,6 +376,17 @@ pub enum JobResult {
     DuplicateDelivery {
         job_id: JobId,
     },
+    /// TRF-020, only for a job whose enqueue carried
+    /// `scheduling.fingerprint`: it joined its running twin, holds no permit
+    /// and starts no process; the caller replays the twin's spool.
+    Joined {
+        twin_job_id: JobId,
+    },
+    /// TRF-021, same negotiation: cancelled before it started because
+    /// `newer_job_id` replaced it.
+    Superseded {
+        newer_job_id: JobId,
+    },
 }
 
 impl JobResult {
@@ -404,69 +424,9 @@ impl JobResult {
             | Self::Abandoned {}
             | Self::ReservationRetained {}
             | Self::DuplicateDelivery { .. }
+            | Self::Joined { .. }
+            | Self::Superseded { .. }
             | Self::NotFound {} => true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "state",
-    rename_all = "SCREAMING_SNAKE_CASE",
-    deny_unknown_fields
-)]
-pub enum StatusResult {
-    Queued {
-        sequence: u64,
-        queued_at_ms: u64,
-    },
-    Reserved {
-        sequence: u64,
-        queued_at_ms: u64,
-        granted_at_ms: u64,
-        #[serde(deserialize_with = "crate::jobs::object")]
-        reservation: Resources,
-    },
-    Running {
-        queue_wait_ms: u64,
-    },
-    Completed {
-        queue_wait_ms: u64,
-        outcome: Outcome,
-    },
-    Cancelled {},
-    Abandoned {},
-    /// A grant exists, but there is no verified evidence that a child started.
-    /// Its reservation may still be active.
-    Unconfirmed {},
-    NotFound {},
-}
-
-impl StatusResult {
-    pub fn is_valid(&self) -> bool {
-        match self {
-            Self::Queued {
-                sequence,
-                queued_at_ms,
-            } => valid_queue(*sequence, *queued_at_ms),
-            Self::Reserved {
-                sequence,
-                queued_at_ms,
-                granted_at_ms,
-                reservation,
-            } => {
-                valid_queue(*sequence, *queued_at_ms)
-                    && (*queued_at_ms..=MAX_TIMESTAMP).contains(granted_at_ms)
-                    && valid_resources(*reservation)
-            }
-            Self::Running { queue_wait_ms } => *queue_wait_ms <= MAX_TIMESTAMP,
-            Self::Completed {
-                queue_wait_ms,
-                outcome,
-            } => *queue_wait_ms <= MAX_TIMESTAMP && outcome.is_valid(),
-            Self::Cancelled {} | Self::Abandoned {} | Self::Unconfirmed {} | Self::NotFound {} => {
-                true
-            }
         }
     }
 }

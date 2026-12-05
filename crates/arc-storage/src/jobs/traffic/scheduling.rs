@@ -305,9 +305,12 @@ pub(super) fn select(
     active: Active,
     policy_of: &mut dyn FnMut(&str) -> JobResult<Policy>,
     base: Head,
+    held: &[u64],
     now_ms: u64,
 ) -> JobResult<Head> {
-    let all = queued(connection)?;
+    let mut all = queued(connection)?;
+    // A held entry (TRF-012/TRF-017) is neither a candidate nor a barrier.
+    all.retain(|q| !held.contains(&q.sequence));
     // A keyless or legacy entry is an ordering barrier for this extension.
     let limit = all
         .iter()

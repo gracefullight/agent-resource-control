@@ -119,12 +119,15 @@ interface DesktopMeterProps extends TimeFormat {
   // Phase 4 learning effect (MTR-017, MTR-016, POL-013), rendered below the
   // measured Savings panel and never inside it.
   learningEffect?: ReactNode;
+  // The newest resource pressure alert, shown beside the pressure status.
+  pressureAlert?: ReactNode;
 }
 export function DesktopMeter({
   section,
   vendorResources,
   savings,
   learningEffect,
+  pressureAlert,
   ...format
 }: DesktopMeterProps) {
   const s = section.value?.data;
@@ -194,6 +197,7 @@ export function DesktopMeter({
       >
         {announcement}
       </p>
+      {pressureAlert}
       {section.error && section.error.code !== "unsupported" && (
         <p className="text-xs text-destructive">
           {desktopErrorMessages[section.error.code]}

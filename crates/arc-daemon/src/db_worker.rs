@@ -4,6 +4,8 @@
 pub(crate) mod attribution;
 #[path = "db_worker/audit.rs"]
 pub(crate) mod audit;
+#[path = "db_worker/disk_pressure.rs"]
+pub(crate) mod disk_pressure;
 #[path = "db_worker/execution.rs"]
 mod execution;
 #[path = "db_worker/footprint.rs"]
@@ -28,6 +30,8 @@ mod outstanding;
 mod plugin_switch_tests;
 #[path = "db_worker/policy.rs"]
 pub(crate) mod policy;
+#[path = "db_worker/pressure_alert.rs"]
+pub(crate) mod pressure_alert;
 #[path = "reaper/store.rs"]
 pub(crate) mod reaper_store;
 #[path = "db_worker/resource_samples.rs"]

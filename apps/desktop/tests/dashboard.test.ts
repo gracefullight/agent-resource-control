@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { RootEntry, RootsRequest } from "@/bridge/sweep.types";
 import { createSweepClient, type SweepInvoke } from "@/bridge/sweep-client";
+import type { PressureAlerts } from "@/bridge/traffic-polish.types";
+import { createTrafficPolishClient } from "@/bridge/traffic-polish-client";
 import type { JobDetail } from "@/bridge/types";
 import {
   DecisionExplanation,
   decisionSentence,
 } from "@/dashboard/decision-explanation";
 import { STALE_AFTER_MS } from "@/dashboard/desktop-refresh-controller";
+import { initializeLocale } from "@/locale/active-locale";
+import { catalogLeaves } from "@/locale/localized-catalog";
 import { UNAVAILABLE_SETTINGS } from "@/settings/settings-messages";
 import { SWEEPER_SWITCHES } from "@/sweeper/sweeper-switch-messages";
 import {
@@ -33,7 +37,7 @@ import {
   within,
 } from "./fixtures/desktop-test-harness";
 import { registerJobMeterInteractionCases } from "./fixtures/job-meter-interaction-cases";
-import { registerPluginsViewCases } from "./fixtures/plugins-cases";
+import { catalogue, registerPluginsViewCases } from "./fixtures/plugins-cases";
 import { registerPluginsCatalogueInfoViewCases } from "./fixtures/plugins-catalogue-info-cases";
 import { registerPluginsSwitchViewCases } from "./fixtures/plugins-switch-cases";
 import { registerPolicyInteractionCases } from "./fixtures/policy-interaction-cases";
@@ -41,6 +45,7 @@ import {
   evidence,
   history,
   LearningFixture,
+  memoryStorage,
   mountPhase4,
   NativeSwitchPermit,
   SweepSwitchFixture,
@@ -1181,8 +1186,9 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
       "Always on (locked)",
     ]);
     const switches = settings.getAllByRole("switch");
-    // governor.enabled + 4 policy keys + the writable sweeper keys + telemetry.
-    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1);
+    // governor.enabled + 4 policy keys + the writable sweeper keys + telemetry
+    // + the resource pressure alert switch.
+    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1 + 1);
     const names = switches.map((s) => s.getAttribute("aria-labelledby"));
     expect(new Set(names).size).toBe(switches.length);
     for (const label of [
@@ -1190,6 +1196,7 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
       ...POLICY_LABELS,
       ...SWEEPER_SWITCHES.map((s) => s.label),
       "Share Anonymous Usage Statistics",
+      "Resource Pressure Alerts",
     ])
       expect(settings.getByRole("switch", { name: label })).toBeDefined();
     // Every policy key was read through policy_switch_get, never sweep.
@@ -1200,6 +1207,7 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
         .sort(),
     ).toEqual([
       "learning.enabled",
+      "notifications.critical_pressure",
       "traffic.adaptive",
       "traffic.foreground_priority",
       "traffic.start_rate_control",
@@ -1221,8 +1229,16 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
       ...UNAVAILABLE_SETTINGS.gc,
       ...UNAVAILABLE_SETTINGS.system,
     ];
-    for (const key of ["notifications.critical_pressure", "diagnostics.local"])
-      expect(unavailable.some((u) => u.key === key)).toBe(true);
+    expect(unavailable.some((u) => u.key === "diagnostics.local")).toBe(true);
+    // notifications.critical_pressure is a working switch, no longer text.
+    expect(unavailable.map((u): string => u.key)).not.toContain(
+      "notifications.critical_pressure",
+    );
+    expect(
+      settings.queryByText(
+        "Resource Pressure Alerts — Not available in this version",
+      ),
+    ).toBeNull();
     // traffic.foreground_priority is a working switch, no longer text.
     const unavailableKeys: readonly string[] = unavailable.map((u) => u.key);
     expect(unavailableKeys).not.toContain("traffic.foreground_priority");
@@ -1396,6 +1412,147 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
       ),
     ).toBeDefined();
     expect(control.getAttribute("aria-describedby")).toContain(" ");
+  });
+
+  // notifications.critical_pressure (SRS 15.5 L2154, 15.7): a confirmed
+  // switch on policy_switch_get/set, label Resource Pressure Alerts.
+  describe("Resource Pressure Alerts switch", () => {
+    const KEY = "notifications.critical_pressure";
+    const NAME = "Resource Pressure Alerts";
+
+    test("renders as a switch with the confirmed value and the OFF help, never as unavailable text", async () => {
+      const { settings, view } = await openSettings();
+      const control = settings.getByRole("switch", { name: NAME });
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(status(control)?.textContent).toBe("On");
+      expect(
+        settings.queryByText(`${NAME} — Not available in this version`),
+      ).toBeNull();
+      expect(
+        settings.getByText(/Off: ARC records no resource pressure alert/),
+      ).toBeDefined();
+      expect(control.getAttribute("aria-describedby")).toContain(" ");
+      expect(
+        view.learning.calls.filter(
+          (c) =>
+            c.command === "policy_switch_get" &&
+            (c.args as { key: string }).key === KEY,
+        ),
+      ).toHaveLength(1);
+    });
+
+    test("ON to OFF is shown only after the daemon acknowledges it", async () => {
+      const learning = new LearningFixture();
+      const answer = deferred<unknown>();
+      learning.setReplies.push((request) =>
+        answer.promise.then(() => {
+          learning.switches.set(request.key, { enabled: false, revision: 1 });
+          return {
+            data: {
+              status: "COMMITTED",
+              mutation_id: request.mutation_id,
+              switch: learning.state(request.key),
+              changed: true,
+              replayed: false,
+            },
+            received_at_ms: T,
+          };
+        }),
+      );
+      const { settings, view } = await openSettings({ learning });
+      const control = settings.getByRole("switch", { name: NAME });
+      await view.user.click(control);
+      await settle();
+      // Pending: the confirmed value stays, marked busy and blocked.
+      expect(control.getAttribute("aria-busy")).toBe("true");
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(status(control)?.textContent).toBe("Applying…");
+      expect(learning.sets()).toEqual([
+        expect.objectContaining({
+          key: KEY,
+          enabled: false,
+          expected_revision: 0,
+        }),
+      ]);
+      await act(async () => answer.resolve(undefined));
+      await settle();
+      expect(control.getAttribute("aria-busy")).toBe("false");
+      expect(control.getAttribute("aria-checked")).toBe("false");
+      expect(status(control)?.getAttribute("role")).toBe("status");
+      expect(status(control)?.textContent).toBe("Off");
+      // Only this key changed: the other policy switches keep their value.
+      for (const label of POLICY_LABELS)
+        expect(
+          settings
+            .getByRole("switch", { name: label })
+            .getAttribute("aria-checked"),
+        ).toBe("true");
+    });
+
+    test("a refusal rolls back to the confirmed value with its cause and offers no retry that cannot succeed", async () => {
+      const learning = new LearningFixture();
+      learning.setReplies.push((request) => ({
+        data: {
+          status: "REJECTED",
+          mutation_id: request.mutation_id,
+          switch: learning.state(request.key),
+          reason: "REVISION_EXHAUSTED",
+        },
+        received_at_ms: T,
+      }));
+      const { settings, view } = await openSettings({ learning });
+      const control = settings.getByRole("switch", { name: NAME });
+      await view.user.click(control);
+      await settle();
+      expect(learning.sets()).toHaveLength(1);
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(status(control)?.getAttribute("role")).toBe("status");
+      expect(status(control)?.textContent).toBe(
+        "Not changed: ARC can no longer record changes to this switch. Nothing was changed.",
+      );
+      expect(control.getAttribute("aria-disabled")).toBe("true");
+      await view.user.click(control);
+      await settle();
+      expect(learning.sets()).toHaveLength(1);
+    });
+
+    test("a conflict shows the daemon's committed value and its cause", async () => {
+      const learning = new LearningFixture();
+      learning.setReplies.push((request) => ({
+        data: {
+          status: "CONFLICT",
+          mutation_id: request.mutation_id,
+          switch: { key: KEY, enabled: false, revision: 4, updated_at_ms: T },
+          reason: "REVISION_CONFLICT",
+        },
+        received_at_ms: T,
+      }));
+      const { settings, view } = await openSettings({ learning });
+      const control = settings.getByRole("switch", { name: NAME });
+      await view.user.click(control);
+      await settle();
+      // The change made elsewhere is what the daemon confirmed.
+      expect(control.getAttribute("aria-checked")).toBe("false");
+      expect(status(control)?.textContent).toBe(
+        "Not changed: this switch was changed elsewhere (for example arcctl). Showing the current setting.",
+      );
+    });
+
+    test("a lost acknowledgement keeps the confirmed value and reports an unknown outcome after one read-back", async () => {
+      const learning = new LearningFixture();
+      learning.setReplies.push(() => {
+        throw { code: "uncertain", retryable: false };
+      });
+      const { settings, view } = await openSettings({ learning });
+      const control = settings.getByRole("switch", { name: NAME });
+      await view.user.click(control);
+      await settle();
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(status(control)?.textContent).toBe(
+        "Outcome unknown: ARC could not confirm the change. Showing the setting read again from ARC.",
+      );
+      expect(learning.sets()).toHaveLength(1);
+    });
   });
 
   test("a refused acknowledgement restores the confirmed value and announces the cause", async () => {
@@ -1677,7 +1834,7 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
     await settle();
     const settings = within(view.getByRole("region", { name: "Settings" }));
     const switches = settings.getAllByRole("switch");
-    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1);
+    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1 + 1);
     expect(
       switches.every(
         (control) => control.getAttribute("aria-disabled") !== "true",
@@ -2121,4 +2278,390 @@ describe("policy decision explanation (MTR-013)", () => {
       decisionSentence({ ...at, reason: "admitted", evidence: evidence() }),
     ).toBe("Permit granted (learned, 6 samples)");
   });
+});
+
+// NFR-020: UI strings are externalized; English is the default and Korean is
+// supported. The locale comes only from the WebView's languages: no control
+// chooses it, and every component reads the resolved catalog.
+describe("NFR-020 localization of the production Dashboard", () => {
+  const ALERT_AT = Date.UTC(2026, 10, 30, 12, 34, 56);
+  const alertReply: PressureAlerts = {
+    schema_version: 1,
+    enabled: true,
+    alerts: [
+      {
+        id: 1,
+        resource: "memory",
+        level: "critical",
+        transition_at_ms: ALERT_AT,
+        cleared_at_ms: null,
+      },
+    ],
+  };
+  const NAV = { dashboard: 0, plugins: 1, sweeper: 2, settings: 3, credits: 4 };
+  // The same views under each language; the locale is never passed as a prop.
+  const EXPECT = {
+    "ko-KR": {
+      dashboard: "대시보드",
+      metrics: "리소스 가용성",
+      alert: "리소스 압력 알림",
+      alertText: /^메모리 압력이 .+에 위험 수준이 되었습니다\./,
+      consequence: "새 Build와 Test는 대기하며, 실행 중인 작업은 계속됩니다.",
+      settings: "설정",
+      groups: [
+        "Build, Test 및 트래픽",
+        "학습",
+        "GC (Sweeper)",
+        "개인정보 및 시스템",
+        "항상 켜짐 (잠김)",
+      ],
+      switchName: "리소스 압력 알림",
+      switchStatus: "켜짐",
+      lang: "ko",
+      time: new Intl.DateTimeFormat("ko-KR", {
+        dateStyle: "medium",
+        timeStyle: "long",
+        timeZone: "UTC",
+      }).format(ALERT_AT),
+    },
+    "en-US": {
+      dashboard: "Dashboard",
+      metrics: "Resource availability",
+      alert: "Resource pressure alert",
+      alertText: /^Memory pressure became Critical at .+\./,
+      consequence: "New builds and tests wait; running jobs continue.",
+      settings: "Settings",
+      groups: [
+        "Build, Test and Traffic",
+        "Learning",
+        "GC (Sweeper)",
+        "Privacy and System",
+        "Always on (locked)",
+      ],
+      switchName: "Resource Pressure Alerts",
+      switchStatus: "On",
+      lang: "en",
+      time: new Intl.DateTimeFormat("en-US", {
+        dateStyle: "medium",
+        timeStyle: "long",
+        timeZone: "UTC",
+      }).format(ALERT_AT),
+    },
+  } as const;
+  afterEach(() =>
+    initializeLocale({ language: "en-US", languages: ["en-US"] }),
+  );
+
+  function mountLocalized(
+    options: { acknowledged?: boolean; native?: NativeFixture } = {},
+  ) {
+    const native = options.native ?? new NativeFixture();
+    const view = render(
+      createElement(DesktopApplication, {
+        client: native.client,
+        learning: new LearningFixture().client,
+        sweep: new SweepSwitchFixture().client,
+        trafficPolish: createTrafficPolishClient(async () => ({
+          data: alertReply,
+          received_at_ms: T,
+        })),
+        clock: new FakeClock(),
+        visibility: new FakeVisibility(),
+        firstRunStorage: memoryStorage(options.acknowledged ?? true),
+        now: () => T,
+        timeZone: "UTC",
+      }),
+    );
+    return { ...view, native };
+  }
+  type Localized = ReturnType<typeof mountLocalized>;
+  async function visit(view: Localized, name: keyof typeof NAV) {
+    const buttons = within(view.getByRole("navigation")).getAllByRole("button");
+    const button = buttons[NAV[name]];
+    if (!button) throw new Error(`Missing navigation button ${name}`);
+    fireEvent.click(button);
+    await settle();
+  }
+  // Every rendered text node and accessible-name attribute, hidden views
+  // included.
+  function domStrings(root: Element): string[] {
+    const found: string[] = [];
+    const walk = (node: Node) => {
+      if (node.nodeType === 3) {
+        const text = (node.textContent ?? "").trim();
+        if (text) found.push(text);
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const element = node as Element;
+      if (/^(script|style)$/i.test(element.tagName)) return;
+      for (const name of [
+        "aria-label",
+        "title",
+        "placeholder",
+        "alt",
+        "aria-description",
+      ]) {
+        const value = element.getAttribute(name);
+        if (value) found.push(value);
+      }
+      for (const child of Array.from(element.childNodes)) walk(child);
+    };
+    walk(root);
+    return found;
+  }
+  const escapeRegExp = (text: string) =>
+    text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // The English text a Korean screen must not show: every English message
+  // whose Korean counterpart differs, as a whole text, as a long phrase inside
+  // a text, or as a template with its placeholders filled.
+  function englishCatalogMatchers() {
+    const exact = new Set<string>();
+    const phrases: string[] = [];
+    const templates: RegExp[] = [];
+    for (const { en, ko } of catalogLeaves()) {
+      if (typeof en !== "string" || typeof ko !== "string" || en === ko)
+        continue;
+      const fixed = en.replace(/\{\w+\}/g, "");
+      if (!/[A-Za-z]/.test(fixed)) continue;
+      if (fixed === en) {
+        exact.add(en);
+        if (en.length >= 12) phrases.push(en);
+      } else if ((fixed.match(/[A-Za-z]/g) ?? []).length >= 8) {
+        templates.push(
+          new RegExp(
+            `^${en
+              .split(/\{\w+\}/)
+              .map(escapeRegExp)
+              .join("[\\s\\S]*?")}$`,
+          ),
+        );
+      }
+    }
+    return { exact, phrases, templates };
+  }
+  // Text that is allowed to stay English: the product name, vendor names and
+  // the arcctl command; job ids, units and figures never form three words.
+  const ALLOWED_PHRASES = [
+    "Agent Resource Control",
+    "Claude Code",
+    "Grok Build",
+    "Qwen Code",
+    "DeepSeek Harness",
+    "Command Code",
+    "arcctl plugins enable",
+  ];
+  const word = /^\(?[A-Za-z][A-Za-z'’-]+[,.:;!?)]*$/;
+  function englishFindings(values: readonly string[], sentences = true) {
+    const { exact, phrases, templates } = englishCatalogMatchers();
+    const findings: string[] = [];
+    for (const raw of values) {
+      const value = raw.trim();
+      if (
+        exact.has(value) ||
+        phrases.some((phrase) => value.includes(phrase)) ||
+        templates.some((template) => template.test(value))
+      )
+        findings.push(`English catalog text: ${value}`);
+      if (!sentences) continue;
+      // A run of three English words is a literal that was never externalized.
+      let rest = value;
+      for (const phrase of ALLOWED_PHRASES) rest = rest.split(phrase).join(" ");
+      let run = 0;
+      for (const token of rest.split(/\s+/)) {
+        run = word.test(token) ? run + 1 : 0;
+        if (run === 3) {
+          findings.push(`English sentence: ${value}`);
+          break;
+        }
+      }
+    }
+    return findings;
+  }
+
+  test("English catalog text and un-externalized literals are detected in a Korean screen, and Korean text and allowed names are not", () => {
+    initializeLocale({ language: "ko-KR" });
+    expect(englishFindings(["Memory pressure: Normal"])).not.toEqual([]);
+    expect(
+      englishFindings(["Select a job to view recorded details."]),
+    ).not.toEqual([]);
+    expect(
+      englishFindings(["Job abc123: Succeeded · Exit code 0"]),
+    ).not.toEqual([]);
+    // A literal that is in no catalog: caught by the sentence check.
+    expect(englishFindings(["Retry this literal sentence"])).not.toEqual([]);
+    expect(englishFindings(["Retry this literal sentence"], false)).toEqual([]);
+    expect(
+      englishFindings([
+        "메모리 압력: 정상",
+        "작업 0000000000000000000000000000000a",
+        "Agent Resource Control",
+        "arcctl plugins enable codex",
+        "Claude Code · 작업 2개",
+        "1.50 GiB",
+        "Eunkwang Shin",
+      ]),
+    ).toEqual([]);
+  });
+
+  test.each(["ko-KR", "en-US"] as const)(
+    "%s: Dashboard, the pressure alert and Settings render in the resolved language",
+    async (tag) => {
+      const expected = EXPECT[tag];
+      initializeLocale({ language: tag, languages: [tag] });
+      expect(document.documentElement.lang).toBe(expected.lang);
+      const view = mountLocalized();
+      await settle();
+      const navigation = within(view.getByRole("navigation"));
+      expect(
+        navigation.getAllByRole("button")[NAV.dashboard]?.textContent,
+      ).toBe(expected.dashboard);
+      expect(navigation.getAllByRole("button")[NAV.settings]?.textContent).toBe(
+        expected.settings,
+      );
+      const metrics = within(
+        view.getByRole("region", { name: expected.metrics }),
+      );
+      const alert = metrics.getByRole("status", { name: expected.alert });
+      expect(alert.textContent).toMatch(expected.alertText);
+      expect(alert.textContent).toContain(expected.consequence);
+      // The time uses the resolved locale's own format and the time zone.
+      expect(alert.textContent).toContain(expected.time);
+      expect(view.queryAllByRole("alert")).toHaveLength(0);
+
+      await visit(view, "settings");
+      const settings = within(
+        view.getByRole("region", { name: expected.settings }),
+      );
+      expect(
+        settings
+          .getAllByRole("heading", { level: 3 })
+          .map((h) => h.textContent),
+      ).toEqual([...expected.groups]);
+      const control = settings.getByRole("switch", {
+        name: expected.switchName,
+      });
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(
+        document.getElementById(
+          (control.getAttribute("aria-describedby") ?? "").split(" ")[0] ?? "",
+        )?.textContent,
+      ).toBe(expected.switchStatus);
+    },
+  );
+
+  test("an unsupported locale falls back to English text and en-US formats", async () => {
+    initializeLocale({ language: "fr-FR", languages: ["fr-FR", "fr"] });
+    expect(document.documentElement.lang).toBe("en");
+    const view = mountLocalized();
+    await settle();
+    const expected = EXPECT["en-US"];
+    expect(
+      within(view.getByRole("navigation")).getAllByRole("button")[NAV.dashboard]
+        ?.textContent,
+    ).toBe("Dashboard");
+    const metrics = within(
+      view.getByRole("region", { name: expected.metrics }),
+    );
+    const alert = metrics.getByRole("status", { name: expected.alert });
+    expect(alert.textContent).toContain(expected.consequence);
+    expect(alert.textContent).toContain(expected.time);
+    expect(englishFindings(domStrings(view.container))).not.toEqual([]);
+  });
+
+  test("ko-KR: no English catalog text and no un-externalized sentence remains in any view", async () => {
+    initializeLocale({ language: "ko-KR", languages: ["ko-KR"] });
+    // The first-run notice is pending, so its panel text is rendered too.
+    const view = mountLocalized({ acknowledged: false });
+    await settle();
+    const job = view.getAllByRole("option")[0];
+    if (!job) throw new Error("Missing recent job");
+    fireEvent.click(job);
+    await settle();
+    for (const name of ["sweeper", "settings", "credits", "dashboard"] as const)
+      await visit(view, name);
+    // The open-source notices are the build's third-party licence text,
+    // reproduced verbatim and never translated; they are not UI strings.
+    const notices = golden.metadata.open_source_notices;
+    expect(notices.length).toBeGreaterThan(0);
+    const strings = domStrings(view.container).filter(
+      (value) => value.trim() !== notices,
+    );
+    // The views really are Korean, so an empty finding list is meaningful.
+    expect(strings.filter((s) => /[가-힣]/.test(s)).length).toBeGreaterThan(80);
+    expect(englishFindings(strings)).toEqual([]);
+  });
+
+  test("ko-KR: the Plugins view shows no English catalog text around the vendor records", async () => {
+    initializeLocale({ language: "ko-KR", languages: ["ko-KR"] });
+    const native = new NativeFixture();
+    const records = catalogue("discovered");
+    native.enqueue("plugins_list", { data: records, received_at_ms: T });
+    const view = mountLocalized({ native });
+    await settle();
+    await visit(view, "plugins");
+    expect(within(view.container).getByText("벤더 새로고침")).toBeDefined();
+    // Vendor records carry the daemon's own English prose (for example a
+    // coverage reason), shown verbatim. That prose is removed first, so only
+    // the desktop's own catalog text around it is checked.
+    const prose: string[] = [];
+    const collect = (value: unknown): void => {
+      if (typeof value === "string") {
+        if (value.includes(" ")) prose.push(value);
+      } else if (value && typeof value === "object")
+        for (const child of Object.values(value)) collect(child);
+    };
+    collect(records);
+    expect(prose.length).toBeGreaterThan(0);
+    prose.sort((a, b) => b.length - a.length);
+    const own = domStrings(view.container).map((value) =>
+      prose.reduce((rest, text) => rest.split(text).join(" "), value),
+    );
+    expect(englishFindings(own, false)).toEqual([]);
+  });
+
+  test.each(["ko-KR", "en-US"] as const)(
+    "%s: no control chooses the language",
+    async (tag) => {
+      initializeLocale({ language: tag, languages: [tag] });
+      const view = mountLocalized({ acknowledged: false });
+      await settle();
+      for (const name of ["plugins", "sweeper", "settings", "credits"] as const)
+        await visit(view, name);
+      const root = view.container;
+      expect(
+        root.querySelectorAll(
+          'select, [role="combobox"], [role="radiogroup"], [role="menu"], input[type="radio"]',
+        ),
+      ).toHaveLength(0);
+      // The only list of choices is the recent-jobs list: every option is a
+      // recorded job, never a language.
+      for (const option of root.querySelectorAll('option, [role="option"]'))
+        expect(option.hasAttribute("data-job-id")).toBe(true);
+      // The only text input is the folder path; nothing names a language.
+      // (Switches carry hidden checkbox inputs, checked for naming below.)
+      const inputs = Array.from(root.querySelectorAll("input, textarea"));
+      expect(
+        inputs.filter(
+          (input) =>
+            !["checkbox", "hidden"].includes(input.getAttribute("type") ?? ""),
+        ),
+      ).toHaveLength(1);
+      const naming = /language|locale|lang\b|english|korean|한국어|영어|언어/i;
+      for (const input of inputs)
+        expect(
+          [
+            input.id,
+            input.getAttribute("name"),
+            input.getAttribute("aria-label"),
+            input.closest("label")?.textContent,
+          ].join(" "),
+        ).not.toMatch(naming);
+      // No switch, button or heading offers a language either.
+      for (const control of root.querySelectorAll(
+        'button, [role="switch"], h2, h3',
+      ))
+        expect(control.textContent ?? "").not.toMatch(naming);
+    },
+  );
 });

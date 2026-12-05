@@ -1,4 +1,7 @@
-export const governorMessages = {
+import { governorMessagesKo } from "@/dashboard/governor-messages.ko";
+import { localized } from "@/locale/localized-catalog";
+
+export const governorMessagesEn = {
   label: "Agent Resource Control",
   checking: "Checking Governor…",
   active: "Active",
@@ -31,3 +34,8 @@ export const governorMessages = {
   diagnostics: "Governor diagnostics",
   revision: "Switch revision",
 };
+export const governorMessages = localized(
+  "governorMessages",
+  governorMessagesEn,
+  governorMessagesKo,
+);

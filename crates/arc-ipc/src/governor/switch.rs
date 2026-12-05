@@ -82,6 +82,12 @@ pub enum GovernorSwitchKey {
     #[serde(rename = "traffic.foreground_priority")]
     #[cfg_attr(test, ts(skip))]
     ForegroundPriority,
+    /// Resource Pressure Alerts (SRS 15.5 L2154), default ON, on the same
+    /// compare-and-set route; the desktop reaches it through the
+    /// `policy_switch_*` bridge commands (Phase 4 traffic polish).
+    #[serde(rename = "notifications.critical_pressure")]
+    #[cfg_attr(test, ts(skip))]
+    CriticalPressureAlerts,
 }
 
 impl GovernorSwitchKey {
@@ -113,6 +119,8 @@ impl GovernorSwitchKey {
         Self::StartRateControl,
         Self::LearningEnabled,
     ];
+    /// The notification keys, in SRS 15.5 order.
+    pub const NOTIFICATIONS: [Self; 1] = [Self::CriticalPressureAlerts];
     /// The SRS 15.5 initial value; a missing row reads as this at revision 0.
     pub const fn default_enabled(self) -> bool {
         !matches!(
@@ -132,6 +140,7 @@ impl GovernorSwitchKey {
                 | Self::LearningEnabled
                 | Self::TrafficAdaptive
                 | Self::ForegroundPriority
+                | Self::CriticalPressureAlerts
         )
     }
     /// `learning.enabled` or `traffic.adaptive` (Phase 4).
@@ -140,7 +149,11 @@ impl GovernorSwitchKey {
     }
     /// A key on the Phase 4 receipt-less compare-and-set route.
     pub const fn is_phase4(self) -> bool {
-        self.is_learning() || matches!(self, Self::ForegroundPriority)
+        self.is_learning()
+            || matches!(
+                self,
+                Self::ForegroundPriority | Self::CriticalPressureAlerts
+            )
     }
     /// The stored `policy_states.key`, equal to the wire name.
     pub const fn as_str(self) -> &'static str {
@@ -165,6 +178,7 @@ impl GovernorSwitchKey {
             Self::LearningEnabled => "learning.enabled",
             Self::TrafficAdaptive => "traffic.adaptive",
             Self::ForegroundPriority => "traffic.foreground_priority",
+            Self::CriticalPressureAlerts => "notifications.critical_pressure",
         }
     }
 }

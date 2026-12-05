@@ -287,6 +287,8 @@ mod phase4_learning_effect;
 #[cfg(target_os = "macos")]
 #[path = "registered_commands_support/phase4_live_trend.rs"]
 mod phase4_live_trend;
+#[path = "registered_commands_support/phase4_pressure_alerts.rs"]
+mod phase4_pressure_alerts;
 #[path = "registered_commands_support/phase4_settings.rs"]
 mod phase4_settings;
 #[path = "registered_commands_support/sweep.rs"]

@@ -3,8 +3,15 @@
 // before/after table). Neutral wording only: nothing here claims an
 // improvement, and the estimate is never called measured.
 import type { EffectMetric, EstimateQuantity } from "@/bridge/learning.types";
+import {
+  effectMetricMessagesKo,
+  estimateQuantityMessagesKo,
+  estimateUnavailableMessagesKo,
+  learningEffectMessagesKo,
+} from "@/dashboard/learning-effect-messages.ko";
+import { localized } from "@/locale/localized-catalog";
 
-export const learningEffectMessages = {
+export const learningEffectMessagesEn = {
   heading: "Learning effect",
   loading: "Reading the learning effect…",
   unavailable: "The learning effect could not be read.",
@@ -21,6 +28,7 @@ export const learningEffectMessages = {
   estimateUnavailable: "Unavailable ({reason})",
   estimateValue: "{quantity}: static L0 {staticL0} · learned {learned}",
   estimateValueUnknown: "Unknown",
+  estimateCores: "{value} cores",
   basisSamples: "Learned samples: {count}",
   basisConfidence: "Confidence: {percent}%",
   basisVersion: "Policy version: {version}",
@@ -45,8 +53,13 @@ export const learningEffectMessages = {
     "Active learned policy version: {id} (rolled back from {from}).",
   activeVersionNone: "No learned policy version is active.",
 } as const;
+export const learningEffectMessages = localized(
+  "learningEffectMessages",
+  learningEffectMessagesEn,
+  learningEffectMessagesKo,
+);
 
-export const effectMetricMessages: Readonly<
+export const effectMetricMessagesEn: Readonly<
   Record<EffectMetric, { label: string; unit: string }>
 > = {
   prediction_error_percent: {
@@ -58,19 +71,34 @@ export const effectMetricMessages: Readonly<
   swap_events: { label: "Jobs with swap growth", unit: "" },
   queue_wait_ms: { label: "Queue wait (mean)", unit: "ms" },
 };
+export const effectMetricMessages = localized(
+  "effectMetricMessages",
+  effectMetricMessagesEn,
+  effectMetricMessagesKo,
+);
 
-export const estimateQuantityMessages: Readonly<
+export const estimateQuantityMessagesEn: Readonly<
   Record<EstimateQuantity, string>
 > = {
   queue_wait_ms: "Queue wait per admitted job",
   reserved_memory_bytes: "Reserved memory per admitted job",
   reserved_cpu_millis: "Reserved CPU per admitted job",
 };
+export const estimateQuantityMessages = localized(
+  "estimateQuantityMessages",
+  estimateQuantityMessagesEn,
+  estimateQuantityMessagesKo,
+);
 
 // Reasons the daemon serves for an unavailable estimate
 // (arc_storage::learning::estimate). An unknown reason is shown verbatim
 // with underscores as spaces.
-export const estimateUnavailableMessages: Readonly<Record<string, string>> = {
+export const estimateUnavailableMessagesEn: Readonly<Record<string, string>> = {
   no_recorded_decisions: "no recorded learned admission decisions",
   no_learned_samples: "no learned samples for the recorded decisions",
 };
+export const estimateUnavailableMessages = localized(
+  "estimateUnavailableMessages",
+  estimateUnavailableMessagesEn,
+  estimateUnavailableMessagesKo,
+);

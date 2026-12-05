@@ -1,5 +1,6 @@
 //! One CLI-owned native child, independent of every metadata retry.
 mod accounting;
+mod admission_facts;
 mod births;
 mod capture;
 mod ci_context;
@@ -7,6 +8,7 @@ mod descriptors;
 mod endpoint_context;
 mod entry;
 mod event_key;
+mod fingerprint;
 mod governor;
 mod launch;
 // Lane A: the Managed Launcher's route (`arcctl launch`, crate::launcher).

@@ -11,6 +11,10 @@ import {
   learningEffectClient,
 } from "@/bridge/learning-effect-client";
 import { type SweepClient, sweepClient } from "@/bridge/sweep-client";
+import {
+  type TrafficPolishClient,
+  trafficPolishClient,
+} from "@/bridge/traffic-polish-client";
 import type { DesktopClient } from "@/bridge/types";
 import type { TimeFormat } from "@/components/recorded-time";
 import { Button } from "@/components/ui/button";
@@ -25,6 +29,7 @@ import {
 import { GovernorMasterSwitch } from "@/dashboard/governor-master-switch";
 import { MeterLearningEffectPanel } from "@/dashboard/meter-learning-effect-panel";
 import { MeterTrendPanel } from "@/dashboard/meter-trend-panel";
+import { PressureAlertStatus } from "@/dashboard/pressure-alert-status";
 import { useDecisionHistory } from "@/dashboard/use-decision-history";
 import { desktopMessages as m } from "@/desktop-messages";
 import { pluginsMessages } from "@/plugins/plugins-messages";
@@ -50,6 +55,8 @@ export interface DesktopApplicationProps extends TimeFormat {
   learning?: LearningClient;
   // Meter learning effect: jobs per core-hour, Estimated savings, before/after.
   learningEffect?: LearningEffectClient;
+  // Resource pressure alerts (notifications.critical_pressure).
+  trafficPolish?: TrafficPolishClient;
   // Unix milliseconds for the trend window end (default: the wall clock).
   now?: () => number;
   clock?: RefreshClock;
@@ -62,6 +69,7 @@ export function DesktopApplication({
   sweep = sweepClient,
   learning = learningClient,
   learningEffect = learningEffectClient,
+  trafficPolish = trafficPolishClient,
   now = Date.now,
   clock = refreshClock,
   visibility = desktopVisibility,
@@ -205,6 +213,14 @@ export function DesktopApplication({
           }
           trafficExplanation={
             <DecisionExplanation section={history} variant="traffic" />
+          }
+          pressureAlert={
+            <PressureAlertStatus
+              client={trafficPolish}
+              open={dashboardOpen}
+              refreshKey={snapshot.meter.value?.received_at_ms ?? null}
+              {...format}
+            />
           }
           learningEffect={
             <MeterLearningEffectPanel

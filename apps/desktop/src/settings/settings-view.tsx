@@ -12,11 +12,13 @@ import { type ReactNode, useId } from "react";
 import type { PolicySwitchKey } from "@/bridge/learning.types";
 import type { LearningClient } from "@/bridge/learning-client";
 import type { SweepClient } from "@/bridge/sweep-client";
+import { message } from "@/desktop-messages";
 import { ConfirmedSwitchRow } from "@/settings/confirmed-switch-row";
 import {
   LEARNING_SWITCH_KEYS,
   settingsMessages as m,
   POLICY_SWITCH_LABELS,
+  PRESSURE_ALERT_SWITCH_KEYS,
   TELEMETRY_SWITCH_KEYS,
   TRAFFIC_SWITCH_KEYS,
   UNAVAILABLE_SETTINGS,
@@ -66,13 +68,11 @@ function SettingsGroup({
       {children}
       {unavailable.length > 0 && (
         <ul
-          aria-label={`${title}: ${m.notAvailableTitle}`}
+          aria-label={message(m.notAvailableTitle, { title })}
           className="grid gap-1 text-sm text-muted-foreground"
         >
           {unavailable.map(({ key, label }) => (
-            <li key={key}>
-              {label} — {m.notAvailable}
-            </li>
+            <li key={key}>{message(m.unavailableEntry, { label })}</li>
           ))}
         </ul>
       )}
@@ -90,6 +90,11 @@ export function SettingsView({
   const traffic = useConfirmedSwitches(TRAFFIC_SWITCH_KEYS, learning, open);
   const learn = useConfirmedSwitches(LEARNING_SWITCH_KEYS, learning, open);
   const telemetry = useConfirmedSwitches(TELEMETRY_SWITCH_KEYS, sweep, open);
+  const alerts = useConfirmedSwitches(
+    PRESSURE_ALERT_SWITCH_KEYS,
+    learning,
+    open,
+  );
   const gc = useSweeperSwitches(sweep, open, firstRunStorage);
   const learningOff = learn.rows["learning.enabled"].state?.enabled === false;
   return (
@@ -167,6 +172,14 @@ export function SettingsView({
               void telemetry.write("telemetry.enabled", enabled)
             }
           />
+          <ConfirmedSwitchRow
+            label={POLICY_SWITCH_LABELS["notifications.critical_pressure"]}
+            row={alerts.rows["notifications.critical_pressure"]}
+            help={m.criticalPressureHelp}
+            onChange={(enabled) =>
+              void alerts.write("notifications.critical_pressure", enabled)
+            }
+          />
         </ul>
       </SettingsGroup>
       <section
@@ -179,7 +192,7 @@ export function SettingsView({
         <p className="text-sm text-muted-foreground">{m.lockedHelp}</p>
         <ul aria-label={m.lockedTitle} className="list-disc pl-5 text-sm">
           {sweeperMessages.locked.map((rule) => (
-            <li key={rule}>{rule} — Always on (locked)</li>
+            <li key={rule}>{message(m.lockedRule, { rule })}</li>
           ))}
         </ul>
       </section>

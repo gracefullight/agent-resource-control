@@ -235,6 +235,41 @@ Reference: <JOB_ID>
 
 While the daemon is healthy, the command waits until admission without a promised start time or test-percentage estimate. A shared Test-window wait means waiting for another test, whether that job uses Python, Cargo or Bun. If it was queued and then starts under a confirmed grant, ARC prints `STARTED` and `Command started.` after the native spawn succeeds. An immediately admitted command normally has no queue or start notice. ARC diagnostics are best effort when stderr is blocked or broken and can interleave with the child's output.
 
+#### Duplicate checks, superseded checks and exclusive resources
+
+The Phase 4 traffic-polish contract (`.arc-verify/phase-4-traffic-polish/contract.md`) fixes these notices and the exit code; until a later delivery implements a rule, its notice is never written. Each notice is one block on stderr in the `QUEUED` style, attempted once and best effort like the others.
+
+Only a Test or Lint/Typecheck command with no controlling terminal and stdin at `/dev/null`, whose source tree is known, can join an identical running command. The joiner starts no process and holds no permit. Before replaying, it writes:
+
+```text
+JOINED
+Sharing the result of an identical running command.
+Reference: <TWIN_JOB_ID>
+```
+
+It then writes the twin child's stdout and stderr bytes exactly, each to its own stream, and exits with the twin's status. ARC adds nothing between the replayed bytes. If the twin's spool overflowed, the source tree changed, the twin crashed or the daemon restarted, the joiner instead writes one notice and runs its own command once, with one permit and one start:
+
+```text
+JOIN_FALLBACK
+Running this command itself: <CAUSE>.
+Reference: <TWIN_JOB_ID>
+```
+
+`<CAUSE>` is one of `tree changed`, `spool full`, `twin crashed` or `restart`.
+
+A queued Test or Lint/Typecheck command is cancelled before it starts when a newer command with the same arguments, working directory and project, but a different source tree, is queued. A running command is never cancelled, and Build, deploy and unknown classes are never superseded. The cancelled caller writes:
+
+```text
+SUPERSEDED
+Not started; a newer command replaces this check. No test result.
+Reference: <OLD_JOB_ID>
+Newer: <NEW_JOB_ID>
+```
+
+It exits with the reserved ARC code **75** (`EX_TEMPFAIL`: not run, no result). A child can also exit 75, so a caller identifies supersession by the `SUPERSEDED` notice together with the code, never by the code alone; ARC preserves every child's own exit code, including 17 and 75, unchanged. `arcctl job status` shows the old job as cancelled.
+
+While measured disk I/O pressure is high, or while another granted or running job holds a claimed local port, test database or emulator/simulator, a new job waits `QUEUED` with the usual notice. Readers that did not opt in see `wait`/`fifo`; the decision history reports `disk_io_pressure` or `resource_conflict`, naming the resource kind and a redacted key (a database is `scheme://host:port/name`, never a user or password). Running jobs continue, and a job without a recognized claim is unaffected.
+
 ## Status and cancellation
 
 Result inspection is optional after the single `arcctl exec -- ...` invocation. A queue notice's `Reference` is the waiting job's ID and can be passed directly to `arcctl job status <JOB_ID>`. Immediately admitted commands normally print no reference; find their ID through `arcctl job status`, which lists up to 50 recent last-known records, and copy it into `arcctl job status <JOB_ID>` for details. When recorded exit evidence is available, both views show `succeeded` for exit 0 and `failed` for a nonzero exit. Historical `COMPLETED` records use the same mapping when an exit code is recorded. Signal termination, spawn failure, cancellation and unknown outcomes remain distinct. The by-ID view also shows queued, starting or running state, queue wait and exit or signal details when recorded. An unconfirmed grant reports `outcome unknown` with its reservation retained.

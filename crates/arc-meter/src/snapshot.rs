@@ -1,6 +1,6 @@
 use crate::{
     cpu::{failed, unknown, utilization, PreviousCpu},
-    SamplingPolicy,
+    disk_io, SamplingPolicy,
 };
 use arc_core::{meter::*, process_identity::ProcessIdentity};
 use arc_platform::{NativeFilesystem, NativeSample};
@@ -15,6 +15,8 @@ pub struct Sampler {
     last_monotonic: Option<u64>,
     window: Option<(Option<u64>, u64)>,
     peak: Option<Measurement<u64>>,
+    /// TRF-012: this sampler's previous disk I/O counters.
+    disk_io: disk_io::Tracker,
 }
 impl Sampler {
     pub fn new(identity: ProcessIdentity) -> Result<Self, &'static str> {
@@ -29,6 +31,7 @@ impl Sampler {
             last_monotonic: None,
             window: None,
             peak: None,
+            disk_io: disk_io::Tracker::default(),
         })
     }
 
@@ -47,6 +50,7 @@ impl Sampler {
             || self.sequence >= MAX_SAFE_INTEGER
         {
             self.previous_cpu = None;
+            self.disk_io.reset();
             return None;
         }
         sample.observed_at_ms = sample.observed_at_ms.filter(|v| *v <= MAX_SAFE_INTEGER);
@@ -96,6 +100,11 @@ impl Sampler {
             Reading::FirstInterval {} => failed("invalid_process_cpu_availability"),
             reading => reading,
         };
+        // TRF-012: the disk I/O rate, published beside (never inside) the
+        // snapshot, with this sample's staleness bound.
+        let disk_rate = self.disk_io.observe(&sample.disk_io, mono);
+        let cadence = policy.cadence(active, elevated);
+        disk_io::publish(disk_rate, cadence.stale_after_ms);
         self.sequence += 1;
         self.last_monotonic = Some(mono);
         Some(MeterSnapshot {
@@ -105,7 +114,7 @@ impl Sampler {
             sampled_at_ms: wall,
             sampled_monotonic_ms: mono,
             age_ms: 0,
-            cadence: policy.cadence(active, elevated),
+            cadence,
             host: HostMeasurements {
                 cpu_utilization: measurement(cpu, Unit::Percent, Provenance::Derived, wall, mono),
                 cpu_interval,

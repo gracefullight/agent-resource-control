@@ -4,7 +4,9 @@
 //! [`Mode::Production`] starts the verified `arc-daemon`. [`Mode::Pressure`]
 //! starts `arc-pressure-daemon-fixture`, whose only injected inputs are the
 //! native memory pressure (`ARC_PRESSURE_CONTROL`, file `pressure`) and swap
-//! sample (`ARC_SWAP_CONTROL`, file `swap`, decimal bytes); every job,
+//! sample (`ARC_SWAP_CONTROL`, file `swap`, decimal bytes) and the disk I/O
+//! rate (`ARC_DISK_IO_CONTROL`, file `disk_io`, decimal bytes per second,
+//! 0 unless a target sets it); every job,
 //! measurement, permit and decision is production code. Every process gets
 //! a cleared environment, the fixture's temporary HOME, an explicit PATH
 //! (`<fixture>/bin:/usr/bin:/bin`), explicit socket, database and tuning
@@ -81,6 +83,7 @@ impl PolicyDaemon {
         if mode == Mode::Pressure {
             daemon.set_pressure("Normal");
             daemon.set_swap(0);
+            daemon.set_disk_io(0);
         }
         daemon
     }
@@ -120,6 +123,15 @@ impl PolicyDaemon {
         fs::write(self.fixture.root.join("swap"), bytes.to_string()).unwrap();
     }
 
+    /// The injected host disk I/O rate in bytes per second (TRF-012).
+    pub fn set_disk_io(&self, bytes_per_sec: u64) {
+        assert_eq!(self.mode, Mode::Pressure);
+        // Replaced atomically, so the sampler never reads a torn value.
+        let staged = self.fixture.root.join("disk_io.staged");
+        fs::write(&staged, bytes_per_sec.to_string()).unwrap();
+        fs::rename(staged, self.fixture.root.join("disk_io")).unwrap();
+    }
+
     pub fn start(mut self) -> Self {
         let mut command = self.fixture.command();
         command.env_clear();
@@ -132,7 +144,8 @@ impl PolicyDaemon {
         if self.mode == Mode::Pressure {
             command
                 .env("ARC_PRESSURE_CONTROL", self.fixture.root.join("pressure"))
-                .env("ARC_SWAP_CONTROL", self.fixture.root.join("swap"));
+                .env("ARC_SWAP_CONTROL", self.fixture.root.join("swap"))
+                .env("ARC_DISK_IO_CONTROL", self.fixture.root.join("disk_io"));
         }
         for (name, value) in &self.env {
             command.env(name, value);

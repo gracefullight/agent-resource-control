@@ -6,12 +6,16 @@
 //! operation is keyed by the original job ID and never launches a child.
 
 mod admission;
+mod coalesce;
 pub mod decision_history;
 mod diagnostics;
 pub use diagnostics::diagnostics;
 mod fair_head;
 pub mod governor;
+mod polish;
 mod pressure;
+mod resource_hold;
+pub use polish::{hold_inputs, hold_scope, DiskIoLevel, HoldInputs, HoldScope};
 mod scheduling;
 pub use pressure::{
     acknowledge_unspawned_launch, discard_unreleased_launch, enqueue, launch, poll_with_proof,

@@ -85,6 +85,11 @@ fn words(reason: &str) -> &'static str {
         "cpu_budget" => " (waiting for the CPU budget)",
         "memory_budget" => " (waiting for the memory budget)",
         "memory_pressure" => " (held under memory pressure)",
+        // Phase 4 traffic polish (contract `phase-4-traffic-polish`).
+        "disk_io_pressure" => " (waiting while disk I/O pressure is high)",
+        "resource_conflict" => " (waiting for a port, test database or device another job holds)",
+        "coalesced" => " (joined an identical running job; no separate run)",
+        "superseded" => " (not started; a newer job replaced it)",
         _ => "",
     }
 }

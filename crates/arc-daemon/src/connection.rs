@@ -48,6 +48,8 @@ mod workspace_compound;
 
 #[path = "connection/response.rs"]
 mod response;
+#[path = "connection/stalled.rs"]
+mod stalled;
 use response::{is_timeout, respond};
 
 #[path = "job_ownership.rs"]

@@ -13,14 +13,18 @@ use arc_ipc::governor::{GovernorMutationResult, GovernorSwitchReadResult, Govern
 use std::{ffi::OsString, fs};
 
 fn daemon_binary() -> PathBuf {
+    sibling_binary("arc-daemon")
+}
+
+fn sibling_binary(name: &str) -> PathBuf {
     // Same Cargo profile and target directory as this test binary.
     let exe = std::env::current_exe().unwrap();
     let deps = exe.parent().unwrap();
     assert_eq!(deps.file_name().unwrap(), "deps");
-    let binary = deps.parent().unwrap().join("arc-daemon");
+    let binary = deps.parent().unwrap().join(name);
     assert!(
         binary.is_file(),
-        "missing {}: with the same CARGO_TARGET_DIR, build it with cargo build -p arc-daemon",
+        "missing {}: with the same CARGO_TARGET_DIR, build it with cargo build -p arc-daemon --bins",
         binary.display()
     );
     binary
@@ -40,7 +44,26 @@ impl SweepDaemon {
     /// Prepare the fixture directories without starting the daemon, so a
     /// test can install stubs first.
     pub fn prepare() -> Self {
-        let fixture = native::Fixture::with_binary(daemon_binary());
+        Self::prepare_with(daemon_binary())
+    }
+
+    /// `arc-pressure-daemon-fixture`: the production daemon whose only
+    /// injected input is the native memory pressure (`ARC_PRESSURE_CONTROL`,
+    /// see [`Self::set_pressure`]); it starts at Normal.
+    pub fn prepare_pressure() -> Self {
+        let daemon = Self::prepare_with(sibling_binary("arc-pressure-daemon-fixture"));
+        let control = daemon.fixture.root.join("pressure");
+        daemon.set_pressure("Normal");
+        daemon.with_env("ARC_PRESSURE_CONTROL", control)
+    }
+
+    /// The injected memory pressure (`Normal`, `Warning`, `Critical`).
+    pub fn set_pressure(&self, level: &str) {
+        fs::write(self.fixture.root.join("pressure"), level).unwrap();
+    }
+
+    fn prepare_with(binary: PathBuf) -> Self {
+        let fixture = native::Fixture::with_binary(binary);
         let home = fixture.root.join("home");
         let bin = fixture.root.join("bin");
         fs::create_dir_all(&home).unwrap();

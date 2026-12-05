@@ -184,9 +184,7 @@ export function RecentJobsList({
                     }}
                     className={cn(
                       "cursor-pointer rounded-lg border border-transparent p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      selected
-                        ? "border-border bg-secondary"
-                        : "hover:bg-muted",
+                      selected ? "border-input bg-secondary" : "hover:bg-muted",
                     )}
                   >
                     <span className="block break-all font-mono text-xs">

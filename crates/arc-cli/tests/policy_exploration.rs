@@ -53,12 +53,10 @@ use serde_json::{json, Value};
 fn seam_schema_19_serves_windows_and_the_rollback_compare_and_set() {
     let _serial = coordination::serial();
     let daemon = PolicyDaemon::prepare(Mode::Production).start();
-    let applied = daemon.rows("SELECT count(*) AS n, max(id) AS latest FROM schema_migrations");
-    assert_eq!(
-        applied[0],
-        json!({"n": 19, "latest": "0019_policy_exploration"}),
-        "{applied:?}"
-    );
+    // Schema 19 is applied (a later migration may follow it).
+    let applied = daemon
+        .rows("SELECT count(*) AS n FROM schema_migrations WHERE id='0019_policy_exploration'");
+    assert_eq!(applied[0], json!({"n": 1}), "{applied:?}");
     let windows: Value = daemon.json(&["policy", "windows"]);
     assert_eq!(windows["schema_version"], 1, "{windows}");
     assert_eq!(windows["learning_enabled"], true);

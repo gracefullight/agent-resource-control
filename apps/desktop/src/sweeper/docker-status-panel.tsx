@@ -5,26 +5,15 @@
 import { useEffect, useState } from "react";
 import type { DockerStatus } from "@/bridge/sweep.types";
 import type { SweepClient } from "@/bridge/sweep-client";
+import { message } from "@/desktop-messages";
+import { dockerStatusMessages } from "@/sweeper/docker-status-messages";
 
-export const dockerStatusMessages = {
-  title: "Sweep Unused Docker Resources",
-  available: "Available on the local Docker engine.",
-  unavailable: "Unavailable",
-  loading: "Checking Docker…",
-  failed: "Docker status could not be read.",
-  switchOn: "Switch on",
-  switchOff: "Switch off",
-  namedOn: "Also Delete Named Volumes: on",
-  namedOff: "Also Delete Named Volumes: off",
-  lastChecked: "Last checked",
-  nextCheck: "Next check",
-  estimated:
-    "Docker does not record when an image or volume was last used; ARC's last-use times are Estimated.",
-} as const;
 const m = dockerStatusMessages;
 
 function when(ms: number): string {
-  return `${new Date(ms).toISOString().replace("T", " ").slice(0, 16)} UTC`;
+  return message(m.utc, {
+    time: new Date(ms).toISOString().replace("T", " ").slice(0, 16),
+  });
 }
 
 export function DockerStatusView({ status }: { status: DockerStatus }) {
@@ -33,20 +22,28 @@ export function DockerStatusView({ status }: { status: DockerStatus }) {
       <p>
         {status.available
           ? m.available
-          : `${m.unavailable}: ${status.message ?? ""}`}
+          : message(m.unavailableWithReason, { reason: status.message ?? "" })}
       </p>
       <p aria-disabled={!status.available}>
-        {status.switch_enabled ? m.switchOn : m.switchOff} ·{" "}
-        {status.named_volumes_enabled ? m.namedOn : m.namedOff}
+        {message(m.switches, {
+          switch: status.switch_enabled ? m.switchOn : m.switchOff,
+          named: status.named_volumes_enabled ? m.namedOn : m.namedOff,
+        })}
       </p>
       {status.last_checked_at_ms !== undefined && (
         <p>
-          {m.lastChecked}: {when(status.last_checked_at_ms)}
+          {message(m.labelled, {
+            label: m.lastChecked,
+            time: when(status.last_checked_at_ms),
+          })}
         </p>
       )}
       {status.next_check_at_ms !== undefined && (
         <p>
-          {m.nextCheck}: {when(status.next_check_at_ms)}
+          {message(m.labelled, {
+            label: m.nextCheck,
+            time: when(status.next_check_at_ms),
+          })}
         </p>
       )}
       <p className="text-muted-foreground">{m.estimated}</p>

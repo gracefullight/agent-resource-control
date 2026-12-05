@@ -1,6 +1,11 @@
 //! Explicit injected source; all startup, routing and supervision is production code.
 //! `ARC_PRESSURE_CONTROL` injects the memory pressure; the optional
 //! `ARC_SWAP_CONTROL` (Phase 4) injects `swap_used_bytes` as decimal bytes.
+//! `ARC_DISK_IO_CONTROL` (Phase 4 traffic polish, TRF-012) injects the host
+//! disk I/O rate as decimal bytes per second: the fixture advances
+//! cumulative `disk_io` counters by that rate over each sample interval, so
+//! the production sampler and classifier measure it. Unset, `disk_io` is
+//! `Unsupported` (never a hold), so no target depends on host disk activity.
 #![allow(dead_code)]
 #[path = "../../src/accept_recovery.rs"]
 mod accept_recovery;
@@ -47,6 +52,7 @@ use arc_core::{
     process_identity::ProcessIdentity,
 };
 use arc_meter::{MeterWorker, NativeSource, SamplingPolicy, SystemSource};
+use arc_platform::DiskIoCounters;
 use std::{io::Read, path::PathBuf, sync::OnceLock, time::Instant};
 
 static CLOCK_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -62,6 +68,20 @@ struct Controlled {
     control: PathBuf,
     /// Phase 4 (contract, wave 1): the optional `ARC_SWAP_CONTROL` file.
     swap: Option<PathBuf>,
+    /// Phase 4 traffic polish: the optional `ARC_DISK_IO_CONTROL` file and
+    /// the injected cumulative counters at the previous sample.
+    disk: Option<(PathBuf, DiskIoCounters, Option<u64>)>,
+}
+
+/// A decimal file of at most 24 bytes, else `None`.
+fn decimal(path: &std::path::Path) -> Option<u64> {
+    let mut bytes = Vec::with_capacity(24);
+    std::fs::File::open(path)
+        .and_then(|file| file.take(24).read_to_end(&mut bytes))
+        .ok()
+        .and_then(|_| std::str::from_utf8(&bytes).ok())
+        .filter(|text| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|text| text.parse::<u64>().ok())
 }
 impl NativeSource for Controlled {
     fn sample(&mut self) -> arc_platform::NativeSample {
@@ -92,20 +112,32 @@ impl NativeSource for Controlled {
         // too: the file holds decimal bytes; anything else reads as Failed.
         // Unset, swap still comes from SystemSource as before.
         if let Some(path) = &self.swap {
-            let mut bytes = Vec::with_capacity(24);
-            let value = std::fs::File::open(path)
-                .and_then(|file| file.take(24).read_to_end(&mut bytes))
-                .ok()
-                .and_then(|_| std::str::from_utf8(&bytes).ok())
-                .filter(|text| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
-                .and_then(|text| text.parse::<u64>().ok());
-            sample.swap_used_bytes = match value {
+            sample.swap_used_bytes = match decimal(path) {
                 Some(value) => Reading::Available { value },
                 None => Reading::Failed {
                     diagnostic: Diagnostic::bounded("injected_source_unavailable"),
                 },
             };
         }
+        // TRF-012: the injected rate advances the written-bytes counter over
+        // this sample's interval; an unreadable file reads as Failed.
+        sample.disk_io = match &mut self.disk {
+            None => Reading::Unsupported {},
+            Some((path, total, last)) => match decimal(path) {
+                Some(rate) => {
+                    let elapsed = last.map_or(0, |last| sample.monotonic_ms.saturating_sub(last));
+                    let bytes = (u128::from(rate) * u128::from(elapsed) / 1000) as u64;
+                    total.bytes_written = total.bytes_written.saturating_add(bytes);
+                    total.operations_written =
+                        total.operations_written.saturating_add(bytes / 4096);
+                    *last = Some(sample.monotonic_ms);
+                    Reading::Available { value: *total }
+                }
+                None => Reading::Failed {
+                    diagnostic: Diagnostic::bounded("injected_source_unavailable"),
+                },
+            },
+        };
         sample
     }
 }
@@ -128,6 +160,15 @@ async fn main() -> std::process::ExitCode {
             system: SystemSource::new(epoch),
             control,
             swap: std::env::var_os("ARC_SWAP_CONTROL").map(PathBuf::from),
+            disk: std::env::var_os("ARC_DISK_IO_CONTROL").map(|path| {
+                let zero = DiskIoCounters {
+                    bytes_read: 0,
+                    bytes_written: 0,
+                    operations_read: 0,
+                    operations_written: 0,
+                };
+                (PathBuf::from(path), zero, None)
+            }),
         },
         ProcessIdentity::capture(std::process::id()).unwrap(),
         epoch,

@@ -28,6 +28,7 @@ mod permit_tests;
 mod plugin_switch;
 mod plugins;
 mod policy;
+mod pressure_alerts;
 mod savings;
 mod sweep;
 mod traffic_diagnostics;

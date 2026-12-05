@@ -3,6 +3,7 @@ pub mod commands;
 pub mod dto;
 pub mod error;
 pub mod lifecycle;
+pub mod tray_labels;
 
 #[cfg(all(test, unix))]
 mod meter_bridge_tests;
@@ -46,6 +47,7 @@ fn install<R: Runtime>(
     native_tray: bool,
 ) -> tauri::Builder<R> {
     builder
+        .manage(tray_labels::TrayLabelState::default())
         .plugin(
             tauri_plugin_opener::Builder::new()
                 .open_js_links_on_click(false)
@@ -91,6 +93,7 @@ fn install<R: Runtime>(
             commands::learning::traffic_decision_history,
             commands::learning::meter_jobs_per_core_hour,
             commands::learning::meter_learning_effect,
+            commands::pressure_alerts::meter_pressure_alerts,
             commands::policy_current,
             commands::policy_job,
             commands::traffic_job_diagnostics,
@@ -101,6 +104,7 @@ fn install<R: Runtime>(
             commands::open_dashboard,
             commands::hide_dashboard,
             commands::quit_desktop,
+            tray_labels::tray_set_labels,
         ])
 }
 

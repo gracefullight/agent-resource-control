@@ -1,8 +1,10 @@
 //! Pure syntax classification. No tool lookup, evaluation, I/O or persistence.
+pub mod admission_facts;
 mod argv;
 pub use argv::{analyze_argv, classify_argv};
 mod budget;
 pub mod catalogue;
+pub mod claims;
 mod compute_location;
 mod lexer;
 mod locality;

@@ -33,6 +33,12 @@ pub enum Class {
     /// contract, written by Lane C through `gc_ledger::outcomes`).
     GcCandidateRevalidated,
     SecurityDenied,
+    /// One deduplicated `notifications.critical_pressure` alert (payload
+    /// reason `pressure_alert`; Phase 4 traffic-polish Lane C).
+    PressureAlert,
+    /// A client connection closed by its reply write limit after it stopped
+    /// reading (payload reason `stalled_connection_closed`; NFR-027).
+    ConnectionClosed,
 }
 
 impl Class {
@@ -58,6 +64,8 @@ impl Class {
             Self::GcDeleteFailed => "gc.delete.failed",
             Self::GcCandidateRevalidated => "gc.candidate.revalidated",
             Self::SecurityDenied => "security.denied",
+            Self::PressureAlert => "resource.pressure.alert",
+            Self::ConnectionClosed => "ipc.connection.closed",
         }
     }
 }

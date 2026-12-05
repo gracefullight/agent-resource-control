@@ -2,7 +2,8 @@
 //! `policy.adaptive_windows` (Lane B) and `meter.trend` (Lane C). Phase 4
 //! learning-and-foreground: the `policy.rollback` compare-and-set (Lane B,
 //! one IMMEDIATE transaction that commits), `meter.jobs_per_core_hour` and
-//! `meter.learning_effect` (Lane C). A daemon without them answers
+//! `meter.learning_effect` (Lane C). Phase 4 traffic polish:
+//! `meter.pressure_alerts` (`arc_storage::pressure_alerts::read`). A daemon without them answers
 //! `UNSUPPORTED_CAPABILITY`.
 //!
 //! Called from `policy_dispatch::dispatch` on the authenticated connection;
@@ -14,7 +15,7 @@ use super::{write, Handler, Input, RuntimeLimits, Value};
 use crate::runtime_metrics::RuntimeMetrics;
 use arc_ipc::{
     learning::{self, rollback},
-    meter::{core_hours, learning_effect, trend},
+    meter::{core_hours, learning_effect, pressure_alerts, trend},
     Request, Response, PROTOCOL_VERSION,
 };
 use std::{sync::Arc, time::Instant};
@@ -28,6 +29,7 @@ pub(crate) enum Query {
     Rollback(rollback::RollbackRequest),
     CoreHours(core_hours::CoreHoursQuery),
     LearningEffect,
+    PressureAlerts,
 }
 
 fn classify(request: &Request) -> Option<Result<Query, &'static str>> {
@@ -50,6 +52,9 @@ fn classify(request: &Request) -> Option<Result<Query, &'static str>> {
         }
         learning_effect::OPERATION_LEARNING_EFFECT => {
             learning_effect::decode_request(&request.payload).map(|()| Query::LearningEffect)
+        }
+        pressure_alerts::OPERATION_PRESSURE_ALERTS => {
+            pressure_alerts::decode_request(&request.payload).map(|()| Query::PressureAlerts)
         }
         _ => return None,
     })
@@ -135,12 +140,16 @@ pub(crate) fn read(
             before_after: learning::effect::read(&tx, now_ms)?,
             savings_estimate: learning::estimate::read(&tx, now_ms)?,
         })),
+        Query::PressureAlerts => json(serde_json::to_value(arc_storage::pressure_alerts::read(
+            &tx,
+        )?)),
         Query::Rollback(_) => unreachable!("committed above"),
     }?;
     drop(tx);
     let limit = match query {
         Query::Trend(_) => trend::MAX_TREND_BYTES,
         Query::LearningEffect => learning_effect::MAX_EFFECT_BYTES,
+        Query::PressureAlerts => pressure_alerts::MAX_ALERTS_BYTES,
         _ => arc_ipc::learning::MAX_READ_BYTES,
     };
     (value.to_string().len() <= limit)
@@ -209,6 +218,20 @@ mod tests {
                 json!({})
             )),
             Some(Ok(Query::LearningEffect))
+        );
+        assert_eq!(
+            classify(&request(
+                pressure_alerts::OPERATION_PRESSURE_ALERTS,
+                serde_json::Value::Null
+            )),
+            Some(Ok(Query::PressureAlerts))
+        );
+        assert_eq!(
+            classify(&request(
+                pressure_alerts::OPERATION_PRESSURE_ALERTS,
+                json!({"limit": 1})
+            )),
+            Some(Err(arc_ipc::ERROR_INVALID_REQUEST))
         );
     }
 }

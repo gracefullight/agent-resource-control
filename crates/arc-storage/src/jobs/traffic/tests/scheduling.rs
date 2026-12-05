@@ -30,7 +30,7 @@ pub(super) fn enqueue_scheduled(
             vendor,
             ..UsageFields::default()
         }),
-        scheduling: Some(SchedulingFields { foreground: signal }),
+        scheduling: Some(SchedulingFields::foreground(signal)),
     };
     match super::super::governor::enqueue(
         c,
@@ -240,9 +240,7 @@ fn signal_is_owner_bound_and_cannot_be_changed_on_retry() {
         project: Some(ProjectKey::try_from(format!("{:064x}", 10)).unwrap()),
         event: None,
         usage: None,
-        scheduling: Some(SchedulingFields {
-            foreground: Signal::Unknown,
-        }),
+        scheduling: Some(SchedulingFields::foreground(Signal::Unknown)),
     };
     let owner = OwnerEvidence::gather(&identity());
     assert!(matches!(
@@ -262,9 +260,7 @@ fn signal_is_owner_bound_and_cannot_be_changed_on_retry() {
         }
     ));
     if let Request::Enqueue { scheduling, .. } = &mut request {
-        *scheduling = Some(SchedulingFields {
-            foreground: Signal::Foreground,
-        });
+        *scheduling = Some(SchedulingFields::foreground(Signal::Foreground));
     }
     assert_eq!(
         super::super::governor::enqueue(

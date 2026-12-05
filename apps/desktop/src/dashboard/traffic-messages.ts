@@ -1,10 +1,19 @@
 import type { DecisionReason } from "@/bridge/policy.types";
+import type { GateReason } from "@/bridge/traffic-polish.types";
 import type {
   AdmissionState,
   TrafficClassification,
 } from "@/bridge/traffic-scripts.generated";
+import {
+  trafficClassMessagesKo,
+  trafficClassWaitMessagesKo,
+  trafficMessagesKo,
+  trafficStateMessagesKo,
+  trafficWaitMessagesKo,
+} from "@/dashboard/traffic-messages.ko";
+import { localized } from "@/locale/localized-catalog";
 
-export const trafficMessages = {
+export const trafficMessagesEn = {
   heading: "Traffic admission",
   loading: "Loading scheduling details…",
   unsupported: "Scheduling details are not supported by this daemon.",
@@ -46,7 +55,12 @@ export const trafficMessages = {
   receivedAt: "Scheduling received by desktop",
   cancelledBeforeStart: "Cancelled · not started",
 };
-export const trafficClassMessages: Record<
+export const trafficMessages = localized(
+  "trafficMessages",
+  trafficMessagesEn,
+  trafficMessagesKo,
+);
+export const trafficClassMessagesEn: Record<
   TrafficClassification["classification"],
   string
 > = {
@@ -59,24 +73,46 @@ export const trafficClassMessages: Record<
   MIXED: "Mixed workload",
   UNKNOWN: "Unresolved workload",
 };
-export const trafficStateMessages: Record<AdmissionState, string> = {
-  QUEUED: trafficMessages.queuedUnknown,
+export const trafficClassMessages = localized(
+  "trafficClassMessages",
+  trafficClassMessagesEn,
+  trafficClassMessagesKo,
+);
+export const trafficStateMessagesEn: Record<AdmissionState, string> = {
+  QUEUED: trafficMessagesEn.queuedUnknown,
   RESERVED: "Permit granted · command start unconfirmed",
   RUNNING: "Running",
-  COMPLETED: trafficMessages.outcome,
+  COMPLETED: trafficMessagesEn.outcome,
   CANCELLED: "Cancelled · execution outcome unconfirmed",
   ABANDONED: "Tracking abandoned · execution outcome unconfirmed",
   UNCONFIRMED: "Admission unconfirmed",
   UNRESERVED: "No local reservation recorded",
 };
-export const trafficWaitMessages: Partial<Record<DecisionReason, string>> = {
+export const trafficStateMessages = localized(
+  "trafficStateMessages",
+  trafficStateMessagesEn,
+  trafficStateMessagesKo,
+);
+// The wait causes. The raw gate reasons arrive only through the decision
+// history; they are listed so a recorded wait is never shown as unknown.
+export type WaitReason =
+  | DecisionReason
+  | Extract<GateReason, "disk_io_pressure" | "resource_conflict">;
+export const trafficWaitMessagesEn: Partial<Record<WaitReason, string>> = {
   memory_pressure: "Waiting for memory",
   fifo: "Waiting for an earlier job",
   class_window: "Waiting for a class slot",
   cpu_budget: "Waiting for shared resources · CPU reservation",
   memory_budget: "Waiting for shared resources · memory reservation",
+  disk_io_pressure: "Waiting for disk activity to settle",
+  resource_conflict: "Waiting for an exclusive resource held by another job",
 };
-export const trafficClassWaitMessages: Partial<
+export const trafficWaitMessages = localized(
+  "trafficWaitMessages",
+  trafficWaitMessagesEn,
+  trafficWaitMessagesKo,
+);
+export const trafficClassWaitMessagesEn: Partial<
   Record<TrafficClassification["classification"], string>
 > = {
   BUILD: "Waiting for another build",
@@ -84,3 +120,8 @@ export const trafficClassWaitMessages: Partial<
   LINT: "Waiting for another lint check",
   TYPECHECK: "Waiting for another typecheck",
 };
+export const trafficClassWaitMessages = localized(
+  "trafficClassWaitMessages",
+  trafficClassWaitMessagesEn,
+  trafficClassWaitMessagesKo,
+);

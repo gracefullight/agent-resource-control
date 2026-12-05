@@ -2,6 +2,11 @@
 // Labels are the SRS 15.5 UI labels; refusal causes follow the SRS 19.3
 // plain-language style and never offer a retry that cannot succeed.
 import type { SetSweepSwitchRequest } from "@/bridge/sweep.types";
+import { labelled, localized } from "@/locale/localized-catalog";
+import {
+  sweeperSwitchLabelsKo,
+  sweeperSwitchMessagesKo,
+} from "@/sweeper/sweeper-switch-messages.ko";
 
 export type WritableSweeperKey = Exclude<
   SetSweepSwitchRequest["key"],
@@ -10,30 +15,47 @@ export type WritableSweeperKey = Exclude<
 
 // SRS 15.5 order. `telemetry.enabled` has its own panel and
 // `sweeper.project_roots` follows the registered folders (read-only here).
-export const SWEEPER_SWITCHES: readonly {
-  key: WritableSweeperKey;
-  label: string;
-}[] = [
-  { key: "sweeper.enabled", label: "Auto Sweep Development Junk" },
-  { key: "sweeper.processes", label: "Kill Orphan Agent Processes" },
-  { key: "sweeper.browsers", label: "Remove Orphan Agent Browsers" },
-  { key: "sweeper.conversations", label: "Delete Old Agent Chat Histories" },
-  { key: "sweeper.worktrees", label: "Delete Abandoned Worktrees" },
-  { key: "sweeper.cache", label: "Clean Rebuildable Caches" },
-  { key: "sweeper.shared_cache", label: "Clean Shared Dependency Caches" },
-  { key: "sweeper.disk_pressure", label: "Sweep More on Low Disk" },
-  { key: "sweeper.scan_only", label: "Scan Only (No Deletion)" },
-  {
-    key: "sweeper.build_artifacts",
-    label: "Delete Stale Build Output (30 days)",
-  },
-  {
-    key: "sweeper.dependency_dirs",
-    label: "Delete Unused Dependencies (90 days)",
-  },
-  { key: "sweeper.docker", label: "Sweep Unused Docker Resources" },
-  { key: "sweeper.docker_named_volumes", label: "Also Delete Named Volumes" },
+export const SWEEPER_SWITCH_KEYS: readonly WritableSweeperKey[] = [
+  "sweeper.enabled",
+  "sweeper.processes",
+  "sweeper.browsers",
+  "sweeper.conversations",
+  "sweeper.worktrees",
+  "sweeper.cache",
+  "sweeper.shared_cache",
+  "sweeper.disk_pressure",
+  "sweeper.scan_only",
+  "sweeper.build_artifacts",
+  "sweeper.dependency_dirs",
+  "sweeper.docker",
+  "sweeper.docker_named_volumes",
 ];
+export const sweeperSwitchLabelsEn: Readonly<
+  Record<WritableSweeperKey, string>
+> = {
+  "sweeper.enabled": "Auto Sweep Development Junk",
+  "sweeper.processes": "Kill Orphan Agent Processes",
+  "sweeper.browsers": "Remove Orphan Agent Browsers",
+  "sweeper.conversations": "Delete Old Agent Chat Histories",
+  "sweeper.worktrees": "Delete Abandoned Worktrees",
+  "sweeper.cache": "Clean Rebuildable Caches",
+  "sweeper.shared_cache": "Clean Shared Dependency Caches",
+  "sweeper.disk_pressure": "Sweep More on Low Disk",
+  "sweeper.scan_only": "Scan Only (No Deletion)",
+  "sweeper.build_artifacts": "Delete Stale Build Output (30 days)",
+  "sweeper.dependency_dirs": "Delete Unused Dependencies (90 days)",
+  "sweeper.docker": "Sweep Unused Docker Resources",
+  "sweeper.docker_named_volumes": "Also Delete Named Volumes",
+};
+const sweeperSwitchLabels = localized(
+  "sweeperSwitchLabels",
+  sweeperSwitchLabelsEn,
+  sweeperSwitchLabelsKo,
+);
+export const SWEEPER_SWITCHES = labelled(
+  SWEEPER_SWITCH_KEYS,
+  sweeperSwitchLabels,
+);
 
 // Turning one of these ON permits permanent deletion. `sweeper.scan_only`
 // ON only stops deletion, so it never needs the first-ON notice.
@@ -41,7 +63,7 @@ export function isDestructiveSweeperKey(key: WritableSweeperKey): boolean {
   return key !== "sweeper.scan_only";
 }
 
-export const SWEEPER_SWITCH_MESSAGES = {
+export const sweeperSwitchMessagesEn = {
   title: "Sweeper Switches",
   intro:
     "Each switch shows the setting ARC has confirmed. A change is shown only after ARC accepts it.",
@@ -84,3 +106,8 @@ export const SWEEPER_SWITCH_MESSAGES = {
   noticeConfirm: "Turn on",
   noticeCancel: "Keep off",
 } as const;
+export const SWEEPER_SWITCH_MESSAGES = localized(
+  "sweeperSwitchMessages",
+  sweeperSwitchMessagesEn,
+  sweeperSwitchMessagesKo,
+);

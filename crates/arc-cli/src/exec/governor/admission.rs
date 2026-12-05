@@ -13,6 +13,14 @@ pub(super) enum Admission {
     },
     /// The daemon had already recorded this run's event key on another job.
     Duplicate,
+    /// TRF-020: this queued job joined its running twin; no permit.
+    Joined {
+        twin: JobId,
+    },
+    /// TRF-021: cancelled before it started; `newer` replaced it.
+    Superseded {
+        newer: JobId,
+    },
 }
 #[derive(Clone, Copy)]
 pub(super) struct AdmissionPeer<'a> {
@@ -196,6 +204,15 @@ where
                         && matches!(&request, JobRequest::Enqueue { event: Some(_), .. }) =>
                 {
                     return Ok(Admission::Duplicate)
+                }
+                // Only a job whose enqueue carried a fingerprint is answered so.
+                JobResult::Joined { twin_job_id } if twin_job_id != *id => {
+                    return Ok(Admission::Joined { twin: twin_job_id })
+                }
+                JobResult::Superseded { newer_job_id } if newer_job_id != *id => {
+                    return Ok(Admission::Superseded {
+                        newer: newer_job_id,
+                    })
                 }
                 JobResult::Cancelled {} => return Err(Failure::Cancelled),
                 JobResult::NotFound {} if waited || matches!(initial, JobRequest::Poll { .. }) => {

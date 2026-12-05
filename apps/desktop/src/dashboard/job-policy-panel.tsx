@@ -2,13 +2,14 @@ import type { ReactNode } from "react";
 import type { PolicyObservation } from "@/bridge/policy.types";
 import { governorMessages } from "@/dashboard/governor-messages";
 import type { GovernorSection } from "@/dashboard/governor-switch-state";
+import { jobPolicyMessages as jm } from "@/dashboard/job-policy-messages";
 import {
   decisionReasonMessages,
   policyMessages as m,
   policyReasonMessages,
 } from "@/dashboard/policy-messages";
 import type { PolicySection } from "@/dashboard/policy-read-state";
-import { desktopErrorMessages } from "@/desktop-messages";
+import { desktopErrorMessages, message } from "@/desktop-messages";
 
 export function policyAnnouncement(
   section: PolicySection,
@@ -50,44 +51,40 @@ function ObservationDetails({
   return (
     <dl className="space-y-1 break-all text-xs">
       <div>
-        <dt>
-          {retained
-            ? "Retained observation availability"
-            : "Observation availability"}
-        </dt>
+        <dt>{retained ? jm.retainedAvailability : jm.availability}</dt>
         <dd>{observation.availability}</dd>
       </div>
       <div>
-        <dt>{retained ? "Retained pressure" : "Pressure"}</dt>
-        <dd>{observation.pressure ?? "Unknown"}</dd>
+        <dt>{retained ? jm.retainedPressure : jm.pressure}</dt>
+        <dd>{observation.pressure ?? jm.unknown}</dd>
       </div>
       <div>
-        <dt>Observation age (ms)</dt>
-        <dd>{age ?? "Unknown"}</dd>
+        <dt>{jm.observationAge}</dt>
+        <dd>{age ?? jm.unknown}</dd>
       </div>
       <div>
-        <dt>Freshness limit (ms)</dt>
-        <dd>{observation.stale_after_ms ?? "Unknown"}</dd>
+        <dt>{jm.freshnessLimit}</dt>
+        <dd>{observation.stale_after_ms ?? jm.unknown}</dd>
       </div>
       <div>
-        <dt>Observed monotonic (ms)</dt>
-        <dd>{observation.observed_monotonic_ms ?? "Unknown"}</dd>
+        <dt>{jm.observedMonotonic}</dt>
+        <dd>{observation.observed_monotonic_ms ?? jm.unknown}</dd>
       </div>
       <div>
-        <dt>Observed Unix (ms)</dt>
-        <dd>{observation.observed_at_ms ?? "Unknown"}</dd>
+        <dt>{jm.observedUnix}</dt>
+        <dd>{observation.observed_at_ms ?? jm.unknown}</dd>
       </div>
       <div>
-        <dt>Sampler identity</dt>
+        <dt>{jm.samplerIdentity}</dt>
         <dd>
           {observation.sampler
             ? JSON.stringify(observation.sampler)
-            : "Unknown"}
+            : jm.unknown}
         </dd>
       </div>
       <div>
-        <dt>Sequence</dt>
-        <dd>{observation.sequence ?? "Unknown"}</dd>
+        <dt>{jm.sequence}</dt>
+        <dd>{observation.sequence ?? jm.unknown}</dd>
       </div>
     </dl>
   );
@@ -134,31 +131,42 @@ export function JobPolicyPanel({
         <p>{m.historicalHold}</p>
       )}
       {result && !decision && (
-        <p>Job decision: {result.decision_availability.replaceAll("_", " ")}</p>
+        <p>
+          {message(jm.jobDecision, {
+            availability: jm.decisionAvailability[result.decision_availability],
+          })}
+        </p>
       )}
       {decision && decision.reason !== "memory_pressure" && (
         <p>
-          Last recorded job decision: {decisionReasonMessages[decision.reason]}
+          {message(jm.lastRecordedDecision, {
+            reason: decisionReasonMessages[decision.reason],
+          })}
         </p>
       )}
       {effective && (
         <>
           <p className="break-all text-xs text-muted-foreground">
-            {retained ? "Last received policy" : "Effective policy"}:{" "}
-            {effective.policy_version} · {effective.profile}
+            {message(retained ? jm.lastReceivedPolicy : jm.effectivePolicy, {
+              version: effective.policy_version,
+              profile: effective.profile,
+            })}
           </p>
           <details>
             <summary className="cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {m.details}
             </summary>
             <p>
-              {retained ? "Last received mode" : "Effective mode"}:{" "}
-              {effective.mode}
+              {message(retained ? jm.lastReceivedMode : jm.effectiveMode, {
+                mode: effective.mode,
+              })}
             </p>
             <p>
               {retained
-                ? `Last received reason: ${effective.reason} (current admission unconfirmed)`
-                : `Effective reason: ${policyReasonMessages[effective.reason]}`}
+                ? message(jm.lastReceivedReason, { reason: effective.reason })
+                : message(jm.effectiveReason, {
+                    reason: policyReasonMessages[effective.reason],
+                  })}
             </p>
             <ObservationDetails
               observation={effective.observation}
@@ -168,8 +176,10 @@ export function JobPolicyPanel({
             {decision && (
               <div className="mt-3">
                 <p>
-                  Recorded job decision · {decision.policy_version} · Unix ms{" "}
-                  {decision.decided_at_ms}
+                  {message(jm.recordedDecision, {
+                    version: decision.policy_version,
+                    ms: decision.decided_at_ms,
+                  })}
                 </p>
                 <ObservationDetails
                   observation={decision.observation}

@@ -81,6 +81,12 @@ pub fn record(
     };
     let consistent = match reason {
         NegotiatedReason::Learning(learning) => learning.projection() == (kind, projected),
+        // Phase 4 traffic polish: only the four decision reasons, each with
+        // the kind of its projection; the audit kinds are never decisions.
+        NegotiatedReason::Gate(gate) => {
+            arc_policy::traffic_gate::GateReason::DECISIONS.contains(&gate)
+                && gate.projection() == (kind, projected)
+        }
         NegotiatedReason::Fairness(_) => false,
         NegotiatedReason::Recorded(_) => true,
     };

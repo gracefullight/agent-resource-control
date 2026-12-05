@@ -54,6 +54,7 @@ fn unsupported(observed_at_ms: Option<u64>, monotonic_ms: u64) -> NativeSample {
         },
         daemon_cpu_core_seconds: Reading::Unsupported {},
         daemon_rss_bytes: Reading::Unsupported {},
+        disk_io: Reading::Unsupported {},
     }
 }
 

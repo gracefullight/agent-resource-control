@@ -3,7 +3,7 @@
 // Settings GC group alike.
 import { Button } from "@/components/ui/button";
 import { SWEEPER_SWITCH_MESSAGES as m } from "@/sweeper/sweeper-switch-messages";
-import { TELEMETRY_FIRST_RUN_MESSAGES as firstRun } from "@/sweeper/telemetry-first-run-panel";
+import { TELEMETRY_FIRST_RUN_MESSAGES as firstRun } from "@/sweeper/telemetry-first-run-messages";
 
 export function SweeperFirstRunNotice({
   onConfirm,

@@ -42,10 +42,10 @@ fn rollup_sweeps_upgrade_handles_absent_and_existing_objects_without_losing_pend
 
         migrate(&mut connection, MIGRATIONS).unwrap();
         assert_eq!(&history(&connection)[..11], old_history.as_slice());
-        assert_eq!(history(&connection).len(), 19);
+        assert_eq!(history(&connection).len(), 20);
         assert_eq!(
             assess_schema(&connection).unwrap().applied_version,
-            Some(19)
+            Some(20)
         );
         let new_roots = roots(&connection);
         assert_eq!(new_roots.len(), 2);

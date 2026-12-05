@@ -7,6 +7,8 @@ mod native;
 mod percentile;
 #[path = "support/runtime.rs"]
 mod runtime;
+#[path = "bounded/stalled_subscriber.rs"]
+mod stalled_subscriber;
 mod support;
 
 use runtime::{assert_closed, receipt, send, Fixture};

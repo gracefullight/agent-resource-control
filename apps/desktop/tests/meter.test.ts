@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { SavingsReport } from "@/bridge/savings.types";
+import type { PressureAlerts } from "@/bridge/traffic-polish.types";
+import { createTrafficPolishClient } from "@/bridge/traffic-polish-client";
 import { MeterReadState } from "@/dashboard/meter-read-state";
 import {
   act,
@@ -862,5 +864,208 @@ describe("Meter learning effect: jobs per core-hour, Estimated savings, before/a
     expect(within(region).queryByRole("table")).toBeNull();
     expect(region.textContent).not.toContain("Estimated from learned model");
     expect(region.getAttribute("aria-busy")).toBe("false");
+  });
+});
+
+// notifications.critical_pressure: the in-app alert beside the Meter's
+// memory pressure line, read through meter_pressure_alerts.
+describe("Resource pressure alert view", () => {
+  const AT = Date.UTC(2026, 10, 30, 12, 34, 56);
+  const CLEARED = Date.UTC(2026, 10, 30, 12, 40, 1);
+  const CONSEQUENCE = "New builds and tests wait; running jobs continue.";
+  const alert = (
+    id: number,
+    at: number,
+    cleared: number | null,
+    resource: "memory" | "disk" = "memory",
+  ) => ({
+    id,
+    resource,
+    level: "critical" as const,
+    transition_at_ms: at,
+    cleared_at_ms: cleared,
+  });
+  class AlertFixture {
+    calls = 0;
+    reply: () => unknown = () => ({
+      schema_version: 1,
+      enabled: true,
+      alerts: [],
+    });
+    client = createTrafficPolishClient(async () => {
+      this.calls++;
+      return { data: await this.reply(), received_at_ms: T };
+    });
+  }
+  const replyWith = (data: PressureAlerts) => () => data;
+  function mountAlerts(alerts: AlertFixture) {
+    const native = new NativeFixture();
+    native.meter = meterReply(meterFixture());
+    const view = render(
+      createElement(DesktopApplication, {
+        client: native.client,
+        trafficPolish: alerts.client,
+        clock: new FakeClock(),
+        visibility: new FakeVisibility(),
+        locale: "en-US",
+        timeZone: "UTC",
+      }),
+    );
+    return { ...view, native };
+  }
+  const metricsOf = (view: ReturnType<typeof mountAlerts>) =>
+    within(view.getByRole("region", { name: "Resource availability" }));
+  const entry = (view: ReturnType<typeof mountAlerts>) =>
+    metricsOf(view).getByRole("status", { name: "Resource pressure alert" });
+  // The Dashboard's own refresh: a new Meter reading with a new receipt time.
+  async function refreshMeter(
+    view: ReturnType<typeof mountAlerts>,
+    receipt: number,
+  ) {
+    view.native.meter = meterReply(nextMeter(meterFixture()), receipt);
+    fireEvent.click(view.getByRole("button", { name: "Refresh status" }));
+    await settle();
+  }
+
+  test("an active alert is one role=status entry with its time and the consequence, never role=alert", async () => {
+    const alerts = new AlertFixture();
+    alerts.reply = replyWith({
+      schema_version: 1,
+      enabled: true,
+      alerts: [alert(2, AT, null)],
+    });
+    const view = mountAlerts(alerts);
+    await settle();
+    expect(alerts.calls).toBe(1);
+    expect(
+      metricsOf(view).getAllByRole("status", {
+        name: "Resource pressure alert",
+      }),
+    ).toHaveLength(1);
+    const text = entry(view).textContent ?? "";
+    expect(text).toMatch(
+      /^Memory pressure became Critical at Nov 30, 2026.*12:34:56.*\./,
+    );
+    expect(text).toContain(CONSEQUENCE);
+    expect(text).not.toContain("Cleared");
+    expect(view.queryAllByRole("alert")).toHaveLength(0);
+    expect(entry(view).getAttribute("role")).toBe("status");
+    // The alert is a separate entry beside the Meter status line.
+    expect(metricsOf(view).getAllByRole("status")).toHaveLength(2);
+  });
+
+  test("a cleared alert states when it cleared and no longer says new work waits", async () => {
+    const alerts = new AlertFixture();
+    alerts.reply = replyWith({
+      schema_version: 1,
+      enabled: true,
+      alerts: [alert(3, AT, CLEARED, "disk")],
+    });
+    const view = mountAlerts(alerts);
+    await settle();
+    const text = entry(view).textContent ?? "";
+    expect(text).toMatch(/^Disk pressure became Critical at Nov 30, 2026/);
+    expect(text).toMatch(/Cleared at Nov 30, 2026.*12:40:01/);
+    expect(text).not.toContain(CONSEQUENCE);
+  });
+
+  test("only the newest alert is shown and an identical refresh adds no live-region change", async () => {
+    const alerts = new AlertFixture();
+    alerts.reply = replyWith({
+      schema_version: 1,
+      enabled: true,
+      alerts: [alert(5, AT, null), alert(4, AT - 60_000, AT - 30_000)],
+    });
+    const view = mountAlerts(alerts);
+    await settle();
+    expect(metricsOf(view).queryByText(/Cleared at/)).toBeNull();
+    const status = entry(view);
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) =>
+      mutations.push(...records),
+    );
+    observer.observe(status, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    try {
+      // A new Meter reading re-reads the alerts; the entry is not repeated.
+      await refreshMeter(view, T + 1);
+      expect(alerts.calls).toBe(2);
+      expect([...mutations, ...observer.takeRecords()]).toHaveLength(0);
+      expect(entry(view)).toBe(status);
+      // The alert clears: the same entry now says when.
+      alerts.reply = replyWith({
+        schema_version: 1,
+        enabled: true,
+        alerts: [alert(5, AT, CLEARED)],
+      });
+      await refreshMeter(view, T + 2);
+      expect(alerts.calls).toBe(3);
+      expect(entry(view).textContent).toContain("Cleared at");
+    } finally {
+      observer.disconnect();
+    }
+  });
+
+  test("no alert renders nothing and an OFF switch renders a quiet note without a status", async () => {
+    const none = new AlertFixture();
+    const quiet = mountAlerts(none);
+    await settle();
+    expect(none.calls).toBe(1);
+    expect(
+      metricsOf(quiet).queryByRole("status", {
+        name: "Resource pressure alert",
+      }),
+    ).toBeNull();
+    expect(metricsOf(quiet).queryByText(/pressure alerts/i)).toBeNull();
+    quiet.unmount();
+
+    const off = new AlertFixture();
+    off.reply = replyWith({
+      schema_version: 1,
+      enabled: false,
+      alerts: [alert(9, AT, null)],
+    });
+    const view = mountAlerts(off);
+    await settle();
+    expect(
+      metricsOf(view).queryByRole("status", {
+        name: "Resource pressure alert",
+      }),
+    ).toBeNull();
+    expect(
+      metricsOf(view).getByText(
+        "Resource pressure alerts are off. No alert is recorded.",
+      ),
+    ).toBeDefined();
+    // An alert recorded earlier is not shown as current while OFF.
+    expect(metricsOf(view).queryByText(/became Critical/)).toBeNull();
+    expect(view.queryAllByRole("alert")).toHaveLength(0);
+  });
+
+  test("a failed read is a quiet note, not a status or alert, and the Meter status stays the only status", async () => {
+    const alerts = new AlertFixture();
+    alerts.reply = () => {
+      throw { code: "unavailable", retryable: true };
+    };
+    const view = mountAlerts(alerts);
+    await settle();
+    expect(alerts.calls).toBe(1);
+    const note = metricsOf(view).getByText(
+      "Pressure alerts could not be read.",
+    );
+    expect(note.getAttribute("role")).toBeNull();
+    expect(metricsOf(view).getAllByRole("status")).toHaveLength(1);
+    expect(view.queryAllByRole("alert")).toHaveLength(0);
+    expect(metricsOf(view).queryByText(CONSEQUENCE)).toBeNull();
+
+    // An invalid reply is a failed read too, never a guessed alert.
+    const invalid = new AlertFixture();
+    invalid.reply = () => ({ schema_version: 1, enabled: true, alerts: null });
+    const second = mountAlerts(invalid);
+    await settle();
+    expect(within(second.container).queryByText(CONSEQUENCE)).toBeNull();
   });
 });

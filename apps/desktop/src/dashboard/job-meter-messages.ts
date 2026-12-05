@@ -2,9 +2,15 @@ import type {
   MissingCoverageReason,
   SummaryAccounting,
 } from "@/bridge/job-meter.types";
+import {
+  jobMeterMessagesKo,
+  missingCoverageMessagesKo,
+  unknownAccountingMessagesKo,
+} from "@/dashboard/job-meter-messages.ko";
+import { localized } from "@/locale/localized-catalog";
 
 // Same English source-of-truth pattern as desktop-messages; no peer diagnostics.
-export const jobMeterMessages = {
+export const jobMeterMessagesEn = {
   title: "Job measurements",
   cpu: "CPU used",
   run: "Run elapsed",
@@ -50,17 +56,28 @@ export const jobMeterMessages = {
   unverified: "Accounting lineage unverified; not additive.",
   announcement: "Job measurements: {state}",
 } as const;
+export const jobMeterMessages = localized(
+  "jobMeterMessages",
+  jobMeterMessagesEn,
+  jobMeterMessagesKo,
+);
 
-export const missingCoverageMessages: Record<MissingCoverageReason, string> = {
-  unobserved_descendants: "Unobserved descendants may be absent",
-  detached_descendants: "Detached descendants are not accounted for",
-  native_usage_unavailable: "Native CPU accounting unavailable",
-  run_duration_unavailable: "Running duration unavailable",
-  lineage_unverified: "Accounting lineage unverified",
-  interrupted: "Accounting interrupted",
-  unsupported: "Native accounting not supported",
-};
-export const unknownAccountingMessages: Record<
+export const missingCoverageMessagesEn: Record<MissingCoverageReason, string> =
+  {
+    unobserved_descendants: "Unobserved descendants may be absent",
+    detached_descendants: "Detached descendants are not accounted for",
+    native_usage_unavailable: "Native CPU accounting unavailable",
+    run_duration_unavailable: "Running duration unavailable",
+    lineage_unverified: "Accounting lineage unverified",
+    interrupted: "Accounting interrupted",
+    unsupported: "Native accounting not supported",
+  };
+export const missingCoverageMessages = localized(
+  "missingCoverageMessages",
+  missingCoverageMessagesEn,
+  missingCoverageMessagesKo,
+);
+export const unknownAccountingMessagesEn: Record<
   Extract<SummaryAccounting, { state: "unknown" }>["reason"],
   string
 > = {
@@ -68,5 +85,10 @@ export const unknownAccountingMessages: Record<
   interrupted: "Accounting interrupted; no terminal measurements recorded.",
   unavailable: "No job measurements recorded.",
   not_terminated: "Waiting for termination accounting.",
-  unsupported: jobMeterMessages.unsupported,
+  unsupported: jobMeterMessagesEn.unsupported,
 };
+export const unknownAccountingMessages = localized(
+  "unknownAccountingMessages",
+  unknownAccountingMessagesEn,
+  unknownAccountingMessagesKo,
+);

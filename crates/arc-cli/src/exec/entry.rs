@@ -1,5 +1,23 @@
 use std::{ffi::OsString, process::ExitCode, time::Instant};
 
+/// The native fixture supplies synthetic facts while exercising this exact run path.
+pub(super) fn run_with_classifier(
+    argv: Vec<OsString>,
+    preserve_environment: bool,
+    now: &dyn Fn() -> Instant,
+    delivery_now: &dyn Fn() -> Instant,
+    classify: &dyn Fn(&[OsString]) -> arc_detector::Classification,
+) -> ExitCode {
+    super::run::run_with_classifier_and_preparation_clock(
+        argv,
+        preserve_environment,
+        now,
+        delivery_now,
+        classify,
+        &Instant::now,
+    )
+}
+
 pub(crate) fn run_with_environment(
     argv: Vec<OsString>,
     preserve_environment: bool,

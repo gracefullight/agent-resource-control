@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   createDesktopClient,
   type DesktopCommand,
@@ -38,7 +38,47 @@ import {
   isSweepSwitchMutation,
   SWEEP_KINDS,
 } from "@/bridge/sweep-contract";
+import { createTrafficPolishClient } from "@/bridge/traffic-polish-client";
+import {
+  GATE_DECISION_REASONS,
+  GATE_REASONS,
+  isGateReason,
+  isNotificationSwitchKey,
+  isPressureAlerts,
+} from "@/bridge/traffic-polish-contract";
 import type { CreditLink, JobDetail, JobLookup } from "@/bridge/types";
+import { decisionSentence } from "@/dashboard/decision-explanation";
+import { negotiatedReasonMessages } from "@/dashboard/decision-explanation-messages";
+import { trafficWaitMessages } from "@/dashboard/traffic-messages";
+// Importing a catalog registers it with the localization registry.
+import { desktopMessages } from "@/desktop-messages";
+import {
+  activeLocale,
+  initializeLocale,
+  intlLocale,
+  resolveLocale,
+} from "@/locale/active-locale";
+import { catalogLeaves, registeredCatalogs } from "@/locale/localized-catalog";
+import "@/dashboard/decision-explanation-messages";
+import "@/dashboard/governor-messages";
+import "@/dashboard/job-meter-messages";
+import "@/dashboard/job-policy-messages";
+import "@/dashboard/learning-effect-messages";
+import "@/dashboard/meter-trend-messages";
+import "@/dashboard/policy-messages";
+import "@/dashboard/pressure-alert-messages";
+import "@/dashboard/savings-messages";
+import "@/dashboard/vendor-resources-messages";
+import "@/plugins/plugins-catalogue-messages";
+import "@/plugins/plugins-messages";
+import "@/plugins/plugins-switch-messages";
+import "@/settings/settings-messages";
+import "@/shell/tray-messages";
+import "@/sweeper/docker-status-messages";
+import "@/sweeper/sweeper-messages";
+import "@/sweeper/sweeper-roots-messages";
+import "@/sweeper/sweeper-switch-messages";
+import "@/sweeper/telemetry-first-run-messages";
 import fixtures from "./fixtures/bridge.json";
 import { registerJobMeterContractCases } from "./fixtures/job-meter-contract-cases";
 import { jobMeterReply } from "./fixtures/job-meter-fixture";
@@ -877,5 +917,408 @@ describe("learning effect bridge contract", () => {
       savings_estimate: { ...reply.savings_estimate, measured: true },
     };
     expect(isLearningEffect(claimed)).toBe(false);
+  });
+});
+
+// Phase 4 traffic-polish contract seam (wave 1): the frozen gate reasons,
+// the notifications.critical_pressure key and the meter.pressure_alerts
+// reply shape the Settings and alert views read.
+describe("phase 4 traffic-polish bridge contract", () => {
+  const alert = (id: number, at: number, cleared: number | null = null) => ({
+    id,
+    resource: "memory",
+    level: "critical",
+    transition_at_ms: at,
+    cleared_at_ms: cleared,
+  });
+  test("the gate reasons are disjoint from the learning reasons and the switch key is not a policy or sweep key", () => {
+    expect(GATE_DECISION_REASONS.every((r) => GATE_REASONS.includes(r))).toBe(
+      true,
+    );
+    for (const reason of GATE_REASONS) {
+      expect(isGateReason(reason)).toBe(true);
+      expect((LEARNING_REASONS as readonly string[]).includes(reason)).toBe(
+        false,
+      );
+    }
+    expect(isGateReason("fifo")).toBe(false);
+    expect(isNotificationSwitchKey("notifications.critical_pressure")).toBe(
+      true,
+    );
+    expect(isSweepSwitchKey("notifications.critical_pressure")).toBe(false);
+    expect(
+      (POLICY_SWITCH_KEYS as readonly string[]).includes(
+        "notifications.critical_pressure",
+      ),
+    ).toBe(false);
+  });
+
+  test("a pressure alert reply is exact, bounded and newest first", () => {
+    const reply = {
+      schema_version: 1,
+      enabled: true,
+      alerts: [alert(2, 20, 25), alert(1, 10)],
+    };
+    expect(isPressureAlerts(reply)).toBe(true);
+    expect(isPressureAlerts({ ...reply, alerts: [] })).toBe(true);
+    expect(
+      isPressureAlerts({ ...reply, alerts: [alert(1, 10), alert(2, 20)] }),
+    ).toBe(false);
+    expect(isPressureAlerts({ ...reply, alerts: [alert(1, 10, 9)] })).toBe(
+      false,
+    );
+    expect(
+      isPressureAlerts({
+        ...reply,
+        alerts: [{ ...alert(1, 10), level: "warning" }],
+      }),
+    ).toBe(false);
+    expect(isPressureAlerts({ ...reply, extra: 1 })).toBe(false);
+    expect(isPressureAlerts({ ...reply, schema_version: 2 })).toBe(false);
+  });
+
+  test("the client transports meter_pressure_alerts verbatim and refuses an invalid reply", async () => {
+    const data = { schema_version: 1 as const, enabled: false, alerts: [] };
+    const calls: unknown[] = [];
+    const client = createTrafficPolishClient(async (command, args) => {
+      calls.push([command, args]);
+      return { data, received_at_ms: 1 };
+    });
+    expect((await client.pressureAlerts()).data).toEqual(data);
+    expect(calls).toEqual([["meter_pressure_alerts", {}]]);
+    const broken = createTrafficPolishClient(async () => ({
+      data: { ...data, alerts: null },
+      received_at_ms: 1,
+    }));
+    await expect(broken.pressureAlerts()).rejects.toMatchObject({
+      code: "invalid_reply",
+    });
+  });
+});
+
+// Phase 4 traffic polish, desktop consumption (notifications.critical_pressure
+// and the four raw gate reasons of traffic.decision_history).
+describe("phase 4 traffic-polish desktop contract", () => {
+  const GATE_KINDS = {
+    disk_io_pressure: "wait",
+    resource_conflict: "wait",
+    coalesced: "reuse",
+    superseded: "cancel",
+  } as const;
+  afterEach(() => initializeLocale({ language: "en-US" }));
+
+  test("traffic.decision_history accepts the four raw gate reasons and labels each in English and Korean", () => {
+    expect<string[]>([...GATE_DECISION_REASONS].sort()).toEqual(
+      Object.keys(GATE_KINDS).sort(),
+    );
+    const history = {
+      schema_version: 1,
+      job_id: A,
+      decisions: GATE_DECISION_REASONS.map((reason, i) => ({
+        index: i + 1,
+        decided_at_ms: i,
+        kind: GATE_KINDS[reason as keyof typeof GATE_KINDS],
+        reason,
+      })),
+      queue_position: null,
+      expected_schedule_ms: null,
+    };
+    expect(isDecisionHistory(history, A)).toBe(true);
+    // A reason that is not a string is still refused.
+    expect(
+      isDecisionHistory(
+        {
+          ...history,
+          decisions: [{ ...history.decisions[0], reason: 7 }],
+        },
+        A,
+      ),
+    ).toBe(false);
+    const english = GATE_DECISION_REASONS.map((reason) =>
+      decisionSentence({
+        index: 1,
+        decided_at_ms: 1,
+        kind: GATE_KINDS[reason as keyof typeof GATE_KINDS],
+        reason,
+      }),
+    );
+    expect(english).toEqual([
+      "Waiting for disk activity to settle",
+      "Waiting for an exclusive resource held by another job",
+      "Joined an identical command that was already running",
+      "Cancelled: a newer identical command replaced it",
+    ]);
+    // Never the "Recorded: reason" fallback and never an underscore id.
+    for (const sentence of english) expect(sentence).not.toMatch(/Recorded|_/);
+    initializeLocale({ language: "ko-KR" });
+    const korean = GATE_DECISION_REASONS.map((reason) =>
+      decisionSentence({
+        index: 1,
+        decided_at_ms: 1,
+        kind: GATE_KINDS[reason as keyof typeof GATE_KINDS],
+        reason,
+      }),
+    );
+    for (const sentence of korean) expect(sentence).toMatch(/[가-힣]/);
+    expect(new Set(korean).size).toBe(4);
+  });
+
+  test("the wait causes cover disk activity and an exclusive resource in English and Korean and never name a credential", () => {
+    expect(trafficWaitMessages.disk_io_pressure).toBe(
+      "Waiting for disk activity to settle",
+    );
+    expect(trafficWaitMessages.resource_conflict).toBe(
+      "Waiting for an exclusive resource held by another job",
+    );
+    expect(negotiatedReasonMessages.disk_io_pressure).toBe(
+      trafficWaitMessages.disk_io_pressure ?? "",
+    );
+    initializeLocale({ language: "ko" });
+    expect(trafficWaitMessages.disk_io_pressure).toBe(
+      "디스크 활동이 잦아들기를 기다리는 중",
+    );
+    expect(trafficWaitMessages.resource_conflict).toMatch(/[가-힣]/);
+    for (const text of [
+      trafficWaitMessages.disk_io_pressure,
+      trafficWaitMessages.resource_conflict,
+    ])
+      expect(text).not.toMatch(/@|password|token|secret|credential/i);
+  });
+
+  test("policy_switch_get and policy_switch_set accept notifications.critical_pressure, default ON, through the policy validators", async () => {
+    const key = "notifications.critical_pressure";
+    expect(isNotificationSwitchKey(key)).toBe(true);
+    expect(isPolicySwitchState({ key, enabled: true, revision: 0 })).toBe(true);
+    // A never-written default is ON, never a guessed OFF.
+    expect(isPolicySwitchState({ key, enabled: false, revision: 0 })).toBe(
+      false,
+    );
+    const calls: unknown[] = [];
+    const client = createLearningClient(async (command, args) => {
+      calls.push([command, args]);
+      if (command === "policy_switch_get")
+        return {
+          data: { switch: { key, enabled: true, revision: 0 } },
+          received_at_ms: 1,
+        };
+      const request = (args as { request: { mutation_id: string } }).request;
+      return {
+        data: {
+          status: "COMMITTED",
+          mutation_id: request.mutation_id,
+          switch: { key, enabled: false, revision: 1, updated_at_ms: 5 },
+          changed: true,
+          replayed: false,
+        },
+        received_at_ms: 1,
+      };
+    });
+    expect((await client.getSwitch(key)).data.switch.enabled).toBe(true);
+    const done = await client.setSwitch({
+      key,
+      enabled: false,
+      expected_revision: 0,
+      mutation_id: `0-${"a".repeat(32)}`,
+    });
+    expect(done.data.status).toBe("COMMITTED");
+    expect(calls.map((c) => (c as string[])[0])).toEqual([
+      "policy_switch_get",
+      "policy_switch_set",
+    ]);
+    // A reply for another key is not this key's reply.
+    const other = createLearningClient(async () => ({
+      data: {
+        switch: { key: "learning.enabled", enabled: true, revision: 0 },
+      },
+      received_at_ms: 1,
+    }));
+    await expect(other.getSwitch(key)).rejects.toMatchObject({
+      code: "invalid_reply",
+    });
+  });
+});
+
+// NFR-020: UI strings are externalized; English is the default and Korean is
+// supported.
+describe("NFR-020 localization catalogs", () => {
+  afterEach(() => initializeLocale({ language: "en-US" }));
+  const placeholders = (text: string) =>
+    [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+  const letters = (text: string) =>
+    /[A-Za-z]/.test(text.replace(/\{\w+\}/g, ""));
+  // Korean text that is deliberately the same as English: product, vendor and
+  // technical names. Every other identical leaf is an untranslated string.
+  const SAME_AS_ENGLISH = new Set([
+    "desktopMessages.productName",
+    "desktopMessages.cpu",
+    "desktopMessages.githubTooltip",
+    "desktopMessages.linkedinTooltip",
+    "governorMessages.label",
+    "effectMetricMessages.queue_wait_ms.unit",
+    "trafficClassMessages.BUILD",
+    "trafficClassMessages.TEST",
+    "trafficClassMessages.LINT",
+    "trafficClassMessages.TYPECHECK",
+    "osLabels.macos",
+    "osLabels.linux",
+    "osLabels.windows",
+    "modeLabels.managed",
+    "modeLabels.rewrite",
+    "modeLabels.guard",
+    "modeLabels.observe",
+    "settingsMessages.gcGroup",
+    "vendorResourcesMessages.cpu",
+    ...[
+      "claude-code",
+      "codex",
+      "cursor",
+      "antigravity",
+      "grok-build",
+      "kiro",
+      "qwen-code",
+      "deepseek-harness",
+      "pi",
+      "command-code",
+      "opencode",
+    ].map((id) => `vendorResourcesMessages.vendorNames.${id}`),
+    "telemetryFirstRunMessages.never[2]",
+    "dockerStatusMessages.utc",
+    "trayMessages.tooltip",
+  ]);
+
+  test("every message module has a Korean catalog registered next to its English one", () => {
+    const names = registeredCatalogs().map((catalog) => catalog.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of [
+      "desktopMessages",
+      "meterMessages",
+      "desktopErrorMessages",
+      "governorMessages",
+      "jobMeterMessages",
+      "learningEffectMessages",
+      "meterTrendMessages",
+      "policyMessages",
+      "trafficMessages",
+      "trafficWaitMessages",
+      "negotiatedReasonMessages",
+      "pluginsCatalogueMessages",
+      "pluginsMessages",
+      "pluginsSwitchMessages",
+      "settingsMessages",
+      "sweeperMessages",
+      "sweeperSwitchMessages",
+      // Literals moved out of components.
+      "jobPolicyMessages",
+      "savingsMessages",
+      "vendorResourcesMessages",
+      "telemetryFirstRunMessages",
+      "sweeperRootsMessages",
+      "dockerStatusMessages",
+      "pressureAlertMessages",
+      "trayMessages",
+    ])
+      expect(names, name).toContain(name);
+  });
+
+  test("every English key has a Korean key and no Korean catalog has an extra key", () => {
+    const problems = catalogLeaves()
+      .filter((leaf) => leaf.en === undefined || leaf.ko === undefined)
+      .map(
+        (leaf) =>
+          `${leaf.catalog}${leaf.path}: ${leaf.en === undefined ? "extra Korean key" : "missing Korean key"}`,
+      );
+    expect(problems).toEqual([]);
+    for (const { catalog, path, en, ko } of catalogLeaves())
+      expect(typeof ko, `${catalog}${path}`).toBe(typeof en);
+  });
+
+  test("every Korean message keeps exactly the placeholders of its English message", () => {
+    const problems: string[] = [];
+    for (const { catalog, path, en, ko } of catalogLeaves()) {
+      if (typeof en !== "string" || typeof ko !== "string") continue;
+      const english = placeholders(en);
+      const korean = placeholders(ko);
+      if (english.join() !== korean.join())
+        problems.push(
+          `${catalog}${path}: {${english.join(",")}} vs {${korean.join(",")}}`,
+        );
+    }
+    expect(problems).toEqual([]);
+    // The check can fail: a dropped or renamed placeholder is a mismatch.
+    expect(placeholders("{count} jobs")).not.toEqual(placeholders("작업"));
+    expect(placeholders("{count} jobs")).not.toEqual(
+      placeholders("작업 {n}개"),
+    );
+  });
+
+  test("Korean text is translated: identical to English only where allowlisted, and Hangul everywhere else", () => {
+    const untranslated: string[] = [];
+    const withoutHangul: string[] = [];
+    for (const { catalog, path, en, ko } of catalogLeaves()) {
+      if (typeof en !== "string" || typeof ko !== "string") continue;
+      if (ko === en) {
+        if (letters(en) && !SAME_AS_ENGLISH.has(`${catalog}${path}`))
+          untranslated.push(`${catalog}${path}: ${en}`);
+        continue;
+      }
+      if (!/[가-힣]/.test(ko) && letters(ko))
+        withoutHangul.push(`${catalog}${path}: ${ko}`);
+    }
+    expect(untranslated).toEqual([]);
+    expect(withoutHangul).toEqual([]);
+    // The allowlist names only leaves that exist and really are identical.
+    const identical = new Set(
+      catalogLeaves()
+        .filter((leaf) => leaf.en === leaf.ko && letters(String(leaf.en)))
+        .map((leaf) => `${leaf.catalog}${leaf.path}`),
+    );
+    for (const entry of SAME_AS_ENGLISH)
+      expect(identical.has(entry), entry).toBe(true);
+  });
+
+  test("the locale resolves from navigator languages: ko and ko-* are Korean and everything else, including unsupported, is English", () => {
+    for (const tag of ["ko", "ko-KR", "KO-kr", "ko_KR", "ko-Hang-KR"])
+      expect(resolveLocale({ language: tag, languages: [tag] }), tag).toBe(
+        "ko",
+      );
+    for (const tag of [
+      "en",
+      "en-US",
+      "en-GB",
+      "fr-FR",
+      "ja-JP",
+      "zh-CN",
+      "kok-IN",
+      "korean",
+      "",
+    ])
+      expect(resolveLocale({ language: tag, languages: [tag] }), tag).toBe(
+        "en",
+      );
+    expect(resolveLocale(undefined)).toBe("en");
+    expect(resolveLocale({})).toBe("en");
+    expect(resolveLocale({ languages: [] })).toBe("en");
+    // The first supported language of the preference list wins.
+    expect(resolveLocale({ languages: ["fr-FR", "ko-KR", "en-US"] })).toBe(
+      "ko",
+    );
+    expect(resolveLocale({ languages: ["en-GB", "ko"] })).toBe("en");
+    expect(resolveLocale({ language: "ko-KR", languages: [] })).toBe("ko");
+  });
+
+  test("the catalogs read the resolved locale and an unsupported locale falls back to English text and en-US formats", () => {
+    expect(initializeLocale({ language: "ko-KR", languages: ["ko-KR"] })).toBe(
+      "ko",
+    );
+    expect(activeLocale()).toBe("ko");
+    expect(intlLocale()).toBe("ko-KR");
+    expect<string>(desktopMessages.dashboard).toBe("대시보드");
+    expect(
+      initializeLocale({ language: "fr-FR", languages: ["fr-FR", "fr"] }),
+    ).toBe("en");
+    expect(intlLocale()).toBe("en-US");
+    expect(desktopMessages.dashboard).toBe("Dashboard");
+    expect(initializeLocale(undefined)).toBe("en");
+    expect(desktopMessages.dashboard).toBe("Dashboard");
   });
 });

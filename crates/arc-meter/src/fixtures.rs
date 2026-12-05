@@ -43,5 +43,6 @@ pub fn sample(monotonic: u64) -> NativeSample {
             value: monotonic as f64 / 100_000.0,
         },
         daemon_rss_bytes: Reading::Available { value: 4096 },
+        disk_io: Reading::Unsupported {},
     }
 }

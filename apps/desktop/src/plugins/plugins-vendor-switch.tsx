@@ -59,9 +59,9 @@ export function PluginsVendorSwitch({
             onCheckedChange={(enabled) => {
               if (!pending) onChange(enabled);
             }}
-            className="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border border-border bg-muted px-1 outline-none data-checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-disabled:opacity-60"
+            className="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border border-input bg-muted px-1 outline-none data-checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-disabled:opacity-60"
           >
-            <Switch.Thumb className="block size-5 rounded-full bg-background shadow-sm data-checked:translate-x-5" />
+            <Switch.Thumb className="block size-5 rounded-full bg-input shadow-sm data-checked:bg-background data-checked:translate-x-5" />
           </Switch.Root>
         )}
       </div>

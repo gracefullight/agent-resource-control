@@ -17,6 +17,12 @@ pub const EARLIEST: u32 = 6;
 /// exactly what it added. Extend this list with every new migration.
 const UNDO: &[(u32, &str)] = &[
     (
+        20,
+        "DROP TABLE job_fingerprints; DROP TABLE job_coalesce_links;
+         DROP TABLE job_output_spools; DROP TABLE job_resource_claims;
+         DROP TABLE pressure_alerts;",
+    ),
+    (
         19,
         "DROP TABLE policy_versions; DROP TABLE policy_explorations;
          DROP TABLE policy_rebuild_costs; DROP TABLE policy_foreground_state;
@@ -218,7 +224,7 @@ mod tests {
         let schema = assess_schema(&connection).unwrap();
         assert_eq!(
             (schema.status, schema.applied_version),
-            (SchemaStatus::Compatible, Some(19))
+            (SchemaStatus::Compatible, Some(20))
         );
         assert_eq!(
             connection

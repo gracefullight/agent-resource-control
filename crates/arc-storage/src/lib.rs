@@ -27,6 +27,7 @@ pub mod meter_core_hours;
 mod migration;
 pub mod plugin_switch;
 pub mod policy;
+pub mod pressure_alerts;
 pub mod project_roots;
 pub mod reaper;
 pub mod request;

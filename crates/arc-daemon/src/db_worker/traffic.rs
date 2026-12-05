@@ -78,6 +78,8 @@ pub(crate) fn execute_observed(
     let provider: &dyn arc_policy::ObservationProvider = reader
         .map(|r| r as &dyn arc_policy::ObservationProvider)
         .unwrap_or(&arc_policy::evaluator::MissingObservation);
+    // Phase 4 traffic polish: Lane B's disk I/O level for this writer call.
+    let _hold = traffic::hold_scope(super::disk_pressure::inputs());
     match op {
         Operation::Head => {
             Value::Head(traffic::queue_head(connection).map(|job| job.map(Box::new)))

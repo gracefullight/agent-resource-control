@@ -12,6 +12,7 @@ use tauri::State;
 
 pub mod learning;
 pub mod plugins;
+pub mod pressure_alerts;
 pub mod savings;
 pub mod sweep;
 pub mod vendor_resources;

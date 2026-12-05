@@ -34,6 +34,8 @@ pub(crate) enum Operation {
     PluginSwitch(PluginSwitch),
     /// `plugins.install.v1.record` (Lane C): one `adapter_installations` row.
     InstallRecord(arc_ipc::plugins::install_record::InstallRecord),
+    /// TRF-020 `traffic.coalesce`, already bound to the verified peer.
+    Coalesce(lanes::coalesce::Query),
 }
 use crate::connection::plugins_switch_dispatch::Input as PluginSwitch;
 use crate::connection::policy_dispatch as lanes;
@@ -91,6 +93,16 @@ fn execute_with_clock(
             connection,
             query,
             traffic::configuration::current().map_err(|_| E::StorageFailure)?,
+            jobs::now(),
+        )
+        .map(Value::Read),
+        Operation::Coalesce(query) => lanes::coalesce::execute(
+            connection,
+            query,
+            provider,
+            super::learning_tuning::current()
+                .unwrap_or_default()
+                .coalesce_spool_max_bytes,
             jobs::now(),
         )
         .map(Value::Read),
@@ -245,6 +257,14 @@ pub(crate) async fn handle(
         Input::DecisionHistory(query) => Operation::DecisionHistory(query),
         Input::Learning(query) => Operation::Learning(query),
         Input::InstallRecord(record) => Operation::InstallRecord(record),
+        Input::Coalesce(query) => {
+            use arc_core::process_identity::{probe_live, IdentityStatus};
+            let observer = query.observer();
+            if observer.pid != peer || probe_live(observer) != IdentityStatus::VerifiedMatch {
+                return Err(arc_ipc::ERROR_INVALID_REQUEST);
+            }
+            Operation::Coalesce(query)
+        }
         Input::Launch(request) | Input::Unspawned(request) => {
             use arc_core::process_identity::{probe_live, IdentityStatus};
             if request.observer.pid != peer

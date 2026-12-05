@@ -61,3 +61,20 @@ fn an_unadvertised_daemon_is_never_asked() {
     assert!(!advertised(&socket, std::process::id()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Phase 4 traffic polish: every frozen decision reason has its label.
+#[test]
+fn every_traffic_polish_decision_reason_has_a_plain_label() {
+    for reason in arc_policy_reasons() {
+        assert!(!words(reason).is_empty(), "{reason}");
+    }
+}
+
+fn arc_policy_reasons() -> [&'static str; 4] {
+    [
+        "disk_io_pressure",
+        "resource_conflict",
+        "coalesced",
+        "superseded",
+    ]
+}

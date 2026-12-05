@@ -6685,6 +6685,25 @@ learned decision is listed under POL-008 (foreground preference), POL-011
 (bandit exploration), POL-012 (rolled-back version), POL-009 (rebuild-cost
 ordering) and POL-014 (host-profile scaling).
 
+Cycle `phase-4-traffic-polish` (seam:
+[contract.md](../../.arc-verify/phase-4-traffic-polish/contract.md))
+adds the evidence for TRF-020, TRF-021, TRF-012, TRF-017, NFR-020,
+NFR-019 and NFR-027 and for the switch row
+`notifications.critical_pressure`. No item is reworded. Its Rust tests run
+built `arcctl` (`exec`, `switch`, `meter pressure-alerts`) or the
+registered bridge commands against a real daemon: `job_identity::…`
+(`arc-cli --test job_identity`, a fixture git repository and an offline
+fixture test runner), `admission_resources::…` and `pressure_alerts::…`
+(`arc-cli`, the pressure fixture daemon whose only injected inputs are the
+native memory and disk I/O samples), `stalled_subscriber::…` (`arc-daemon
+--test bounded`) and `phase4_pressure_alerts::…` (`arc-desktop --test
+registered_commands`). Every job, permit, decision and audit row in them is
+production code. The Bun tests are in existing files. No new admission rule
+signals a running job, adds a permit or a start, or lets an unverifiable
+claim block a job: each hold, coalesce and supersede test counts permits
+and starts, and the TRF-017 negatives show unrecognized flags and a
+Build's exported URL claim nothing.
+
 #### TRF-010 — user foreground work first (§9.11 L982; Phase 4 L3178)
 
 1. **HOST** — a verified foreground job of the user's terminal is admitted
@@ -6704,10 +6723,20 @@ Blocked. Remaining: 3 (EXTERNAL).
 
 #### TRF-012 — new jobs wait under disk I/O pressure (§9.11 L984)
 
-1. **HOST** — new jobs wait while measured disk I/O pressure is high.
+1. **HOST** — new jobs wait while measured disk I/O pressure is high:
+   `admission_resources::trf012_new_build_and_test_wait_under_high_disk_io_and_resume_when_it_drops`
+   (a new Test and Build wait QUEUED with `wait/disk_io_pressure`, no
+   permit and no start, while the running Build exits 0 unsignalled; once
+   the rate drops each is granted and started once) and
+   `admission_resources::trf012_trf017_a_held_job_never_stalls_unrelated_jobs_queued_behind_it`
+   (a Lint queued behind the held Build runs); the native reader:
+   `arc-platform`
+   `macos::disk_io::tests::iokit_disk_io_counters_are_monotonic_across_two_reads_on_this_host`.
+   Only the disk I/O rate is injected; the sampler, classifier, hold and
+   grant are production code.
 2. **EXTERNAL** — disk I/O pressure raised by a real workload on the OS.
 
-Pending. Remaining: 1-2.
+Blocked. Remaining: 2 (EXTERNAL).
 
 #### TRF-014 — start-rate limit and burst handling (§9.11 L986; §9.4 L862)
 
@@ -6728,26 +6757,55 @@ Complete.
 #### TRF-017 — port, test-database and emulator collisions (§9.11 L989)
 
 1. **HOST** — two jobs that would bind the same local port are detected
-   before the second starts.
-2. **HOST** — two jobs that would share one test database are detected.
+   before the second starts:
+   `admission_resources::trf017_port_database_and_simulator_collisions_wait_redacted_and_are_granted_once_on_release`
+   (`wait/resource_conflict`, one `job.queued` audit row naming the kind
+   and the redacted key, granted and started once on release, one permit
+   per job),
+   `admission_resources::trf017_distinct_claims_run_concurrently_and_non_port_flags_or_build_urls_never_wait`
+   (`go test -p`, `cargo test -p`, a Build with `DATABASE_URL` exported
+   and a Lint claim nothing; a distinct port runs concurrently) and
+   `admission_resources::trf012_trf017_a_held_job_never_stalls_unrelated_jobs_queued_behind_it`
+   (a Lint and a claimless Test queued behind the held Test run); the
+   extractor: `arc-detector`
+   `claims::tests::ports_come_from_long_flags_the_short_flag_allowlist_and_port_for_tests`.
+2. **HOST** — two jobs that would share one test database are detected:
+   the same collision test (a credentialed URL; a byte scan of the
+   database, WAL and every `arcctl` output finds no credential) and
+   `arc-detector`
+   `claims::tests::database_urls_normalize_without_credentials_queries_or_fragments`
+   (a password holding `/`, `?` or `#` yields no key and no claim).
 3. **HOST** — two jobs that would share one emulator or simulator are
-   detected.
+   detected: the same collision test (`xcodebuild -destination id=`) and
+   `arc-detector`
+   `claims::tests::devices_come_from_destinations_simctl_adb_flutter_emulator_and_android_serial`.
 
-Pending. Remaining: 1-3.
+Complete.
 
 #### TRF-020 — safe coalescing of identical jobs (§9.11 L992)
 
 1. **HOST** — an identical queued job is coalesced with the running one only
-   when that is proven safe, and its result is delivered to both callers.
+   when that is proven safe, and its result is delivered to both callers:
+   `job_identity::joiner_replays_the_twins_stdout_stderr_and_exit_status`,
+   `job_identity::joiner_starts_no_child_takes_no_permit_and_adds_no_learning_sample`,
+   `job_identity::joiner_falls_back_once_when_the_source_tree_changed`,
+   `job_identity::joiner_falls_back_once_when_the_twins_spool_overflowed`,
+   `job_identity::a_stdin_pipe_job_is_never_coalesced`,
+   `job_identity::a_tree_changed_fallback_never_supersedes_a_check_queued_for_the_current_tree`
+   and `job_identity::an_interrupted_joiner_releases_its_link_and_the_twins_spool`.
 
-Pending. Remaining: 1.
+Complete.
 
 #### TRF-021 — cancel waiting checks invalidated by a code change (§9.11 L993)
 
 1. **HOST** — a queued verification whose inputs a later code change
-   invalidated is cancelled before it starts.
+   invalidated is cancelled before it starts:
+   `job_identity::a_queued_check_is_superseded_by_a_newer_source_tree`
+   (exit 75 with the `SUPERSEDED` notice naming the newer job, no start,
+   `cancel/superseded`), `job_identity::a_running_check_is_never_superseded`
+   and `job_identity::a_queued_build_job_is_never_superseded`.
 
-Pending. Remaining: 1.
+Complete.
 
 #### TRF-022 — backfill by expected completion time (§9.11 L994)
 
@@ -7069,26 +7127,50 @@ Partial. Remaining: 2.
    existing Governor checks and `dashboard.test.ts` "Settings switch-only
    catalogue (AT-GUI-02)" (named switches, `aria-busy`, `role=status`
    announcement).
-2. **HOST** — rendered contrast is verified.
+2. **HOST** — rendered contrast is verified: `governor.test.ts` "WCAG
+   contrast of applied theme tokens (NFR-019 item 2)" ("text pairs meet
+   4.5:1 (WCAG 1.4.3), in the light and the identical dark state",
+   "state-identifying UI boundaries meet 3:1 (WCAG 1.4.11): switch track
+   and thumb, control borders, focus rings", "dark state equals light: no
+   dark: utility, no dark palette, color-scheme is light"), computed from
+   `desktop-theme.css` and the class strings of `src/**/*.tsx`.
 3. **EXTERNAL** — human VoiceOver.
 
-Partial. Remaining: 2-3.
+Blocked. Remaining: 3 (EXTERNAL).
 
 #### NFR-020 — localization (§18 L2444)
 
-1. **HOST** — UI strings are externalized.
-2. **HOST** — English is the default and Korean is supported.
+1. **HOST** — UI strings are externalized: `dashboard.test.ts` "NFR-020
+   localization of the production Dashboard" ("ko-KR: no English catalog
+   text and no un-externalized sentence remains in any view", "ko-KR: the
+   Plugins view shows no English catalog text around the vendor records")
+   and `contracts.test.ts` "NFR-020 localization catalogs"; the tray labels:
+   `phase4_pressure_alerts::phase4_tray_labels_are_set_through_the_registered_command`
+   and `bridge-client.test.ts` "ko-KR sends the Korean labels as one exact
+   tray_set_labels payload".
+2. **HOST** — English is the default and Korean is supported:
+   `contracts.test.ts` "NFR-020 localization catalogs" (key, placeholder
+   and translation parity; "the locale resolves from navigator languages")
+   and `dashboard.test.ts` "%s: Dashboard, the pressure alert and Settings
+   render in the resolved language" (ko-KR, en-US), "an unsupported locale
+   falls back to English text and en-US formats" and "%s: no control
+   chooses the language".
 
-Pending. Remaining: 1-2.
+Complete.
 
 #### NFR-027 — backpressure (§18 L2451)
 
 1. **HOST** — the bounded writer and single-flight clients (existing GV-N08,
    GV-N13).
 2. **HOST** — a slow GUI event subscriber never stalls the scheduler's
-   admissions.
+   admissions:
+   `stalled_subscriber::stalled_subscriber_never_stalls_a_build_admission_and_is_closed_and_audited`
+   (`arc-daemon --test bounded`: a non-reading client fills its socket
+   buffer; meanwhile a built `arcctl exec` Build is granted and exits 0,
+   and the stalled connection is closed by the write limit, counted once in
+   `write_timeouts` and audited once as `stalled_connection_closed`).
 
-Partial. Remaining: 2.
+Complete.
 
 #### G-04 — keep the machine responsive (§1.2 L140)
 
@@ -7166,13 +7248,23 @@ Complete.
 
 #### `notifications.critical_pressure` — Resource Pressure Alerts (§15.5 L2154)
 
-1. **HOST** — default ON on the switch route with compare-and-set.
+1. **HOST** — default ON on the switch route with compare-and-set:
+   `pressure_alerts::seam_the_switch_defaults_on_and_the_alert_read_answers`,
+   `arc-storage`
+   `pressure_alerts::tests::critical_pressure_switch_defaults_on_and_is_a_compare_and_set_with_one_row_per_change`,
+   `phase4_pressure_alerts::phase4_pressure_alert_command_and_switch_are_registered_and_typed`
+   and `dashboard.test.ts` "Resource Pressure Alerts switch" (acknowledged
+   change, refusal rollback, conflict; never 'Not available').
 2. **HOST** — a Critical pressure sample raises an alert when ON and none
-   when OFF.
+   when OFF:
+   `pressure_alerts::critical_pressure_on_records_one_deduplicated_alert_and_clears_it`,
+   `pressure_alerts::critical_pressure_off_records_no_alert_and_on_again_records_the_next`,
+   `phase4_pressure_alerts::phase4_pressure_alert_is_served_through_the_registered_bridge_command`
+   and `meter.test.ts` "Resource pressure alert view".
 3. **EXTERNAL** — an OS-raised Critical event delivered as a system
    notification.
 
-Pending. Remaining: 1-3.
+Blocked. Remaining: 3 (EXTERNAL).
 
 #### `diagnostics.local` — Keep Local Diagnostics (§15.5 L2155)
 

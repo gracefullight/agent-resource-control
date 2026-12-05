@@ -5,13 +5,13 @@ mod hold_unattached;
 mod hook_capture;
 mod job_meter;
 mod pipeline;
-// Compile the same execution implementation into this test fixture so the
-// accounting tests can supply a clock without adding a production CLI switch.
+// The production exec implementation, so tests can supply a clock (no CLI switch).
 #[cfg(not(test))]
 #[allow(dead_code, unused_imports)]
 #[path = "../../src/exec"]
 mod exec {
     mod accounting;
+    mod admission_facts;
     mod births;
     mod capture;
     mod ci_context;
@@ -19,6 +19,7 @@ mod exec {
     mod endpoint_context;
     mod entry;
     mod event_key;
+    mod fingerprint;
     mod governor;
     mod launch;
     mod lifecycle;
@@ -79,8 +80,7 @@ mod exec {
         )
     }
 
-    // Exercise the production run path with an injected preparation clock.
-    // The synthetic elapsed interval surrounds actual endpoint classification.
+    // The production run path with an injected clock around endpoint classification.
     pub(crate) fn delayed_capture_exec(argv: Vec<std::ffi::OsString>) -> std::process::ExitCode {
         use std::{
             cell::Cell,

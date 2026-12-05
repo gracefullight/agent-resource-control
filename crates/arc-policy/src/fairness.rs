@@ -51,6 +51,8 @@ pub enum NegotiatedReason {
     Fairness(FairnessReason),
     /// Phase 4 self-tuning reasons (`learning::LearningReason`).
     Learning(crate::learning::LearningReason),
+    /// Phase 4 traffic-polish reasons (`traffic_gate::GateReason`).
+    Gate(crate::traffic_gate::GateReason),
     Recorded(DecisionReason),
 }
 
@@ -60,6 +62,7 @@ impl NegotiatedReason {
         match self {
             Self::Fairness(reason) => reason.projection().1,
             Self::Learning(reason) => reason.projection().1,
+            Self::Gate(reason) => reason.projection().1,
             Self::Recorded(reason) => reason,
         }
     }

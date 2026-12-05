@@ -85,6 +85,12 @@ pub(crate) enum MeterCommand {
         #[arg(long, required = true)]
         json: bool,
     },
+    /// Read the recorded Critical pressure alerts (Resource Pressure Alerts)
+    PressureAlerts {
+        /// Emit the typed read: the switch and the alerts, newest first
+        #[arg(long, required = true)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -113,6 +119,8 @@ mod job_tree;
 mod job_tree_quality;
 #[path = "meter/learning_effect.rs"]
 mod learning_effect;
+#[path = "meter/pressure_alerts.rs"]
+mod pressure_alerts;
 #[path = "meter/savings.rs"]
 mod savings;
 #[path = "meter/snapshot_traffic.rs"]
@@ -153,6 +161,7 @@ pub(crate) fn dispatch(socket: &Path, command: MeterCommand) -> Result<(), Strin
         } => trend::run(socket, range, end_ms, json),
         MeterCommand::CoreHours { range, end_ms, .. } => core_hours::run(socket, range, end_ms),
         MeterCommand::LearningEffect { .. } => learning_effect::run(socket),
+        MeterCommand::PressureAlerts { .. } => pressure_alerts::run(socket),
         MeterCommand::Summary {
             job: Some(job),
             footprint,

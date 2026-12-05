@@ -79,12 +79,34 @@ pub(super) fn object_tree(value: &Value) -> bool {
         _ => true,
     }
 }
+/// The one array a decoded payload may carry: the exclusive-resource claims
+/// of a job request's negotiated scheduling carrier (Phase 4 traffic polish,
+/// TRF-017), at most `MAX_CLAIMS` flat objects. Every other value of every
+/// payload stays an object tree, as before.
+const CLAIMS: &str = "/request/scheduling/claims";
+fn request_tree(value: &Value) -> bool {
+    let Some(Value::Array(claims)) = value.pointer(CLAIMS) else {
+        return object_tree(value);
+    };
+    if claims.len() > arc_detector::admission_facts::MAX_CLAIMS
+        || !claims
+            .iter()
+            .all(|claim| claim.is_object() && object_tree(claim))
+    {
+        return false;
+    }
+    let mut rest = value.clone();
+    if let Some(slot) = rest.pointer_mut(CLAIMS) {
+        *slot = Value::Null;
+    }
+    object_tree(&rest)
+}
 pub(super) fn decode<T: DeserializeOwned>(
     value: &Value,
     maximum: usize,
 ) -> Result<T, &'static str> {
     if !value.is_object()
-        || !object_tree(value)
+        || !request_tree(value)
         || serde_json::to_vec(value).map_or(true, |bytes| bytes.len() > maximum)
     {
         return Err(ERROR_INVALID_REQUEST);
@@ -221,4 +243,46 @@ pub fn interpret_job(
     let query = decode_job_request(&request.payload).map_err(|_| PolicyReadError::InvalidReply)?;
     let value = response_value(request, response, OPERATION_POLICY_JOB)?;
     decode_job(value, &query.job_id).map_err(|_| PolicyReadError::InvalidReply)
+}
+
+#[cfg(test)]
+mod claims_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// TRF-017: a job request carrying claims decodes on every job route;
+    /// any other array, a nested array or more than `MAX_CLAIMS` claims is
+    /// still refused.
+    #[test]
+    fn only_the_bounded_claims_array_of_a_job_request_is_accepted() {
+        let claim = json!({"kind": "port", "key": "5173"});
+        let request = |claims: Value| {
+            json!({"action": "TRAFFIC", "request": {"action": "ENQUEUE",
+                "classification": {"classification": "TEST", "locality": "HOST_LOCAL",
+                    "reason": "CARGO_TEST", "uncertainty": "NONE"},
+                "job_id": "a".repeat(32), "lineage_context": null,
+                "observer": {"boot_id": "00000000-0000-0000-0000-000000000001",
+                    "pid": 1, "start_token": "1"},
+                "scheduling": {"claims": claims, "foreground": "unknown"}}})
+        };
+        let one = request(json!([claim.clone()]));
+        assert!(crate::governor::decode_job(&one).is_ok());
+        assert!(crate::traffic::long_lease::decode_job(
+            crate::traffic::long_lease::OPERATION_JOB,
+            &one
+        )
+        .is_err_and(|e| e == ERROR_INVALID_REQUEST));
+        let mut other = one.clone();
+        other["request"]["project"] = json!(["x"]);
+        assert!(crate::governor::decode_job(&other).is_err());
+        assert!(
+            crate::governor::decode_job(&request(json!([{"kind": ["port"], "key": "1"}]))).is_err()
+        );
+        assert!(crate::governor::decode_job(&request(json!([claim.clone(), 1]))).is_err());
+        let many: Vec<Value> = (1..=17)
+            .map(|p| json!({"kind": "port", "key": p.to_string()}))
+            .collect();
+        assert!(crate::governor::decode_job(&request(json!(many))).is_err());
+        assert!(decode::<Value>(&json!({"other": [1]}), 1024).is_err());
+    }
 }

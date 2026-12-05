@@ -20,6 +20,7 @@ import {
 } from "@/dashboard/policy-messages";
 import type { DecisionHistorySection } from "@/dashboard/use-decision-history";
 import { message } from "@/desktop-messages";
+import { intlLocale } from "@/locale/active-locale";
 import { formatReclaimedBytes } from "@/sweeper/format-reclaimed-bytes";
 
 const isLearningReason = (reason: string): reason is LearningReason =>
@@ -183,7 +184,7 @@ function expectedTimeRows(evidence?: LearnedEvidence): [string, string][] {
   if (completion === undefined || start === undefined) return [];
   const source: Source =
     evidence?.estimate_basis === "learned" ? "learned" : "default";
-  const time = (ms: number) => new Date(ms).toLocaleString();
+  const time = (ms: number) => new Date(ms).toLocaleString(intlLocale());
   return [
     [m.expectedCompletion, sourced(time(completion), source)],
     [m.waitingStart, time(start)],

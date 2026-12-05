@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   createDesktopClient,
   isJobDetail,
@@ -16,12 +16,18 @@ import type {
   HistoryResult,
 } from "../src/bridge/sweep.types";
 import { createSweepClient } from "../src/bridge/sweep-client";
+import {
+  syncTrayLabels,
+  type TrayInvoke,
+  trayLabels,
+} from "../src/bridge/tray-labels-client";
 import type {
   CreditLink,
   DaemonHealth,
   JobDetail,
   Received,
 } from "../src/bridge/types";
+import { initializeLocale } from "../src/locale/active-locale";
 import { jobMeterFixture, jobMeterReply } from "./fixtures/job-meter-fixture";
 import { coreHours, learningEffect } from "./fixtures/learning-effect-fixture";
 import {
@@ -607,5 +613,93 @@ describe("learning effect bridge client", () => {
       code: "busy",
       retryable: true,
     });
+  });
+});
+
+// NFR-020: the tray labels follow the resolved catalog through the registered
+// tray_set_labels command, once at startup; a failure leaves the English tray.
+describe("tray label localization bridge", () => {
+  afterEach(() => initializeLocale({ language: "en-US" }));
+  const record = () => {
+    const calls: unknown[] = [];
+    const invoke: TrayInvoke = async (command, args) => {
+      calls.push([command, args]);
+      return null;
+    };
+    return { calls, invoke };
+  };
+
+  test("ko-KR sends the Korean labels as one exact tray_set_labels payload", async () => {
+    initializeLocale({ language: "ko-KR", languages: ["ko-KR", "en-US"] });
+    const { calls, invoke } = record();
+    await syncTrayLabels(undefined, invoke);
+    expect(calls).toEqual([
+      [
+        "tray_set_labels",
+        {
+          labels: {
+            open_dashboard: "대시보드 열기",
+            quit_desktop: "데스크톱 종료 (데몬은 계속 실행)",
+            tooltip: "Agent Resource Control",
+          },
+        },
+      ],
+    ]);
+  });
+
+  test("en-US and an unsupported locale send the English defaults the tray already shows", async () => {
+    for (const language of ["en-US", "fr-FR"]) {
+      initializeLocale({ language, languages: [language] });
+      const { calls, invoke } = record();
+      await syncTrayLabels(undefined, invoke);
+      expect(calls, language).toEqual([
+        [
+          "tray_set_labels",
+          {
+            labels: {
+              open_dashboard: "Open Dashboard",
+              quit_desktop: "Quit Desktop (Daemon continues)",
+              tooltip: "Agent Resource Control",
+            },
+          },
+        ],
+      ]);
+    }
+  });
+
+  test("the resolved labels satisfy the native bounds: 1 to 128 characters and no control character", () => {
+    for (const language of ["ko-KR", "en-US"]) {
+      initializeLocale({ language, languages: [language] });
+      for (const label of Object.values(trayLabels())) {
+        expect([...label].length).toBeGreaterThanOrEqual(1);
+        expect([...label].length).toBeLessThanOrEqual(128);
+        for (const character of label) {
+          const code = character.codePointAt(0) ?? 0;
+          expect(code > 0x1f && !(code >= 0x7f && code <= 0x9f)).toBe(true);
+        }
+      }
+    }
+  });
+
+  test("a rejected call is swallowed and an invalid label is never sent", async () => {
+    const rejecting: TrayInvoke = async () => {
+      throw { code: "invalid_request", retryable: false };
+    };
+    await expect(
+      syncTrayLabels(trayLabels(), rejecting),
+    ).resolves.toBeUndefined();
+    const throwing: TrayInvoke = () => {
+      throw new TypeError("no native bridge");
+    };
+    await expect(
+      syncTrayLabels(trayLabels(), throwing),
+    ).resolves.toBeUndefined();
+    const { calls, invoke } = record();
+    const valid = trayLabels();
+    for (const bad of ["", "x".repeat(129), "line\nbreak", "bell\u0007"])
+      await syncTrayLabels({ ...valid, tooltip: bad }, invoke);
+    expect(calls).toEqual([]);
+    await syncTrayLabels({ ...valid, tooltip: "x".repeat(128) }, invoke);
+    expect(calls).toHaveLength(1);
   });
 });

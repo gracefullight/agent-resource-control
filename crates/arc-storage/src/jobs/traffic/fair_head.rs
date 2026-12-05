@@ -22,6 +22,11 @@
 //! `class_window` when the head was queued after it, so "waiting for an
 //! earlier job" is never shown to a job that was passed over.
 //!
+//! Phase 4 traffic polish: an entry the hold check would hold now (TRF-012
+//! disk I/O pressure, TRF-017 resource conflict) never stands at the head or
+//! as a barrier, so a held job never stalls jobs it does not concern. With no
+//! held entry the selection is exactly the one above.
+//!
 //! DEV_SERVER and WATCH long leases (TRF-019) are not in this queue: they
 //! have their own per-class FIFO (`admission::long_lease`), so a held watch
 //! start never stands ahead of a build.
@@ -80,9 +85,9 @@ impl Head {
 
 const FAIR: &str = "SELECT h.sequence FROM (
        SELECT t.project_key AS project, MIN(t.sequence) AS sequence FROM traffic_entries t
-       WHERE t.state='QUEUED' AND t.project_key IS NOT NULL AND t.job_id NOT IN (SELECT id FROM jobs WHERE job_class IN ('DEV_SERVER','WATCH')) AND t.sequence < COALESCE(
+       WHERE t.state='QUEUED' AND t.project_key IS NOT NULL AND t.sequence NOT IN (SELECT value FROM json_each(?2)) AND t.job_id NOT IN (SELECT id FROM jobs WHERE job_class IN ('DEV_SERVER','WATCH')) AND t.sequence < COALESCE(
          (SELECT MIN(n.sequence) FROM traffic_entries n
-          WHERE n.state='QUEUED' AND n.project_key IS NULL AND n.job_id NOT IN (SELECT id FROM jobs WHERE job_class IN ('DEV_SERVER','WATCH'))), 9223372036854775807)
+          WHERE n.state='QUEUED' AND n.project_key IS NULL AND n.sequence NOT IN (SELECT value FROM json_each(?2)) AND n.job_id NOT IN (SELECT id FROM jobs WHERE job_class IN ('DEV_SERVER','WATCH'))), 9223372036854775807)
        GROUP BY t.project_key) h
      JOIN traffic_entries e ON e.sequence=h.sequence JOIN jobs j ON j.id=e.job_id
      WHERE j.job_class=?1
@@ -99,16 +104,19 @@ pub(super) fn select(
     policy_of: &mut dyn FnMut(&str) -> JobResult<Policy>,
     now_ms: u64,
 ) -> JobResult<Head> {
+    let held = super::resource_hold::held_sequences(connection, super::polish::hold_inputs())?;
+    let excluded = serde_json::to_string(&held).map_err(|_| JobError::StorageFailure)?;
     let (earliest, keyed, class): (i64, bool, String) = connection.query_row(
         "SELECT t.sequence, t.project_key IS NOT NULL, j.job_class FROM traffic_entries t
          JOIN jobs j ON j.id=t.job_id WHERE t.state='QUEUED'
+         AND t.sequence NOT IN (SELECT value FROM json_each(?1))
          AND j.job_class NOT IN ('DEV_SERVER','WATCH') ORDER BY t.sequence LIMIT 1",
-        [],
+        [&excluded],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     let head = if keyed {
         connection
-            .query_row(FAIR, [class], |row| row.get::<_, i64>(0))
+            .query_row(FAIR, params![class, excluded], |row| row.get::<_, i64>(0))
             .optional()?
             .ok_or(JobError::StorageFailure)?
     } else {
@@ -121,7 +129,7 @@ pub(super) fn select(
         reason: (head != earliest).then_some(FairnessReason::ProjectFairTurn),
         expected: None,
     };
-    super::scheduling::select(connection, active, policy_of, head, now_ms)
+    super::scheduling::select(connection, active, policy_of, head, &held, now_ms)
 }
 
 /// Store only the bounded terminal observation, alongside the authenticated

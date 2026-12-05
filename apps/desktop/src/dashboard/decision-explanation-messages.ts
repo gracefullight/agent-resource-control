@@ -1,9 +1,15 @@
 // Phase 4 Lane C (MTR-013): plain-language text of a job's recorded
 // decision and its measured evidence, read from traffic_decision_history.
 // The learning and fallback reasons come from policy-messages.ts.
+import {
+  explanationMessagesKo,
+  negotiatedReasonMessagesKo,
+  pressureMessagesKo,
+} from "@/dashboard/decision-explanation-messages.ko";
+import { localized } from "@/locale/localized-catalog";
 
 // Raw negotiated reasons that only the decision-history read carries.
-export const negotiatedReasonMessages: Readonly<Record<string, string>> = {
+export const negotiatedReasonMessagesEn: Readonly<Record<string, string>> = {
   start_rate: "Waiting: job starts are smoothed after a burst",
   project_fair_turn: "Started on a fair turn for its project",
   vendor_fair_turn: "Started on a fair turn for its agent",
@@ -13,9 +19,19 @@ export const negotiatedReasonMessages: Readonly<Record<string, string>> = {
   expected_time_backfill:
     "Started early: expected to finish before the next waiting job could start",
   aged_turn: "Started after waiting its turn",
+  // Phase 4 traffic polish raw gate reasons (GateReason decisions).
+  disk_io_pressure: "Waiting for disk activity to settle",
+  resource_conflict: "Waiting for an exclusive resource held by another job",
+  coalesced: "Joined an identical command that was already running",
+  superseded: "Cancelled: a newer identical command replaced it",
 };
+export const negotiatedReasonMessages = localized(
+  "negotiatedReasonMessages",
+  negotiatedReasonMessagesEn,
+  negotiatedReasonMessagesKo,
+);
 
-export const explanationMessages = {
+export const explanationMessagesEn = {
   heading: "Why this decision",
   details: "Measured evidence",
   recorded: "Recorded decision",
@@ -61,9 +77,19 @@ export const explanationMessages = {
   rebuildCost: "Rebuild cost (CPU, time)",
   unavailable: "The decision history could not be read.",
 } as const;
+export const explanationMessages = localized(
+  "explanationMessages",
+  explanationMessagesEn,
+  explanationMessagesKo,
+);
 
-export const pressureMessages = {
+export const pressureMessagesEn = {
   normal: "Normal",
   warning: "Warning",
   critical: "Critical",
 } as const;
+export const pressureMessages = localized(
+  "pressureMessages",
+  pressureMessagesEn,
+  pressureMessagesKo,
+);

@@ -14,6 +14,7 @@ import {
   desktopMessages,
   message,
 } from "@/desktop-messages";
+import { intlLocale } from "@/locale/active-locale";
 
 export function formatJobMeterValue(
   value: number | null,
@@ -21,7 +22,7 @@ export function formatJobMeterValue(
 ): string {
   if (value === null) return desktopMessages.unknown;
   if (value > 0 && value < 0.001) return `<0.001 ${unit}`;
-  return `${new Intl.NumberFormat("en", { maximumFractionDigits: 3 }).format(value)} ${unit}`;
+  return `${new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 3 }).format(value)} ${unit}`;
 }
 function quality(report: JobMeterReport): string {
   const reason = report.missing_coverage
@@ -49,7 +50,7 @@ export function jobMeterAnnouncement(section: JobMeterSection): string {
   return state ? message(m.announcement, { state }) : "";
 }
 const focusClass =
-  "w-fit max-w-full cursor-pointer rounded-sm underline decoration-border underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "w-fit max-w-full cursor-pointer rounded-sm underline decoration-input underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const exact = (v: number | null, unit: string) =>
   v === null ? desktopMessages.unknown : `${v} ${unit}`;
 const process = (p: JobProcessIdentity) =>

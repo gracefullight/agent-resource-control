@@ -4,8 +4,16 @@ import type {
   LearningReason,
   PolicyReason,
 } from "@/bridge/policy.types";
+import {
+  decisionReasonMessagesKo,
+  fallbackReasonMessagesKo,
+  learningReasonMessagesKo,
+  policyMessagesKo,
+  policyReasonMessagesKo,
+} from "@/dashboard/policy-messages.ko";
+import { localized } from "@/locale/localized-catalog";
 
-export const policyMessages = {
+export const policyMessagesEn = {
   heading: "Memory admission",
   waiting: "Waiting for memory",
   recovery:
@@ -20,7 +28,12 @@ export const policyMessages = {
     "Last recorded decision: waiting for memory. This does not confirm a current hold.",
   details: "Policy and observation details",
 };
-export const policyReasonMessages: Record<PolicyReason, string> = {
+export const policyMessages = localized(
+  "policyMessages",
+  policyMessagesEn,
+  policyMessagesKo,
+);
+export const policyReasonMessagesEn: Record<PolicyReason, string> = {
   pressure_normal: "Fresh memory reading: Normal",
   pressure_warning: "Fresh memory reading: Warning",
   memory_critical: "Fresh memory reading: Critical",
@@ -33,7 +46,12 @@ export const policyReasonMessages: Record<PolicyReason, string> = {
   sampler_mismatch: "Memory sampler identity mismatch",
   clock_invalid: "Memory observation clock invalid",
 };
-export const decisionReasonMessages: Record<DecisionReason, string> = {
+export const policyReasonMessages = localized(
+  "policyReasonMessages",
+  policyReasonMessagesEn,
+  policyReasonMessagesKo,
+);
+export const decisionReasonMessagesEn: Record<DecisionReason, string> = {
   memory_pressure: "Waiting for memory",
   fifo: "Waiting for an earlier job",
   class_window: "Waiting for a class slot",
@@ -47,9 +65,14 @@ export const decisionReasonMessages: Record<DecisionReason, string> = {
   unsupported: "Unsupported workload bypass",
   cancelled: "Cancelled",
 };
+export const decisionReasonMessages = localized(
+  "decisionReasonMessages",
+  decisionReasonMessagesEn,
+  decisionReasonMessagesKo,
+);
 // Phase 4 self-tuning (contract, wave 1): the raw decision-history reasons
 // of learned decisions and why the static safe policy was used.
-export const learningReasonMessages: Record<LearningReason, string> = {
+export const learningReasonMessagesEn: Record<LearningReason, string> = {
   learned_estimate: "Started with a memory estimate learned from earlier runs",
   window_shrunk:
     "Waiting for a slot because fewer of these jobs can run at once",
@@ -75,7 +98,12 @@ export const learningReasonMessages: Record<LearningReason, string> = {
   rebuild_cost_ordered:
     "Caches that take longer to rebuild are cleaned up later",
 };
-export const fallbackReasonMessages: Record<FallbackReason, string> = {
+export const learningReasonMessages = localized(
+  "learningReasonMessages",
+  learningReasonMessagesEn,
+  learningReasonMessagesKo,
+);
+export const fallbackReasonMessagesEn: Record<FallbackReason, string> = {
   under_prediction_critical:
     "A job used more memory than predicted while memory was critical",
   failure_rate_regression: "More recent jobs failed than before",
@@ -84,3 +112,8 @@ export const fallbackReasonMessages: Record<FallbackReason, string> = {
   foreground_wait_regression:
     "Your foreground work waited longer after a change",
 };
+export const fallbackReasonMessages = localized(
+  "fallbackReasonMessages",
+  fallbackReasonMessagesEn,
+  fallbackReasonMessagesKo,
+);

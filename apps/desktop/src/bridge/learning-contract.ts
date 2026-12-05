@@ -11,6 +11,7 @@ import type {
   TrendResult,
 } from "@/bridge/learning.types";
 import { isLearnedEvidence } from "@/bridge/policy-contract";
+import { isNotificationSwitchKey } from "@/bridge/traffic-polish-contract";
 
 const record = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
@@ -35,8 +36,13 @@ export const POLICY_SWITCH_KEYS: readonly PolicySwitchKey[] = [
   "traffic.start_rate_control",
   "learning.enabled",
 ];
+// policy_switch_get/policy_switch_set also serve notifications.critical_pressure
+// (default ON like every POLICY key); it is not one of the POLICY keys itself.
 export function isPolicySwitchKey(v: unknown): v is PolicySwitchKey {
-  return typeof v === "string" && (POLICY_SWITCH_KEYS as string[]).includes(v);
+  return (
+    (typeof v === "string" && (POLICY_SWITCH_KEYS as string[]).includes(v)) ||
+    isNotificationSwitchKey(v)
+  );
 }
 // Every POLICY key defaults ON (SRS 15.5).
 export function isPolicySwitchState(v: unknown): v is PolicySwitchState {

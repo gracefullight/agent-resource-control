@@ -4,10 +4,22 @@ import type {
   Phase,
   SpawnReason,
 } from "@/bridge/types";
+import {
+  desktopErrorMessagesKo,
+  desktopMessagesKo,
+  meterMessagesKo,
+  observationMessagesKo,
+  phaseMessagesKo,
+  reasonMessagesKo,
+  spawnReasonMessagesKo,
+} from "@/desktop-messages.ko";
+import { localized } from "@/locale/localized-catalog";
 
-// English is the fallback locale. Keep whole messages and named placeholders so
-// another locale can change word order without changing components or the wire.
-export const desktopMessages = {
+// English is the default catalog and the fallback; `desktop-messages.ko.ts`
+// holds the Korean one, typed against these shapes. Keep whole messages and
+// named placeholders so a locale can change word order without changing
+// components or the wire.
+export const desktopMessagesEn = {
   productName: "Agent Resource Control",
   dashboard: "Dashboard",
   about: "About / Credits",
@@ -115,8 +127,13 @@ export const desktopMessages = {
   openerError: "The link could not be opened. Try again.",
   shellError: "The desktop action could not be completed. Try again.",
 } as const;
+export const desktopMessages = localized(
+  "desktopMessages",
+  desktopMessagesEn,
+  desktopMessagesKo,
+);
 
-export const meterMessages = {
+export const meterMessagesEn = {
   host: "Host",
   daemon: "ARC daemon",
   scope:
@@ -184,8 +201,13 @@ export const meterMessages = {
   accounting: "CPU accounting: process lifetime",
   restart: "Daemon restarted · new accounting window",
 } as const;
+export const meterMessages = localized(
+  "meterMessages",
+  meterMessagesEn,
+  meterMessagesKo,
+);
 
-export const desktopErrorMessages: Record<ErrorCode, string> = {
+export const desktopErrorMessagesEn: Record<ErrorCode, string> = {
   unavailable: "Daemon could not be reached.",
   uncertain: "The daemon did not reply before the deadline.",
   busy: "A status request is already in progress.",
@@ -198,21 +220,31 @@ export const desktopErrorMessages: Record<ErrorCode, string> = {
   local: "Status could not be retrieved.",
   cancelled: "The status request was cancelled.",
   unsupported: "This status is not supported by the connected daemon.",
-  opener_failed: desktopMessages.openerError,
+  opener_failed: desktopMessagesEn.openerError,
   window_unavailable: "The desktop window is unavailable.",
 };
+export const desktopErrorMessages = localized(
+  "desktopErrorMessages",
+  desktopErrorMessagesEn,
+  desktopErrorMessagesKo,
+);
 
-export const phaseMessages: Record<Phase, string> = {
+export const phaseMessagesEn: Record<Phase, string> = {
   REGISTERED: "Starting · last recorded",
   LAUNCHING: "Starting · last recorded",
   RUNNING: "Running · last recorded",
   COMPLETED: "Completed · last recorded",
   SIGNALED: "Signaled · last recorded",
   SPAWN_FAILED: "Spawn failed · last recorded",
-  OUTCOME_UNKNOWN: desktopMessages.outcomeUnknown,
+  OUTCOME_UNKNOWN: desktopMessagesEn.outcomeUnknown,
 };
+export const phaseMessages = localized(
+  "phaseMessages",
+  phaseMessagesEn,
+  phaseMessagesKo,
+);
 
-export const reasonMessages: Record<LifecycleReason, string> = {
+export const reasonMessagesEn: Record<LifecycleReason, string> = {
   NONE: "No identity observation recorded",
   REGISTERED_NOT_CLAIMED: "Launch not yet claimed",
   CLAIMED_NOT_ATTACHED: "Launch claimed; child not attached",
@@ -226,16 +258,26 @@ export const reasonMessages: Record<LifecycleReason, string> = {
   OBSERVED_SIGNAL: "Signal termination recorded",
   OBSERVED_SPAWN_FAILURE: "Spawn failure recorded",
 };
+export const reasonMessages = localized(
+  "reasonMessages",
+  reasonMessagesEn,
+  reasonMessagesKo,
+);
 
-export const spawnReasonMessages: Record<SpawnReason, string> = {
+export const spawnReasonMessagesEn: Record<SpawnReason, string> = {
   NOT_FOUND: "Executable not found",
   PERMISSION_DENIED: "Permission denied",
   INVALID_INPUT: "Invalid launch input",
   RESOURCE_UNAVAILABLE: "Launch resource unavailable",
   OTHER: "Other recorded spawn error",
 };
+export const spawnReasonMessages = localized(
+  "spawnReasonMessages",
+  spawnReasonMessagesEn,
+  spawnReasonMessagesKo,
+);
 
-export const observationMessages = {
+export const observationMessagesEn = {
   OBSERVER: "Observer",
   CHILD: "Child",
   NONE: "No target",
@@ -245,6 +287,11 @@ export const observationMessages = {
   INDETERMINATE: "Indeterminate",
   NOT_ATTACHED: "Not attached",
 } as const;
+export const observationMessages = localized(
+  "observationMessages",
+  observationMessagesEn,
+  observationMessagesKo,
+);
 
 export function message(
   template: string,

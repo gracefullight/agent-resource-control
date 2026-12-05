@@ -32,13 +32,19 @@ fn invalid() -> DesktopError {
     DesktopError::new(ErrorCode::InvalidRequest)
 }
 
+/// The switches the `policy_switch_*` commands serve: the POLICY keys and,
+/// since the Phase 4 traffic-polish contract, `notifications.critical_pressure`.
+fn served(key: GovernorSwitchKey) -> bool {
+    GovernorSwitchKey::POLICY.contains(&key) || GovernorSwitchKey::NOTIFICATIONS.contains(&key)
+}
+
 impl DesktopBridge {
-    /// Read one `GovernorSwitchKey::POLICY` switch.
+    /// Read one served switch (`POLICY` or `NOTIFICATIONS`).
     pub async fn policy_switch_get_async(
         &self,
         key: GovernorSwitchKey,
     ) -> Result<Received<GovernorSwitchReadResult>, DesktopError> {
-        if !GovernorSwitchKey::POLICY.contains(&key) {
+        if !served(key) {
             return Err(invalid());
         }
         let query = GetGovernorSwitchRequest {
@@ -58,12 +64,12 @@ impl DesktopBridge {
         .await
     }
 
-    /// Change one `GovernorSwitchKey::POLICY` switch by compare-and-set.
+    /// Change one served switch by compare-and-set.
     pub async fn policy_switch_set_async(
         &self,
         request: SetGovernorSwitchRequest,
     ) -> Result<Received<GovernorMutationResult>, DesktopError> {
-        if !GovernorSwitchKey::POLICY.contains(&request.key) || !request.is_valid() {
+        if !served(request.key) || !request.is_valid() {
             return Err(invalid());
         }
         self.blocking(move |bridge| {

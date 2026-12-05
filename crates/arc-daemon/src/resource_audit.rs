@@ -176,22 +176,30 @@ fn disk(value: Option<&DiskPressure>) -> Observation {
     }
 }
 
+/// The pressure observer (with a Meter) and the stalled-connection audit
+/// (NFR-027, always): one task, one cadence.
 pub(super) fn start(
     client: &DbClient,
     reader: Option<SnapshotReader>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let reader = reader?;
     let client = client.clone();
     Some(tokio::spawn(async move {
         let mut recorder = Recorder::new();
+        let mut alerts = crate::db_worker::pressure_alert::Recorder::new();
+        let mut stalled = audit::StalledAuditor::new();
         loop {
-            if let Some(snapshot) = reader.snapshot() {
+            if let Some(snapshot) = reader.as_ref().and_then(SnapshotReader::snapshot) {
                 if snapshot.age_ms <= snapshot.cadence.stale_after_ms {
                     if let Some(at) = snapshot.sampled_at_ms {
                         let host = &snapshot.host;
                         recorder.observe(
                             "memory",
                             memory(host.memory_pressure.reading.value()),
+                            at,
+                        );
+                        alerts.observe(
+                            host.memory_pressure.reading.value(),
+                            host.filesystem.pressure.reading.value(),
                             at,
                         );
                         recorder.observe(
@@ -205,11 +213,19 @@ pub(super) fn start(
             if !recorder.flush(&client).await {
                 return;
             }
+            if !alerts.flush(&client).await || !stalled.flush(&client).await {
+                return;
+            }
             // Wake for the next reading, or earlier for a due retry.
             let now = Instant::now();
-            let wake = recorder
-                .next_attempt(now)
-                .map_or(now + CADENCE, |at| at.min(now + CADENCE));
+            let wake = [
+                recorder.next_attempt(now),
+                alerts.next_attempt(now),
+                stalled.next_attempt(&client, now),
+            ]
+            .into_iter()
+            .flatten()
+            .fold(now + CADENCE, Instant::min);
             tokio::time::sleep_until(tokio::time::Instant::from_std(
                 wake.max(now + Duration::from_millis(1)),
             ))

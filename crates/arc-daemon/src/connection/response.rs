@@ -33,7 +33,7 @@ pub(super) async fn respond(
             match transport::write_response(stream, &fallback, deadline).await {
                 Ok(()) => metrics.increment(Counter::FramesCompleted),
                 Err(error) if error.kind() == io::ErrorKind::TimedOut => {
-                    metrics.increment(Counter::WriteTimeouts)
+                    super::stalled::closed(metrics)
                 }
                 Err(_) => {}
             }
@@ -41,7 +41,7 @@ pub(super) async fn respond(
         }
         Err(error) => {
             if error.kind() == io::ErrorKind::TimedOut {
-                metrics.increment(Counter::WriteTimeouts);
+                super::stalled::closed(metrics);
             }
             false
         }

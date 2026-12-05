@@ -11,12 +11,10 @@ import {
   isFirstRunAcknowledged,
   rememberFirstRunAcknowledged,
 } from "@/sweeper/first-run-acknowledgement";
+import { TELEMETRY_FIRST_RUN_MESSAGES } from "@/sweeper/telemetry-first-run-messages";
 import { TelemetryFirstRunPanel } from "@/sweeper/telemetry-first-run-panel";
 
-const m = {
-  saved: "Your choice is saved. Change it any time in Sweeper & Privacy.",
-  dismiss: "Dismiss",
-} as const;
+const m = TELEMETRY_FIRST_RUN_MESSAGES;
 
 export interface TelemetryFirstRunGateProps {
   sweep: SweepClient;

@@ -1,5 +1,10 @@
 // Phase 4 Lane C (MTR-011): text of the Meter trend chart.
 import type { TrendRange } from "@/bridge/learning.types";
+import {
+  meterTrendMessagesKo,
+  trendRangeMessagesKo,
+} from "@/dashboard/meter-trend-messages.ko";
+import { localized } from "@/locale/localized-catalog";
 
 export const TREND_RANGE_ORDER: readonly TrendRange[] = [
   "hour",
@@ -8,7 +13,7 @@ export const TREND_RANGE_ORDER: readonly TrendRange[] = [
   "month",
 ];
 
-export const trendRangeMessages: Readonly<
+export const trendRangeMessagesEn: Readonly<
   Record<TrendRange, { label: string; help: string }>
 > = {
   hour: { label: "Hour", help: "Last hour: 60 one-minute buckets" },
@@ -16,8 +21,13 @@ export const trendRangeMessages: Readonly<
   week: { label: "Week", help: "Last week: 7 one-day buckets" },
   month: { label: "Month", help: "Last month: 30 one-day buckets" },
 };
+export const trendRangeMessages = localized(
+  "trendRangeMessages",
+  trendRangeMessagesEn,
+  trendRangeMessagesKo,
+);
 
-export const meterTrendMessages = {
+export const meterTrendMessagesEn = {
   heading: "Usage trend",
   rangeGroup: "Trend range",
   series:
@@ -38,3 +48,8 @@ export const meterTrendMessages = {
   noData: "No data",
   unknown: "Unknown",
 } as const;
+export const meterTrendMessages = localized(
+  "meterTrendMessages",
+  meterTrendMessagesEn,
+  meterTrendMessagesKo,
+);

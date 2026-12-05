@@ -1,4 +1,8 @@
 //! Types for the separately negotiated scheduling extension.
+use arc_detector::admission_facts::valid_claims;
+pub use arc_detector::admission_facts::{
+    JobFingerprint, ResourceClaim, ResourceKind, SourceTreeIdentity,
+};
 use serde::{Deserialize, Serialize};
 
 pub const CAPABILITY: &str = "traffic.scheduling.v1";
@@ -17,10 +21,38 @@ pub enum ForegroundSignal {
 /// Wire carrier for `JobRequest::Enqueue.scheduling`. A client sends it only
 /// after the peer advertises `CAPABILITY`; an absent carrier means the request
 /// keeps protocol-1 ordering, exactly like `Unknown`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Phase 4 traffic polish (contract
+/// `.arc-verify/phase-4-traffic-polish/contract.md`): the job fingerprint
+/// (TRF-020/TRF-021) and the exclusive-resource claims (TRF-017) ride on
+/// the same carrier and are omitted when absent, so a carrier without them
+/// keeps its earlier bytes. An absent fingerprint is never coalesced or
+/// superseded; no claim never waits for a resource.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SchedulingFields {
     pub foreground: ForegroundSignal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<Box<JobFingerprint>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<ResourceClaim>,
+}
+
+impl SchedulingFields {
+    /// The carrier of a request that sends only the foreground signal.
+    pub fn foreground(foreground: ForegroundSignal) -> Self {
+        Self {
+            foreground,
+            fingerprint: None,
+            claims: Vec::new(),
+        }
+    }
+    pub fn is_valid(&self) -> bool {
+        self.fingerprint
+            .as_deref()
+            .is_none_or(JobFingerprint::is_valid)
+            && valid_claims(&self.claims)
+    }
 }
 
 #[cfg(test)]
@@ -54,7 +86,7 @@ mod tests {
             ForegroundSignal::Background,
             ForegroundSignal::Unknown,
         ] {
-            let request = enqueue(Some(SchedulingFields { foreground }));
+            let request = enqueue(Some(SchedulingFields::foreground(foreground)));
             let wire = serde_json::to_value(&request).unwrap();
             assert_eq!(wire["scheduling"], json!({ "foreground": foreground }));
             assert_eq!(serde_json::from_value::<JobRequest>(wire).unwrap(), request);

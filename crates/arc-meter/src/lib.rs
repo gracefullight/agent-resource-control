@@ -3,6 +3,7 @@ use arc_core::meter::{SamplingCadence, SamplingMode};
 
 pub mod attribution;
 mod cpu;
+pub mod disk_io;
 pub mod job_tree;
 mod snapshot;
 mod worker;

@@ -41,6 +41,9 @@ pub(crate) fn execute(
     let provider: &dyn ObservationProvider = reader
         .map(|r| r as &dyn ObservationProvider)
         .unwrap_or(&arc_policy::evaluator::MissingObservation);
+    // Phase 4 traffic polish: Lane B's disk I/O level for this writer call,
+    // as on the Traffic path (`db_worker::traffic::execute_observed`).
+    let _hold = arc_storage::jobs::traffic::hold_scope(super::super::disk_pressure::inputs());
     match operation {
         Operation::Get(query) => {
             let tx = connection.transaction()?;

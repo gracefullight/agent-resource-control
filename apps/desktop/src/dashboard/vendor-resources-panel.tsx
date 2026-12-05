@@ -4,49 +4,32 @@ import type {
 } from "@/bridge/vendor-resources.types";
 import { RecordedTime } from "@/components/recorded-time";
 import type { RecordedSection } from "@/dashboard/desktop-refresh-state";
+import { vendorResourcesMessages } from "@/dashboard/vendor-resources-messages";
+import { message } from "@/desktop-messages";
+import { intlLocale } from "@/locale/active-locale";
 
-const names: Record<string, string> = {
-  "claude-code": "Claude Code",
-  codex: "Codex",
-  cursor: "Cursor",
-  antigravity: "Antigravity",
-  "grok-build": "Grok Build",
-  kiro: "Kiro",
-  "qwen-code": "Qwen Code",
-  "deepseek-harness": "DeepSeek Harness",
-  pi: "Pi",
-  "command-code": "Command Code",
-  opencode: "OpenCode",
-  none: "No vendor attribution",
-};
-const basis: Record<string, string> = {
-  tree_samples: "process-tree samples",
-  waited_rusage: "waited process usage",
-  tree_samples_and_waited_rusage:
-    "process-tree samples and waited process usage",
-};
-const unavailableReason: Record<string, string> = {
-  no_eligible_jobs: "no eligible jobs",
-  no_recorded_report: "no report recorded",
-  not_sampled: "no samples recorded",
-};
+const m = vendorResourcesMessages;
+const lookup = (table: Readonly<Record<string, string>>, id: string) =>
+  table[id] ?? id;
 // A partial CPU value is a lower bound on the total, so it is never rounded
 // up and a tiny one is not shown as "<0.01", which would read as an upper
 // bound. A complete value is the recorded total, rounded to two decimals.
 export function formatCoreSeconds(metric: VendorMetric): string {
   const value = metric.value;
-  if (value === null) return "Unavailable";
+  if (value === null) return m.unavailable;
   if (metric.availability === "partial") {
-    if (value > 0 && value < 0.01) return "More than 0 core·s";
+    if (value > 0 && value < 0.01) return m.moreThanZero;
     // Multiplication can round a value just below a hundredth up to it.
     // The validated value is nonnegative and at most MAX_SAFE_INTEGER, so its
     // string for values >= 0.01 is decimal rather than exponential notation.
     const [whole, fraction = ""] = value.toString().split(".");
-    return `At least ${whole}.${fraction.padEnd(2, "0").slice(0, 2)} core·s`;
+    return message(m.atLeast, {
+      value: `${whole}.${fraction.padEnd(2, "0").slice(0, 2)}`,
+    });
   }
   return value > 0 && value < 0.01
-    ? "<0.01 core·s"
-    : `${value.toFixed(2)} core·s`;
+    ? m.lessThanCoreSeconds
+    : message(m.coreSeconds, { value: value.toFixed(2) });
 }
 
 function Metric({
@@ -56,27 +39,30 @@ function Metric({
 }: {
   label: string;
   metric: VendorMetric;
-  unit: string;
+  unit: "core_seconds" | "bytes";
 }) {
   const value =
-    unit === "core·s"
+    unit === "core_seconds"
       ? formatCoreSeconds(metric)
       : metric.value === null
-        ? "Unavailable"
-        : `${metric.value.toLocaleString("en-US")} ${unit}`;
+        ? m.unavailable
+        : message(m.bytes, {
+            value: metric.value.toLocaleString(intlLocale()),
+          });
+  const detail = [
+    m.availability[metric.availability],
+    ...(metric.reason ? [lookup(m.reasons, metric.reason)] : []),
+    message(m.eligible, {
+      measured: metric.measured_jobs,
+      eligible: metric.eligible_jobs,
+    }),
+    lookup(m.basis, metric.basis),
+  ].join(" · ");
   return (
     <div>
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="font-medium">{value}</dd>
-      <dd className="text-xs text-muted-foreground">
-        {metric.availability === "partial"
-          ? "Partial · lower bound"
-          : metric.availability === "complete"
-            ? "Complete"
-            : "Unavailable"}
-        {metric.reason ? ` · ${unavailableReason[metric.reason]}` : ""}
-        {` · ${metric.measured_jobs} of ${metric.eligible_jobs} eligible jobs · ${basis[metric.basis]}`}
-      </dd>
+      <dd className="text-xs text-muted-foreground">{detail}</dd>
     </div>
   );
 }
@@ -90,83 +76,69 @@ export function VendorResourcesPanel({
   return (
     <section aria-labelledby="vendor-resources-heading" className="mt-5">
       <h3 id="vendor-resources-heading" className="font-medium">
-        Local resource use by vendor
+        {m.heading}
       </h3>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Active sessions: Unavailable · session state was not observed
-      </p>
+      <p className="mt-1 text-xs text-muted-foreground">{m.activeSessions}</p>
       {section.error && (
         <p className="mt-1 text-sm">
-          {section.error.code === "unsupported"
-            ? "Unavailable on this daemon"
-            : "Vendor resource use unavailable"}
-          {section.stale ? " · Stale" : ""}
+          {[
+            section.error.code === "unsupported" ? m.unsupported : m.failed,
+            ...(section.stale ? [m.stale] : []),
+          ].join(" · ")}
         </p>
       )}
       {!data && !section.error && (
         <p className="mt-1 text-sm">
-          {section.loading ? "Loading" : "Unavailable"}
+          {section.loading ? m.loading : m.unavailable}
         </p>
       )}
       {data && (
         <>
-          {section.stale && !section.error && <p className="text-sm">Stale</p>}
+          {section.stale && !section.error && (
+            <p className="text-sm">{m.stale}</p>
+          )}
           <div className="mt-2 text-xs text-muted-foreground">
-            <p>
-              Jobs registered in this range (start inclusive, end exclusive):
-            </p>
+            <p>{m.rangeHelp}</p>
             <div>
-              From{" "}
-              <RecordedTime
-                label="Vendor usage range start"
-                milliseconds={data.from_ms}
-              />
+              {m.from}{" "}
+              <RecordedTime label={m.rangeStart} milliseconds={data.from_ms} />
             </div>
             <div>
-              To{" "}
-              <RecordedTime
-                label="Vendor usage range end"
-                milliseconds={data.to_ms}
-              />
+              {m.to}{" "}
+              <RecordedTime label={m.rangeEnd} milliseconds={data.to_ms} />
             </div>
-            <p>
-              CPU and writes sum canonical root jobs; nested jobs are counted
-              without adding their usage again. Remote jobs are excluded.
-            </p>
-            <p>
-              Sampled peak memory is the largest per-job peak, not a concurrent
-              total.
-            </p>
-            <p>Remote jobs excluded: {data.remote_jobs}</p>
+            <p>{m.sumHelp}</p>
+            <p>{m.peakHelp}</p>
+            <p>{message(m.remoteJobs, { count: data.remote_jobs })}</p>
           </div>
           {data.groups.length === 0 && (
-            <p className="mt-3 text-sm">
-              No local jobs recorded in this range.
-            </p>
+            <p className="mt-3 text-sm">{m.noJobs}</p>
           )}
           {data.groups.map((group) => (
             <section
               key={group.vendor}
               className="mt-4"
-              aria-label={names[group.vendor]}
+              aria-label={lookup(m.vendorNames, group.vendor)}
             >
               <h4 className="text-sm font-medium">
-                {names[group.vendor]} · {group.jobs}{" "}
-                {group.jobs === 1 ? "job" : "jobs"}
+                {message(group.jobs === 1 ? m.vendorJobsOne : m.vendorJobs, {
+                  name: lookup(m.vendorNames, group.vendor),
+                  count: group.jobs,
+                })}
               </h4>
               <dl className="mt-2 grid gap-4 sm:grid-cols-3">
                 <Metric
-                  label="CPU"
+                  label={m.cpu}
                   metric={group.cpu_core_seconds}
-                  unit="core·s"
+                  unit="core_seconds"
                 />
                 <Metric
-                  label="Sampled peak memory"
+                  label={m.memoryPeak}
                   metric={group.memory_peak_bytes}
                   unit="bytes"
                 />
                 <Metric
-                  label="Cumulative disk writes"
+                  label={m.diskWrites}
                   metric={group.disk_write_bytes}
                   unit="bytes"
                 />

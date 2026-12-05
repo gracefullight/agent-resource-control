@@ -78,6 +78,18 @@ pub struct PolicyTuning {
     /// [B, POL-009] Measured producing jobs before a learned rebuild cost
     /// orders cleanup.
     pub rebuild_cost_min_samples: u32,
+    // Phase 4 traffic-polish keys (contract
+    // `.arc-verify/phase-4-traffic-polish/contract.md`; owner lane in
+    // brackets). Lanes only read them.
+    /// [B, TRF-012] Host disk I/O rate (read + written bytes per second)
+    /// at or above which pressure is High and new Build and Test admissions wait.
+    pub disk_io_high_bytes_per_sec: u64,
+    /// [B, TRF-012] Rate at or below which High pressure returns to Normal
+    /// (hysteresis); at most `disk_io_high_bytes_per_sec`.
+    pub disk_io_normal_bytes_per_sec: u64,
+    /// [A, TRF-020] Bytes of stdout plus stderr a coalesced twin's per-job
+    /// spool keeps; beyond it the spool overflows and joiners run their own.
+    pub coalesce_spool_max_bytes: u64,
 }
 
 impl Default for PolicyTuning {
@@ -109,6 +121,9 @@ impl Default for PolicyTuning {
             host_logical_cores: None,
             host_memory_bytes: None,
             rebuild_cost_min_samples: 3,
+            disk_io_high_bytes_per_sec: 512 * 1024 * 1024,
+            disk_io_normal_bytes_per_sec: 256 * 1024 * 1024,
+            coalesce_spool_max_bytes: 64 * 1024 * 1024,
         }
     }
 }
@@ -148,6 +163,9 @@ impl PolicyTuning {
             && self.host_logical_cores.is_none_or(|n| n >= 1)
             && self.host_memory_bytes.is_none_or(|n| n >= 1)
             && self.rebuild_cost_min_samples >= 1
+            && self.disk_io_normal_bytes_per_sec >= 1
+            && self.disk_io_normal_bytes_per_sec <= self.disk_io_high_bytes_per_sec
+            && self.coalesce_spool_max_bytes >= 1
     }
 
     /// The host profile this file presents, if any (POL-014).
@@ -212,7 +230,10 @@ mod tests {
             "exploration_seed": 18446744073709551615,
             "exploration_confidence_threshold": 0.999999999999,
             "host_logical_cores": 4294967295, "host_memory_bytes": 18446744073709551615,
-            "rebuild_cost_min_samples": 4294967295}"#;
+            "rebuild_cost_min_samples": 4294967295,
+            "disk_io_high_bytes_per_sec": 18446744073709551615,
+            "disk_io_normal_bytes_per_sec": 18446744073709551615,
+            "coalesce_spool_max_bytes": 18446744073709551615}"#;
         assert!(full.len() <= MAX_TUNING_BYTES, "{}", full.len());
         let tuning = PolicyTuning::from_json(full).unwrap();
         assert_eq!(tuning.exploration_seed, u64::MAX);
@@ -235,6 +256,9 @@ mod tests {
             br#"{"host_logical_cores": 8}"#,
             br#"{"host_logical_cores": 0, "host_memory_bytes": 1}"#,
             br#"{"rebuild_cost_min_samples": 0}"#,
+            br#"{"disk_io_normal_bytes_per_sec": 0}"#,
+            br#"{"disk_io_high_bytes_per_sec": 1, "disk_io_normal_bytes_per_sec": 2}"#,
+            br#"{"coalesce_spool_max_bytes": 0}"#,
         ] {
             assert_eq!(PolicyTuning::from_json(invalid), Err(PolicyTuning::INVALID));
         }

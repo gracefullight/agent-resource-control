@@ -24,6 +24,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The pre-traffic-polish entry the unit tests drive: no admission facts.
+#[cfg(test)]
 pub(super) fn prepare(
     socket: &Path,
     id: &JobId,
@@ -32,6 +34,46 @@ pub(super) fn prepare(
     deadline: Instant,
     signals: &Signals,
 ) -> Result<Mode, Failure> {
+    let facts = super::admission_facts::AdmissionFacts::default();
+    match prepare_with_facts(
+        socket,
+        id,
+        observer,
+        classification,
+        facts,
+        deadline,
+        signals,
+    )? {
+        Prepared::Mode(mode) => Ok(*mode),
+        Prepared::Joined { .. } | Prepared::Superseded { .. } => Err(Failure::InvalidReply),
+    }
+}
+
+/// The outcome of preparation: an admission mode, or a TRF-020/TRF-021
+/// answer for a job whose enqueue carried a fingerprint. Neither holds a
+/// permit; the daemon already took the job out of the queue.
+pub(super) enum Prepared {
+    Mode(Box<Mode>),
+    Joined { twin: JobId, continuity: Continuity },
+    Superseded { newer: JobId },
+}
+
+impl Prepared {
+    fn boxed(mode: Mode) -> Self {
+        Self::Mode(Box::new(mode))
+    }
+}
+
+/// [`prepare`] carrying the Phase 4 traffic-polish admission facts.
+pub(super) fn prepare_with_facts(
+    socket: &Path,
+    id: &JobId,
+    observer: &ProcessIdentity,
+    classification: arc_ipc::Classification,
+    facts: super::admission_facts::AdmissionFacts,
+    deadline: Instant,
+    signals: &Signals,
+) -> Result<Prepared, Failure> {
     use arc_detector::Reason;
     // A compound's negotiated record is job-scoped; its conservative admission
     // and every existing request retain the protocol-1 projection.
@@ -86,7 +128,8 @@ pub(super) fn prepare(
                     | Reason::PythonUnittest
             ))
     {
-        return traffic::prepare(socket, id, observer, classification, deadline, signals);
+        return traffic::prepare(socket, id, observer, classification, deadline, signals)
+            .map(Prepared::boxed);
     }
     let cancelled = || signals.interrupted();
     let negotiated = match route {
@@ -148,6 +191,7 @@ pub(super) fn prepare(
                 deadline,
                 signals,
             )
+            .map(Prepared::boxed)
         }
         Err(Failure::Unavailable | Failure::Uncertain | Failure::Busy) => {
             return traffic::prepare(
@@ -158,6 +202,7 @@ pub(super) fn prepare(
                 deadline,
                 signals,
             )
+            .map(Prepared::boxed)
         }
         Err(error) => return Err(error),
         Ok(value) => {
@@ -206,9 +251,7 @@ pub(super) fn prepare(
                 daemon.pid,
                 arc_ipc::traffic::scheduling::ADVERTISEMENT,
             )
-            .then(|| arc_ipc::traffic::scheduling::SchedulingFields {
-                foreground: super::terminal::foreground(),
-            })
+            .then(|| facts.scheduling(super::terminal::foreground()))
         }),
     };
     super::launch::before_enqueue(&json!({"request":enqueue}), &cancelled)?;
@@ -226,7 +269,16 @@ pub(super) fn prepare(
         deadline,
         &cancelled,
     );
-    match result {
+    let mode = match result {
+        Ok(Admission::Joined { twin }) => {
+            // Like a duplicate delivery: no queue entry or permit remains.
+            witness.discard();
+            return Ok(Prepared::Joined { twin, continuity });
+        }
+        Ok(Admission::Superseded { newer }) => {
+            witness.discard();
+            return Ok(Prepared::Superseded { newer });
+        }
         Ok(Admission::Reserved {
             generation,
             context,
@@ -282,7 +334,8 @@ pub(super) fn prepare(
             });
             Err(error)
         }
-    }
+    };
+    mode.map(Prepared::boxed)
 }
 
 fn preparation_fallback(
@@ -357,7 +410,10 @@ pub(super) fn repoll(
     };
     *mode = match admission {
         // A poll carries no event key, so it is never a duplicate delivery.
-        Admission::Unconfirmed | Admission::Duplicate => {
+        Admission::Unconfirmed
+        | Admission::Duplicate
+        | Admission::Joined { .. }
+        | Admission::Superseded { .. } => {
             *mode = Mode::Unreserved {
                 waited: prior_waited,
                 witness,

@@ -43,6 +43,8 @@ pub(crate) enum Input {
     /// `plugins.install.v1.record` (Lane C), answered with [`Value::Read`].
     #[allow(dead_code)]
     InstallRecord(arc_ipc::plugins::install_record::InstallRecord),
+    /// TRF-020 `traffic.coalesce` (`coalesce_dispatch.rs`), answered with [`Value::Read`].
+    Coalesce(coalesce::Query),
 }
 pub(crate) type Fence = (Instant, Box<dyn Send>);
 pub(crate) enum Value {
@@ -82,6 +84,7 @@ pub(crate) async fn dispatch(
         || savings::dispatch(stream, request, limits, handler, metrics).await
         || decision_history::dispatch(stream, request, limits, handler, metrics).await
         || learning::dispatch(stream, request, limits, handler, metrics).await
+        || coalesce::dispatch(stream, request, limits, handler, metrics).await
     {
         return true;
     }
@@ -278,7 +281,7 @@ pub(super) async fn write(
         }
         Err(error) => {
             if error.kind() == std::io::ErrorKind::TimedOut {
-                metrics.increment(Counter::WriteTimeouts);
+                super::stalled::closed(metrics);
             }
             false
         }
@@ -289,6 +292,8 @@ pub(super) async fn write(
 #[path = "policy_dispatch_tests.rs"]
 mod tests;
 
+#[path = "coalesce_dispatch.rs"]
+pub(crate) mod coalesce;
 #[path = "decision_history_dispatch.rs"]
 pub(crate) mod decision_history;
 #[path = "traffic_diagnostics_dispatch.rs"]

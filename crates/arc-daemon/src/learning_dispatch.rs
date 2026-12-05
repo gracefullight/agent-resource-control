@@ -1,5 +1,9 @@
 //! Phase 4 typed reads (contract, wave 1): `policy.learning_stats` (Lane A),
-//! `policy.adaptive_windows` (Lane B) and `meter.trend` (Lane C).
+//! `policy.adaptive_windows` (Lane B) and `meter.trend` (Lane C). Phase 4
+//! learning-and-foreground: the `policy.rollback` compare-and-set (Lane B,
+//! one IMMEDIATE transaction that commits), `meter.jobs_per_core_hour` and
+//! `meter.learning_effect` (Lane C). A daemon without them answers
+//! `UNSUPPORTED_CAPABILITY`.
 //!
 //! Called from `policy_dispatch::dispatch` on the authenticated connection;
 //! each read runs on the single SQLite writer as `Input::Learning` through
@@ -8,7 +12,11 @@
 //! builds the reply. This file only decodes and routes.
 use super::{write, Handler, Input, RuntimeLimits, Value};
 use crate::runtime_metrics::RuntimeMetrics;
-use arc_ipc::{learning, meter::trend, Request, Response, PROTOCOL_VERSION};
+use arc_ipc::{
+    learning::{self, rollback},
+    meter::{core_hours, learning_effect, trend},
+    Request, Response, PROTOCOL_VERSION,
+};
 use std::{sync::Arc, time::Instant};
 use tokio::net::UnixStream;
 
@@ -17,6 +25,9 @@ pub(crate) enum Query {
     LearningStats,
     AdaptiveWindows,
     Trend(trend::TrendQuery),
+    Rollback(rollback::RollbackRequest),
+    CoreHours(core_hours::CoreHoursQuery),
+    LearningEffect,
 }
 
 fn classify(request: &Request) -> Option<Result<Query, &'static str>> {
@@ -31,6 +42,15 @@ fn classify(request: &Request) -> Option<Result<Query, &'static str>> {
             learning::decode_request(&request.payload).map(|()| Query::AdaptiveWindows)
         }
         trend::OPERATION_METER_TREND => trend::decode_query(&request.payload).map(Query::Trend),
+        rollback::OPERATION_POLICY_ROLLBACK => {
+            rollback::decode_request(&request.payload).map(Query::Rollback)
+        }
+        core_hours::OPERATION_JOBS_PER_CORE_HOUR => {
+            core_hours::decode_query(&request.payload).map(Query::CoreHours)
+        }
+        learning_effect::OPERATION_LEARNING_EFFECT => {
+            learning_effect::decode_request(&request.payload).map(|()| Query::LearningEffect)
+        }
         _ => return None,
     })
 }
@@ -82,8 +102,18 @@ pub(crate) fn read(
     policy: &arc_traffic::Policy,
     now_ms: u64,
 ) -> Result<serde_json::Value, arc_storage::jobs::JobError> {
-    use arc_storage::{adaptive_windows, jobs::JobError, learning, learning_stats, rollup_trend};
+    use arc_storage::{
+        adaptive_windows, jobs::JobError, learning, learning_stats, meter_core_hours, rollup_trend,
+    };
     let json = |value: Result<serde_json::Value, _>| value.map_err(|_| JobError::StorageFailure);
+    if let Query::Rollback(request) = query {
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let value = json(serde_json::to_value(learning::versions::rollback(
+            &tx, &request, now_ms,
+        )?))?;
+        tx.commit()?;
+        return Ok(value);
+    }
     let tx = connection.transaction()?;
     let value = match query {
         Query::LearningStats => {
@@ -99,10 +129,18 @@ pub(crate) fn read(
             )?))
         }
         Query::Trend(query) => json(serde_json::to_value(rollup_trend::read(&tx, &query)?)),
+        Query::CoreHours(query) => json(serde_json::to_value(meter_core_hours::read(&tx, &query)?)),
+        Query::LearningEffect => json(serde_json::to_value(learning_effect::LearningEffect {
+            schema_version: learning_effect::SCHEMA_VERSION,
+            before_after: learning::effect::read(&tx, now_ms)?,
+            savings_estimate: learning::estimate::read(&tx, now_ms)?,
+        })),
+        Query::Rollback(_) => unreachable!("committed above"),
     }?;
     drop(tx);
     let limit = match query {
         Query::Trend(_) => trend::MAX_TREND_BYTES,
+        Query::LearningEffect => learning_effect::MAX_EFFECT_BYTES,
         _ => arc_ipc::learning::MAX_READ_BYTES,
     };
     (value.to_string().len() <= limit)
@@ -122,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_three_phase_4_reads_are_routed_here() {
+    fn only_the_phase_4_learning_operations_are_routed_here() {
         assert_eq!(
             classify(&request(learning::OPERATION_LEARNING_STATS, json!({}))),
             Some(Ok(Query::LearningStats))
@@ -149,5 +187,28 @@ mod tests {
             Some(Ok(Query::Trend(_)))
         ));
         assert_eq!(classify(&request("meter.usage_summary", json!({}))), None);
+        assert_eq!(
+            classify(&request(
+                rollback::OPERATION_POLICY_ROLLBACK,
+                json!({"expected_version": 0})
+            )),
+            Some(Ok(Query::Rollback(rollback::RollbackRequest {
+                expected_version: 0
+            })))
+        );
+        assert!(matches!(
+            classify(&request(
+                core_hours::OPERATION_JOBS_PER_CORE_HOUR,
+                json!({"range": "day", "end_ms": 2_000_000_000_000u64})
+            )),
+            Some(Ok(Query::CoreHours(_)))
+        ));
+        assert_eq!(
+            classify(&request(
+                learning_effect::OPERATION_LEARNING_EFFECT,
+                json!({})
+            )),
+            Some(Ok(Query::LearningEffect))
+        );
     }
 }

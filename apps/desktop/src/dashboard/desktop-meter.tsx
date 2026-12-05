@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { MeterMeasurement, MeterSnapshot } from "@/bridge/meter.types";
 import type { SavingsReport } from "@/bridge/savings.types";
 import type { VendorResources } from "@/bridge/vendor-resources.types";
@@ -115,11 +116,15 @@ interface DesktopMeterProps extends TimeFormat {
   section: MeterSection;
   vendorResources: RecordedSection<VendorResources>;
   savings: RecordedSection<SavingsReport>;
+  // Phase 4 learning effect (MTR-017, MTR-016, POL-013), rendered below the
+  // measured Savings panel and never inside it.
+  learningEffect?: ReactNode;
 }
 export function DesktopMeter({
   section,
   vendorResources,
   savings,
+  learningEffect,
   ...format
 }: DesktopMeterProps) {
   const s = section.value?.data;
@@ -320,6 +325,7 @@ export function DesktopMeter({
       </section>
       <VendorResourcesPanel section={vendorResources} />
       <SavingsPanel section={savings} />
+      {learningEffect}
       <dl className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-3">
         {[
           m.disk,

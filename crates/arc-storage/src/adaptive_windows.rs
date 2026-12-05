@@ -24,7 +24,7 @@
 mod store;
 
 use crate::{
-    jobs::JobResult,
+    jobs::{JobError, JobResult},
     learning::{
         admission::Context,
         observe::{Completion, RunningSample},
@@ -40,6 +40,7 @@ use arc_traffic::{Policy, TrafficClass};
 use rusqlite::Connection;
 
 pub use store::Stored;
+pub(crate) use store::{host as stored_host, host_columns};
 
 /// The static (L0) class window. Class windows are compiled constants: the
 /// daemon's explicit Traffic configuration changes only the budget and the
@@ -162,8 +163,45 @@ pub fn on_completion(connection: &Connection, completion: &Completion<'_>) -> Jo
         .flatten();
     (audit.estimate_memory_bytes, audit.p95_memory_bytes) = store::estimates(connection, &key)?;
     store::change(connection, &stored, size, reason, fallback, now)?;
+    // POL-012 item 2: each learned step is a new learned policy version; a
+    // return to L0 is not a learned version.
+    if learned_step(reason) {
+        let changed = store::load(connection, &key)?.ok_or(JobError::StorageFailure)?;
+        let (before, after) = crate::learning::versions::record(connection, &changed, now)?;
+        audit.policy_version_before = before;
+        audit.policy_version_after = Some(after);
+    }
+    audit.host_profile = crate::learning::host_profile();
     crate::learning::audit(connection, reason, &audit, now)?;
     store::prune(connection, &key)
+}
+
+fn learned_step(reason: LearningReason) -> bool {
+    matches!(
+        reason,
+        LearningReason::WindowGrown | LearningReason::WindowShrunk
+    )
+}
+
+/// Completed observed runs of the signature (the adaptive sample count).
+pub(crate) fn sample_count(connection: &Connection, signature: &str) -> JobResult<u64> {
+    store::sample_count(connection, signature)
+}
+
+/// Load one stored window by signature key.
+pub(crate) fn load(connection: &Connection, signature: &str) -> JobResult<Option<Stored>> {
+    store::load(connection, signature)
+}
+
+/// Set a window outside a learned step (rollback, host-profile rebase).
+pub(crate) fn set(
+    connection: &Connection,
+    before: &Stored,
+    size: u32,
+    host: Option<arc_policy::learning::HostProfile>,
+    now_ms: u64,
+) -> JobResult<()> {
+    store::set(connection, before, size, host, now_ms)
 }
 
 /// Overlap, swap and pressure of a running job. Called only while both

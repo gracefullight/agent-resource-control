@@ -35,7 +35,8 @@ exec \"$LOAD_FIXTURE\" \"$LOAD_RSS\" \"$LOAD_CPU\" \"$LOAD_READY\" \"$LOAD_RELEA
 /// Internal thresholds, set only through `ARC_POLICY_TUNING_FILE`: two
 /// samples and confidence 0.6 make a signature confident.
 pub fn tuning() -> Value {
-    json!({"min_samples": 2, "confidence_threshold": 0.6, "ewma_alpha": EWMA_ALPHA})
+    json!({"min_samples": 2, "confidence_threshold": 0.6, "ewma_alpha": EWMA_ALPHA,
+           "exploration_budget": 0})
 }
 
 pub struct Rig {

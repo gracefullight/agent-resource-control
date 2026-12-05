@@ -33,21 +33,41 @@ use arc_ipc::{
         WaitReason,
     },
 };
-use arc_policy::{DecisionReason, FairnessReason};
+use arc_policy::{learning::LearnedEvidence, DecisionReason, FairnessReason};
 use arc_traffic::{Active, Policy};
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// The queued entry that may be admitted now, with today's FIFO head.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Head {
     pub sequence: u64,
     pub(super) earliest: u64,
     pub reason: Option<FairnessReason>,
+    /// TRF-022: the expected-time backfill evaluated for this attempt.
+    pub(super) expected: Option<Box<super::scheduling::Expected>>,
 }
 
 impl Head {
+    /// The expected-time backfill evidence when `entry` is admitted by it.
+    pub(super) fn admitted(&self, entry: u64) -> Option<&LearnedEvidence> {
+        let expected = self.expected.as_deref()?;
+        (entry == self.sequence)
+            .then_some(expected.admitted.as_ref())
+            .flatten()
+    }
+
+    /// The evidence of `entry`'s refused expected-time backfill: its
+    /// expected completion did not fit before the waiting job's start.
+    pub(super) fn refused(&self, entry: u64) -> Option<&LearnedEvidence> {
+        let expected = self.expected.as_deref()?;
+        expected
+            .refused
+            .iter()
+            .find_map(|(sequence, evidence)| (*sequence == entry).then_some(evidence))
+    }
+
     /// The decision recorded for a waiting entry.
-    pub(super) fn recorded(self, entry: u64, reason: WaitReason) -> DecisionReason {
+    pub(super) fn recorded(&self, entry: u64, reason: WaitReason) -> DecisionReason {
         match reason {
             WaitReason::Fifo if entry < self.sequence => DecisionReason::ClassWindow,
             WaitReason::Fifo => DecisionReason::Fifo,
@@ -77,6 +97,7 @@ pub(super) fn select(
     connection: &Connection,
     active: Active,
     policy_of: &mut dyn FnMut(&str) -> JobResult<Policy>,
+    now_ms: u64,
 ) -> JobResult<Head> {
     let (earliest, keyed, class): (i64, bool, String) = connection.query_row(
         "SELECT t.sequence, t.project_key IS NOT NULL, j.job_class FROM traffic_entries t
@@ -98,8 +119,9 @@ pub(super) fn select(
         sequence: unsigned(head)?,
         earliest: unsigned(earliest)?,
         reason: (head != earliest).then_some(FairnessReason::ProjectFairTurn),
+        expected: None,
     };
-    super::scheduling::select(connection, active, policy_of, head)
+    super::scheduling::select(connection, active, policy_of, head, now_ms)
 }
 
 /// Store only the bounded terminal observation, alongside the authenticated

@@ -11,7 +11,7 @@ impl TempDb {
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
-        let connection = crate::open_and_migrate(dir.join("db")).unwrap();
+        let connection = crate::test_open::migrated(&dir.join("db")).unwrap();
         Self(dir, Some(connection))
     }
     pub(crate) fn connection(&mut self) -> &mut Connection {

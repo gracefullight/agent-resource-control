@@ -3,7 +3,9 @@
 //! on the existing `policy.get_switch` / `policy.set_switch` route (SRS 15.7:
 //! the committed value only after the daemon's acknowledgement), the
 //! `meter.trend` read (MTR-011) and a job's `traffic.decision_history`
-//! with its learned evidence (MTR-013). Every reply is validated by the
+//! with its learned evidence (MTR-013); and, for the learning-and-foreground
+//! cycle, `meter.jobs_per_core_hour` (MTR-017) and `meter.learning_effect`
+//! (POL-013, MTR-016). Every reply is validated by the
 //! shared `arc_ipc` decoders before the WebView sees it; once a mutation was
 //! sent, a lost reply is `uncertain`.
 use super::{validate_job_id, DesktopBridge, READ_DEADLINE};
@@ -17,7 +19,11 @@ use arc_ipc::{
         GovernorMutationResult, GovernorSwitchKey, GovernorSwitchReadResult,
         SetGovernorSwitchRequest, OPERATION_GET_SWITCH, OPERATION_SET_SWITCH,
     },
-    meter::trend::{self, TrendQuery, TrendResult},
+    meter::{
+        core_hours::{self, CoreHoursQuery, JobsPerCoreHour},
+        learning_effect::{self, LearningEffect},
+        trend::{self, TrendQuery, TrendResult},
+    },
     traffic::decision_history::{self as history, DecisionHistory},
 };
 use serde_json::json;
@@ -95,6 +101,44 @@ impl DesktopBridge {
                 READ_DEADLINE,
                 false,
                 move |v| trend::decode_result(v, &query),
+            )
+        })
+        .await
+    }
+
+    /// Completed jobs per CPU core-hour over the `meter.trend` window of
+    /// `query` (MTR-017); verbatim transport of the daemon's typed read.
+    pub async fn meter_jobs_per_core_hour_async(
+        &self,
+        query: CoreHoursQuery,
+    ) -> Result<Received<JobsPerCoreHour>, DesktopError> {
+        if query.window().is_none() {
+            return Err(invalid());
+        }
+        self.blocking(move |bridge| {
+            bridge.sweep_call(
+                core_hours::OPERATION_JOBS_PER_CORE_HOUR,
+                json!(query),
+                READ_DEADLINE,
+                false,
+                move |v| core_hours::decode_result(v, &query),
+            )
+        })
+        .await
+    }
+
+    /// The before/after metrics and the Estimated savings (POL-013,
+    /// MTR-016); verbatim transport of the daemon's typed read.
+    pub async fn meter_learning_effect_async(
+        &self,
+    ) -> Result<Received<LearningEffect>, DesktopError> {
+        self.blocking(move |bridge| {
+            bridge.sweep_call(
+                learning_effect::OPERATION_LEARNING_EFFECT,
+                json!({}),
+                READ_DEADLINE,
+                false,
+                learning_effect::decode_result,
             )
         })
         .await

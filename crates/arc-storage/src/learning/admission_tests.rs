@@ -251,3 +251,98 @@ fn a_budget_wait_under_a_learned_reservation_keeps_its_evidence() {
     }
     assert_eq!(rows[2].1, None);
 }
+
+/// POL-011 / POL-014: an explored window is admitted as `exploration` with
+/// its budget evidence; a window or reservation applied across host
+/// profiles names its treatment; a learned estimate keeps its own reason and
+/// gains the exploration evidence. The window stays inside `[1, L0]`.
+#[test]
+fn explored_and_rebased_windows_name_their_reason_and_stay_bounded() {
+    let mut policy = Policy::default();
+    policy.budget.cpu_millis = 4000;
+    let class = TrafficClass::Build;
+    let mut explored = evidence(Some(1));
+    explored.exploration_budget_before = Some(2);
+    explored.exploration_budget_after = Some(1);
+    let learned = compose(
+        &policy,
+        &signature(class),
+        &effective(),
+        Proposal::Static,
+        Proposal::Learned {
+            value: 9,
+            evidence: explored.clone(),
+        },
+    );
+    assert_eq!(learned.policy.class(class).window, 2, "clamped to L0");
+    let (reason, recorded) = Attempt {
+        learned: learned.clone(),
+        job_id: JobId::try_from("a".repeat(32)).unwrap(),
+        effective: effective(),
+        now_ms: 1,
+    }
+    .admit_evidence()
+    .map(|(r, e)| (r, e.clone()))
+    .unwrap();
+    assert_eq!(reason, LearningReason::Exploration);
+    assert_eq!(recorded.exploration_budget_after, Some(1));
+    assert_eq!(recorded.window_after, Some(2));
+
+    let host = |cores, memory_bytes| arc_policy::learning::HostProfile {
+        logical_cores: cores,
+        memory_bytes,
+    };
+    let mut rebased = evidence(Some(2));
+    rebased.host_profile = Some(host(4, 8));
+    rebased.learned_host_profile = Some(host(8, 16));
+    let learned = compose(
+        &policy,
+        &signature(class),
+        &effective(),
+        Proposal::Static,
+        Proposal::Learned {
+            value: 1,
+            evidence: rebased,
+        },
+    );
+    assert_eq!(
+        learned.admit.as_ref().map(|(r, _)| *r),
+        Some(LearningReason::HostProfileRescaled)
+    );
+
+    let mut estimate = evidence(None);
+    estimate.learned_host_profile = Some(host(8, 16));
+    let reservation = policy.class(class).reservation;
+    let learned = compose(
+        &policy,
+        &signature(class),
+        &effective(),
+        Proposal::Learned {
+            value: reservation,
+            evidence: estimate,
+        },
+        Proposal::Learned {
+            value: 2,
+            evidence: explored,
+        },
+    );
+    let (reason, recorded) = learned.admit.clone().unwrap();
+    assert_eq!(reason, LearningReason::HostProfileLowConfidence);
+    assert_eq!(recorded.exploration_budget_before, Some(2));
+    let mut plain = evidence(None);
+    plain.estimate_cpu_millis = Some(1);
+    let learned = compose(
+        &policy,
+        &signature(class),
+        &effective(),
+        Proposal::Learned {
+            value: reservation,
+            evidence: plain,
+        },
+        Proposal::Static,
+    );
+    assert_eq!(
+        learned.admit.map(|(r, _)| r),
+        Some(LearningReason::LearnedEstimate)
+    );
+}

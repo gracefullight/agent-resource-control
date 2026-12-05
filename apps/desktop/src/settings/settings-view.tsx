@@ -9,6 +9,7 @@
 // the locked safety policies are text without a switch role. No numeric,
 // range or text input exists here.
 import { type ReactNode, useId } from "react";
+import type { PolicySwitchKey } from "@/bridge/learning.types";
 import type { LearningClient } from "@/bridge/learning-client";
 import type { SweepClient } from "@/bridge/sweep-client";
 import { ConfirmedSwitchRow } from "@/settings/confirmed-switch-row";
@@ -28,6 +29,12 @@ import {
   SWEEPER_SWITCH_MESSAGES as sweeperMessages,
 } from "@/sweeper/sweeper-switch-messages";
 import { useSweeperSwitches } from "@/sweeper/use-sweeper-switches";
+
+// The dependent line each Traffic switch shows while learning is off.
+const LEARNING_OFF_HELP: Partial<Record<PolicySwitchKey, string>> = {
+  "traffic.adaptive": m.adaptivePaused,
+  "traffic.foreground_priority": m.foregroundDefaultHeadroom,
+};
 
 export interface SettingsViewProps {
   learning: LearningClient;
@@ -104,11 +111,7 @@ export function SettingsView({
               key={key}
               label={POLICY_SWITCH_LABELS[key]}
               row={traffic.rows[key]}
-              help={
-                key === "traffic.adaptive" && learningOff
-                  ? m.adaptivePaused
-                  : null
-              }
+              help={learningOff ? (LEARNING_OFF_HELP[key] ?? null) : null}
               onChange={(enabled) => void traffic.write(key, enabled)}
             />
           ))}

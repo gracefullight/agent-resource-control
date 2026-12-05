@@ -31,6 +31,7 @@ function keys(
 
 export const POLICY_SWITCH_KEYS: readonly PolicySwitchKey[] = [
   "traffic.adaptive",
+  "traffic.foreground_priority",
   "traffic.start_rate_control",
   "learning.enabled",
 ];

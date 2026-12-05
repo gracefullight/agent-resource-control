@@ -67,6 +67,24 @@ pub(crate) enum MeterCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Read completed jobs per CPU core-hour over a range (MTR-017)
+    CoreHours {
+        /// The meter trend window: hour, day, week or month
+        #[arg(long, value_enum)]
+        range: trend::Range,
+        /// Window end (Unix milliseconds, rounded up to a bucket); defaults to now
+        #[arg(long, value_name = "UNIX_MS")]
+        end_ms: Option<u64>,
+        /// Emit the typed read; zero core-hours is null ("no data")
+        #[arg(long, required = true)]
+        json: bool,
+    },
+    /// Read recorded metrics before and after learning and the Estimated savings
+    LearningEffect {
+        /// Emit the typed read; the estimate is labelled Estimated, never measured
+        #[arg(long, required = true)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -84,12 +102,17 @@ pub(crate) enum Bucket {
     Day,
 }
 
+/// Phase 4 Lane C (task-2c): `arcctl meter core-hours|learning-effect`.
+#[path = "meter/core_hours.rs"]
+mod core_hours;
 #[path = "meter/footprint.rs"]
 mod footprint;
 #[path = "meter/job_tree.rs"]
 mod job_tree;
 #[path = "meter/job_tree_quality.rs"]
 mod job_tree_quality;
+#[path = "meter/learning_effect.rs"]
+mod learning_effect;
 #[path = "meter/savings.rs"]
 mod savings;
 #[path = "meter/snapshot_traffic.rs"]
@@ -128,6 +151,8 @@ pub(crate) fn dispatch(socket: &Path, command: MeterCommand) -> Result<(), Strin
             end_ms,
             json,
         } => trend::run(socket, range, end_ms, json),
+        MeterCommand::CoreHours { range, end_ms, .. } => core_hours::run(socket, range, end_ms),
+        MeterCommand::LearningEffect { .. } => learning_effect::run(socket),
         MeterCommand::Summary {
             job: Some(job),
             footprint,

@@ -10,13 +10,25 @@
 //!   hooks ([`observe`]), whose providers are Lane A's
 //!   `crate::learning_stats` and Lane B's `crate::adaptive_windows`;
 //! - [`audit`]: the `policy.changed` row of every learned value and window
-//!   change (POL-004).
+//!   change (POL-004);
+//! - Phase 4 learning-and-foreground lane modules (wave-1 identity stubs):
+//!   [`foreground`], [`backfill`] (Lane A); [`exploration`], [`versions`],
+//!   [`host_profile`], [`rebuild_cost`] (Lane B); [`effect`], [`estimate`]
+//!   (Lane C), and the installed [`host_profile()`].
 //!
 //! With the wave-1 providers every answer is static, so admission, records
 //! and replies are exactly those of the static (L0) policy.
 pub mod admission;
+pub mod backfill;
+pub mod effect;
+pub mod estimate;
+pub mod exploration;
+pub mod foreground;
+pub mod host_profile;
 pub mod observe;
+pub mod rebuild_cost;
 mod switch;
+pub mod versions;
 
 pub(crate) use switch::{read_switch, set_switch};
 pub use switch::{state, POLICY_VERSION as SWITCH_POLICY_VERSION};
@@ -24,13 +36,14 @@ pub use switch::{state, POLICY_VERSION as SWITCH_POLICY_VERSION};
 use crate::jobs::{JobError, JobResult};
 use arc_ipc::{governor::GovernorSwitchKey, jobs::JobSnapshot};
 use arc_policy::learning::{
-    LearnedEvidence, LearningGate, LearningReason, PolicyTuning, WorkloadSignature,
+    HostProfile, LearnedEvidence, LearningGate, LearningReason, PolicyTuning, WorkloadSignature,
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
 use std::sync::OnceLock;
 
 static TUNING: OnceLock<PolicyTuning> = OnceLock::new();
+static HOST_PROFILE: OnceLock<HostProfile> = OnceLock::new();
 
 /// Install the daemon's tuning once at startup. `false` when one was
 /// already installed (the first one stays).
@@ -41,6 +54,18 @@ pub fn install_tuning(tuning: PolicyTuning) -> bool {
 /// The installed tuning, or the internal defaults.
 pub fn tuning() -> PolicyTuning {
     TUNING.get().copied().unwrap_or_default()
+}
+
+/// Install this host's profile once at startup (POL-014): the tuning
+/// file's override, else the OS reading. `false` when invalid or already
+/// installed (the first one stays).
+pub fn install_host_profile(profile: HostProfile) -> bool {
+    profile.is_valid() && HOST_PROFILE.set(profile).is_ok()
+}
+
+/// The installed host profile; `None` when the daemon could not read one.
+pub fn host_profile() -> Option<HostProfile> {
+    HOST_PROFILE.get().copied()
 }
 
 /// Both learning switches, read in the caller's transaction.

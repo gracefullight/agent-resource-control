@@ -7,12 +7,14 @@ import type { PolicySwitchKey } from "@/bridge/learning.types";
 
 export const POLICY_SWITCH_LABELS: Readonly<Record<PolicySwitchKey, string>> = {
   "traffic.adaptive": "Adaptive Execution Windows",
+  "traffic.foreground_priority": "Prioritize Foreground Work",
   "traffic.start_rate_control": "Smooth Job Bursts",
   "learning.enabled": "Learn Local Workloads",
 };
 
 export const TRAFFIC_SWITCH_KEYS: readonly PolicySwitchKey[] = [
   "traffic.adaptive",
+  "traffic.foreground_priority",
   "traffic.start_rate_control",
 ];
 export const LEARNING_SWITCH_KEYS: readonly PolicySwitchKey[] = [
@@ -30,7 +32,6 @@ export const UNAVAILABLE_SETTINGS = {
     { key: "traffic.detect_build", label: "Detect Builds" },
     { key: "traffic.detect_test", label: "Detect Tests" },
     { key: "traffic.detect_lint", label: "Detect Lint & Typecheck" },
-    { key: "traffic.foreground_priority", label: "Prioritize Foreground Work" },
   ],
   gc: [
     { key: "notifications.cleanup", label: "Cleanup Summary Notifications" },
@@ -56,6 +57,8 @@ export const settingsMessages = {
   systemGroup: "Privacy and System",
   telemetryLabel: "Share Anonymous Usage Statistics",
   adaptivePaused: "Adaptive windows paused while learning is off",
+  foregroundDefaultHeadroom:
+    "Foreground preference uses its default headroom while learning is off",
   learningLocal:
     "Learned estimates come only from builds and tests on this Mac and stay on it.",
   notAvailable: "Not available in this version",

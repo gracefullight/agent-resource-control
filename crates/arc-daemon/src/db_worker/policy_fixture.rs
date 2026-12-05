@@ -61,7 +61,7 @@ impl Fixture {
             "pressure-policy-{}",
             arc_core::process_identity::random_job_id().unwrap()
         ));
-        let connection = arc_storage::open_and_migrate(root.join("db.sqlite3")).unwrap();
+        let connection = crate::db_worker::test_database::migrated(&root.join("db.sqlite3"));
         let limits = RuntimeLimits::default();
         let metrics = Arc::new(RuntimeMetrics::new(&limits));
         let config = DbConfig {

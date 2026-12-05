@@ -23,6 +23,7 @@ pub mod learning;
 /// Phase 4 Lane A (task-2a).
 pub mod learning_stats;
 pub mod leases;
+pub mod meter_core_hours;
 mod migration;
 pub mod plugin_switch;
 pub mod policy;
@@ -91,12 +92,65 @@ fn open_connection(path: &Path) -> StorageResult<Connection> {
 /// the overlap of the open-and-migrate step is removed. Production and every
 /// other crate never compile this.
 #[cfg(test)]
-mod test_open {
-    use std::sync::{Mutex, MutexGuard};
+pub(crate) mod test_open {
+    use rusqlite::Connection;
+    use std::{
+        fs, io,
+        path::Path,
+        sync::{Mutex, MutexGuard, OnceLock},
+    };
 
     static OPEN: Mutex<()> = Mutex::new(());
 
     pub(crate) fn serial() -> MutexGuard<'static, ()> {
         OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Open `path` through [`crate::open_and_migrate`]. A file that does not
+    /// exist yet starts as a byte copy of one database this process created
+    /// through that same production path, so the many fixtures that only
+    /// need a current schema stop re-running every migration (about 30 ms of
+    /// DDL each, serialised above); the open still assesses and verifies the
+    /// copied history before returning. An existing file (an upgrade or
+    /// reopen fixture) is opened as it is, and the migration tests keep
+    /// migrating their own fresh files.
+    pub(crate) fn migrated(path: &Path) -> crate::StorageResult<Connection> {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)?;
+        }
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+        {
+            Ok(mut file) => io::Write::write_all(&mut file, template())?,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+        crate::open_and_migrate(path)
+    }
+
+    /// The bytes of a database migrated once by [`crate::open_and_migrate`],
+    /// checkpointed and closed so the main file holds every page.
+    fn template() -> &'static [u8] {
+        static TEMPLATE: OnceLock<Vec<u8>> = OnceLock::new();
+        TEMPLATE.get_or_init(|| {
+            let dir = std::env::temp_dir().join(format!(
+                "arc-storage-template-{}-{}",
+                std::process::id(),
+                arc_core::process_identity::random_job_id().unwrap()
+            ));
+            let path = dir.join("template.sqlite3");
+            let connection = crate::open_and_migrate(&path).unwrap();
+            let busy: i64 = connection
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(busy, 0, "template checkpoint was blocked");
+            connection.close().map_err(|(_, error)| error).unwrap();
+            assert!(!dir.join("template.sqlite3-wal").exists());
+            let bytes = fs::read(&path).unwrap();
+            fs::remove_dir_all(&dir).unwrap();
+            bytes
+        })
     }
 }

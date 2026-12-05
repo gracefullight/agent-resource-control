@@ -33,6 +33,7 @@ use arc_storage::{
         outcomes, Candidate, Discovery,
     },
     jobs::JobResult,
+    learning::rebuild_cost,
     traffic_waiting,
 };
 use rusqlite::Connection;
@@ -321,9 +322,17 @@ fn record(
                 use_count: seen.use_count,
                 created_at_ms: seen.created_at_ms,
                 path: seen.path.clone(),
+                candidate: Some(rebuild_cost::candidate_key(
+                    &seen.group.repository,
+                    &seen.name,
+                )),
+                kind: format!("{}:{}", seen.class.as_str(), seen.name),
+                producer: seen.created_by.clone(),
+                learned_cost_ms: None,
             },
         });
     }
+    rank::learned(&tx, &mut eligible, pressure, |e| &mut e.key)?;
     observation::publish(&tx, Scope::Owned(KIND), &members, at)?;
     tx.commit()?;
     Ok((eligible, gate, counts))

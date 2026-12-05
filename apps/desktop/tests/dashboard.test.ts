@@ -2,7 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { RootEntry, RootsRequest } from "@/bridge/sweep.types";
 import { createSweepClient, type SweepInvoke } from "@/bridge/sweep-client";
 import type { JobDetail } from "@/bridge/types";
-import { decisionSentence } from "@/dashboard/decision-explanation";
+import {
+  DecisionExplanation,
+  decisionSentence,
+} from "@/dashboard/decision-explanation";
 import { STALE_AFTER_MS } from "@/dashboard/desktop-refresh-controller";
 import { UNAVAILABLE_SETTINGS } from "@/settings/settings-messages";
 import { SWEEPER_SWITCHES } from "@/sweeper/sweeper-switch-messages";
@@ -1140,6 +1143,7 @@ describe("Sweeper & Privacy project folder settings (SWP-026 item 7)", () => {
 describe("Settings switch-only catalogue (AT-GUI-02)", () => {
   const POLICY_LABELS = [
     "Adaptive Execution Windows",
+    "Prioritize Foreground Work",
     "Smooth Job Bursts",
     "Learn Local Workloads",
   ];
@@ -1177,8 +1181,8 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
       "Always on (locked)",
     ]);
     const switches = settings.getAllByRole("switch");
-    // governor.enabled + 3 policy keys + the writable sweeper keys + telemetry.
-    expect(switches).toHaveLength(1 + 3 + SWEEPER_SWITCHES.length + 1);
+    // governor.enabled + 4 policy keys + the writable sweeper keys + telemetry.
+    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1);
     const names = switches.map((s) => s.getAttribute("aria-labelledby"));
     expect(new Set(names).size).toBe(switches.length);
     for (const label of [
@@ -1197,6 +1201,7 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
     ).toEqual([
       "learning.enabled",
       "traffic.adaptive",
+      "traffic.foreground_priority",
       "traffic.start_rate_control",
     ]);
     // ADR-004 / DEC-020: no CPU%, TTL, window or GB input anywhere, hidden
@@ -1216,12 +1221,16 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
       ...UNAVAILABLE_SETTINGS.gc,
       ...UNAVAILABLE_SETTINGS.system,
     ];
-    for (const key of [
-      "traffic.foreground_priority",
-      "notifications.critical_pressure",
-      "diagnostics.local",
-    ])
+    for (const key of ["notifications.critical_pressure", "diagnostics.local"])
       expect(unavailable.some((u) => u.key === key)).toBe(true);
+    // traffic.foreground_priority is a working switch, no longer text.
+    const unavailableKeys: readonly string[] = unavailable.map((u) => u.key);
+    expect(unavailableKeys).not.toContain("traffic.foreground_priority");
+    expect(
+      settings.queryByText(
+        "Prioritize Foreground Work — Not available in this version",
+      ),
+    ).toBeNull();
     for (const { label } of unavailable) {
       expect(
         settings.getByText(`${label} — Not available in this version`),
@@ -1291,6 +1300,102 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
     expect(
       settings.getByText("Adaptive windows paused while learning is off"),
     ).toBeDefined();
+  });
+
+  test("Prioritize Foreground Work is a working switch: OFF and back ON are acknowledged, a refusal rolls back, and learning OFF shows its default-headroom line", async () => {
+    const learning = new LearningFixture();
+    const { settings, view } = await openSettings({ learning });
+    const name = "Prioritize Foreground Work";
+    const control = settings.getByRole("switch", { name });
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(status(control)?.textContent).toBe("On");
+    // No confirmation dialog or warning: OFF is one equal action.
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    expect(
+      settings.queryByText(
+        "Foreground preference uses its default headroom while learning is off",
+      ),
+    ).toBeNull();
+
+    // OFF: shown only after the daemon acknowledges it (SRS 15.7).
+    const answer = deferred<unknown>();
+    learning.setReplies.push((request) =>
+      answer.promise.then(() => {
+        learning.switches.set(request.key, { enabled: false, revision: 1 });
+        return {
+          data: {
+            status: "COMMITTED",
+            mutation_id: request.mutation_id,
+            switch: learning.state(request.key),
+            changed: true,
+            replayed: false,
+          },
+          received_at_ms: T,
+        };
+      }),
+    );
+    await view.user.click(control);
+    await settle();
+    expect(control.getAttribute("aria-busy")).toBe("true");
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(status(control)?.textContent).toBe("Applying…");
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(learning.sets()).toEqual([
+      expect.objectContaining({
+        key: "traffic.foreground_priority",
+        enabled: false,
+        expected_revision: 0,
+      }),
+    ]);
+    await act(async () => answer.resolve(undefined));
+    await settle();
+    expect(control.getAttribute("aria-busy")).toBe("false");
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    expect(status(control)?.textContent).toBe("Off");
+
+    // ON again with the next expected revision.
+    await view.user.click(control);
+    await settle();
+    expect(learning.sets()[1]).toEqual(
+      expect.objectContaining({
+        key: "traffic.foreground_priority",
+        enabled: true,
+        expected_revision: 1,
+      }),
+    );
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(status(control)?.textContent).toBe("On");
+
+    // A refused change rolls back to the confirmed value with its cause.
+    learning.setReplies.push((request) => ({
+      data: {
+        status: "REJECTED",
+        mutation_id: request.mutation_id,
+        switch: learning.state(request.key),
+        reason: "REVISION_EXHAUSTED",
+      },
+      received_at_ms: T,
+    }));
+    await view.user.click(control);
+    await settle();
+    expect(learning.sets()).toHaveLength(3);
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(status(control)?.textContent).toBe(
+      "Not changed: ARC can no longer record changes to this switch. Nothing was changed.",
+    );
+
+    // Learning OFF keeps the switch working and explains the headroom.
+    await view.user.click(
+      settings.getByRole("switch", { name: "Learn Local Workloads" }),
+    );
+    await settle();
+    expect(
+      settings.getByText(
+        "Foreground preference uses its default headroom while learning is off",
+      ),
+    ).toBeDefined();
+    expect(control.getAttribute("aria-describedby")).toContain(" ");
   });
 
   test("a refused acknowledgement restores the confirmed value and announces the cause", async () => {
@@ -1572,7 +1677,7 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
     await settle();
     const settings = within(view.getByRole("region", { name: "Settings" }));
     const switches = settings.getAllByRole("switch");
-    expect(switches).toHaveLength(1 + 3 + SWEEPER_SWITCHES.length + 1);
+    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1);
     expect(
       switches.every(
         (control) => control.getAttribute("aria-disabled") !== "true",
@@ -1919,6 +2024,71 @@ describe("policy decision explanation (MTR-013)", () => {
         expect(value(panel, label)).toBe("Unknown");
       }
     }
+  });
+
+  test("an expected-time backfill shows its expected finish and the waiting job's start as two labelled lines, distinct from size-based backfill", () => {
+    const at = { index: 1, decided_at_ms: T, kind: "admit" };
+    const times = {
+      expected_duration_ms: 900,
+      expected_completion_at_ms: T + 900,
+      waiting_start_at_ms: T + 60_000,
+    };
+    const learned = evidence({ ...times, estimate_basis: "learned" });
+    expect(
+      decisionSentence({
+        ...at,
+        reason: "expected_time_backfill",
+        evidence: learned,
+      }),
+    ).toStartWith(
+      "Started early: expected to finish before the next waiting job could start",
+    );
+    expect(
+      decisionSentence({ ...at, reason: "backfill", evidence: evidence() }),
+    ).not.toStartWith("Started early: expected to finish");
+    const shown = (entry: Parameters<typeof decisionSentence>[0]) => {
+      const view = render(
+        createElement(DecisionExplanation, {
+          section: {
+            jobId: "j",
+            value: history("j", [entry]),
+            failed: false,
+          },
+          variant: "traffic",
+        }),
+      );
+      const rows = new Map(
+        [...view.container.querySelectorAll("dl > div")].map((row) => [
+          row.querySelector("dt")?.textContent ?? "",
+          row.querySelector("dd")?.textContent ?? "",
+        ]),
+      );
+      view.unmount();
+      return rows;
+    };
+    const rows = shown({
+      ...at,
+      reason: "expected_time_backfill",
+      evidence: learned,
+    });
+    const finish = rows.get("Expected to finish");
+    const start = rows.get("Next waiting job could start");
+    expect(finish).toBe(`${new Date(T + 900).toLocaleString()} · Learned`);
+    expect(start).toBe(new Date(T + 60_000).toLocaleString());
+    expect(finish).not.toBe(start);
+    expect(rows.get("Duration estimate")).toBe("Learned");
+    const fallback = shown({
+      ...at,
+      kind: "wait",
+      reason: "fifo",
+      evidence: evidence({ ...times, estimate_basis: "static" }),
+    });
+    expect(fallback.get("Duration estimate")).toBe("Default");
+    expect(fallback.get("Expected to finish")).toEndWith(" · Default");
+    // Without the two times, no such line is shown.
+    const plain = shown({ ...at, reason: "backfill", evidence: evidence() });
+    expect(plain.has("Expected to finish")).toBe(false);
+    expect(plain.has("Next waiting job could start")).toBe(false);
   });
 
   test("every learning and fallback reason has its own sentence", () => {

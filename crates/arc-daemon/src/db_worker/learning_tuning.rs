@@ -2,9 +2,10 @@
 //! ADR-004). Read once at startup from `ARC_POLICY_TUNING_FILE` (an
 //! absolute path to a JSON subset of `arc_policy::learning::PolicyTuning`)
 //! and installed into `arc_storage::learning`. Unset in production: the
-//! internal defaults apply. Never a UI or CLI input. An unreadable or
+//! internal defaults apply. Never a UI or CLI input. It also installs this
+//! host's profile (POL-014): the file's override, else `arc_platform`'s read. An unreadable or
 //! invalid file stops startup with an actionable message.
-use arc_policy::learning::{PolicyTuning, MAX_TUNING_BYTES, TUNING_FILE_ENV};
+use arc_policy::learning::{HostProfile, PolicyTuning, MAX_TUNING_BYTES, TUNING_FILE_ENV};
 use std::{ffi::OsStr, io::Read, path::Path, sync::OnceLock};
 
 /// The startup tuning, parsed once.
@@ -17,6 +18,14 @@ pub(crate) fn current() -> Result<PolicyTuning, &'static str> {
 pub(crate) fn install() -> Result<(), &'static str> {
     let tuning = current()?;
     arc_storage::learning::install_tuning(tuning);
+    // POL-014: the tuning file's host profile, else the OS reading.
+    let os = arc_platform::host_profile::read().map(|(logical_cores, memory_bytes)| HostProfile {
+        logical_cores,
+        memory_bytes,
+    });
+    if let Some(profile) = tuning.host_profile_override().or(os) {
+        arc_storage::learning::install_host_profile(profile);
+    }
     Ok(())
 }
 

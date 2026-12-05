@@ -1,20 +1,31 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { SavingsReport } from "@/bridge/savings.types";
 import { MeterReadState } from "@/dashboard/meter-read-state";
 import {
   act,
   advance,
   B,
   cleanup,
+  createElement,
+  DesktopApplication,
   deferred,
+  FakeClock,
+  FakeVisibility,
   fireEvent,
   mountDesktop,
   NativeFixture,
   page,
+  render,
   settle,
   T,
   within,
 } from "./fixtures/desktop-test-harness";
 import { registerJobMeterPresentationCases } from "./fixtures/job-meter-presentation-cases";
+import {
+  coreHours,
+  LearningEffectFixture,
+  learningEffect,
+} from "./fixtures/learning-effect-fixture";
 import {
   meterFixture,
   meterReply,
@@ -38,6 +49,9 @@ import {
 import { registerVendorResourcesCases } from "./fixtures/vendor-resources-cases";
 
 const { formatMeterValue } = await import("@/dashboard/desktop-meter");
+const { MeterLearningEffectPanel } = await import(
+  "@/dashboard/meter-learning-effect-panel"
+);
 afterEach(cleanup);
 
 describe("Dashboard host Meter", () => {
@@ -602,5 +616,251 @@ describe("Meter Hour/Day/Week/Month trend (MTR-011)", () => {
     ]);
     expect(region.getAttribute("aria-busy")).toBe("false");
     expect(trend.getByRole("img").getAttribute("data-buckets")).toBe("60");
+  });
+});
+
+// Phase 4 learning and foreground, Lane C: the Meter view's learning effect
+// on the registered meter_jobs_per_core_hour and meter_learning_effect
+// commands (MTR-017 item 1, MTR-016 item 1, POL-013 item 1).
+describe("Meter learning effect: jobs per core-hour, Estimated savings, before/after", () => {
+  const NOW = Date.UTC(2026, 10, 30, 12, 34, 56, 789);
+  // Wording that would claim or imply an improvement, or a colour/arrow cue.
+  const IMPROVEMENT =
+    /improv|better|worse|faster|slower|gain|saved|reduc|increas|decreas|[↑↓▲▼↗↘]/i;
+  const measuredSavings: SavingsReport = {
+    estimate: { availability: "unavailable", reason: "missing_baseline" },
+    reclaimed_bytes: null,
+    reclaimed_label: null,
+    reclaimed_availability: "unavailable",
+    reclaimed_reason: "no_recorded_reclaim",
+    reclaimed_measured_operations: 0,
+    reclaimed_eligible_operations: 0,
+    reclaimed_from_ms: 10,
+    reclaimed_to_ms: 110,
+  };
+  function mountApplication(effects: LearningEffectFixture) {
+    const native = new NativeFixture();
+    native.enqueue("meter_savings", {
+      data: measuredSavings,
+      received_at_ms: T,
+    });
+    return render(
+      createElement(DesktopApplication, {
+        client: native.client,
+        learningEffect: effects.client,
+        clock: new FakeClock(),
+        visibility: new FakeVisibility(),
+        now: () => NOW,
+        locale: "en-US",
+        timeZone: "UTC",
+      }),
+    );
+  }
+  function mountPanel(effects: LearningEffectFixture) {
+    return render(
+      createElement(MeterLearningEffectPanel, {
+        client: effects.client,
+        open: true,
+        now: () => NOW,
+        locale: "en-US",
+        timeZone: "UTC",
+      }),
+    );
+  }
+
+  test("the Meter view shows jobs per core-hour, the Estimated subsection apart from the measured Performance line, and the before/after table", async () => {
+    const effects = new LearningEffectFixture();
+    const view = mountApplication(effects);
+    await settle();
+    expect(effects.calls).toEqual([
+      {
+        command: "meter_jobs_per_core_hour",
+        args: { query: { range: "day", end_ms: NOW } },
+      },
+      { command: "meter_learning_effect", args: {} },
+    ]);
+    const metrics = view.getByRole("region", { name: "Resource availability" });
+    const region = within(metrics).getByRole("region", {
+      name: "Learning effect",
+    });
+    const effect = within(region);
+    // MTR-017: the typed read's exact ratio and its basis.
+    expect(
+      effect.getByRole("region", { name: "Completed jobs per CPU core-hour" })
+        .textContent,
+    ).toContain(
+      "1.50 jobs per core-hour3 measured of 5 completed jobs; 2.00 CPU core-hours.",
+    );
+    // MTR-016: labelled Estimated, never measured, with its basis.
+    const estimate = effect.getByRole("region", {
+      name: "Estimated from learned model",
+    });
+    expect(estimate.getAttribute("data-estimate")).toBe("Estimated");
+    const lines = within(estimate)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+    expect(lines).toEqual([
+      "Reserved memory per admitted job: static L0 4.00 GiB · learned 2.50 GiB",
+      "Reserved CPU per admitted job: static L0 2.00 cores · learned 1.25 cores",
+      "Learned samples: 8",
+      "Confidence: 75.0%",
+      "Policy version: arc-l1-learning-v1",
+      "Inputs: 2 recorded admission decisions, 1 learned workload signatures, compared with static policy macos-memory-l0-v1.",
+      "Decision window (Unix ms): 1780000000000–1780000000500",
+    ]);
+    expect(within(estimate).getByText("Not a measured saving")).toBeDefined();
+    // The measured Savings panel keeps its own Performance line, and the
+    // estimate is never inside it or under that line.
+    const savings = view.getByRole("region", { name: "Savings" });
+    const performance = within(savings).getByText(/^Performance:/);
+    expect(performance.textContent).toBe(
+      "Performance: Unavailable (missing baseline).",
+    );
+    expect(savings.textContent).not.toContain("Estimated from learned model");
+    expect(savings.contains(estimate)).toBe(false);
+    expect(estimate.textContent).not.toContain("Performance:");
+    expect(
+      performance.compareDocumentPosition(estimate) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // POL-013: a semantic table with the split caption, the two columns,
+    // per-cell sample counts and "No data".
+    const table = effect.getByRole("table");
+    expect(table.querySelector("caption")?.textContent).toBe(
+      "Split at the recorded learning activation, May 28, 2026 at 8:26:40 PM UTC. No learned policy version is active.",
+    );
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(["Metric", "Before learning", "After learning"]);
+    const rows = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => Array.from(row.children).map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      [
+        "Prediction error (mean absolute)",
+        "20.0 % (2 samples)",
+        "4.0 % (3 samples)",
+      ],
+      ["Jobs per CPU core-hour", "1.0 (2 samples)", "2.0 (1 samples)"],
+      ["Memory pressure events", "2 (2 samples)", "No data"],
+      ["Jobs with swap growth", "No data", "1 (2 samples)"],
+      ["Queue wait (mean)", "2000.0 ms (2 samples)", "500.0 ms (1 samples)"],
+    ]);
+    // Neutral: no improvement wording, arrows or red/green styling.
+    expect(region.textContent).not.toMatch(IMPROVEMENT);
+    const classes = Array.from(table.querySelectorAll("*"), (e) =>
+      e.getAttribute("class"),
+    ).join(" ");
+    expect(classes).not.toMatch(
+      /(text|bg|border)-(red|green|emerald|rose|lime|destructive|success)/,
+    );
+  });
+
+  test("null core-hours, an estimate without a basis and an unrecorded split are No data or Unavailable, never 0", async () => {
+    const effects = new LearningEffectFixture();
+    effects.coreHours = (query) =>
+      coreHours(query, {
+        completed_jobs: 1,
+        measured_jobs: 1,
+        cpu_core_hours: 0,
+        jobs_per_core_hour: null,
+      });
+    effects.effect = () => {
+      const reply = learningEffect();
+      reply.before_after.split = null;
+      reply.before_after.metrics = reply.before_after.metrics.map((row) => ({
+        ...row,
+        before: { value: null, sample_count: 0 },
+        after: { value: null, sample_count: 0 },
+      }));
+      reply.savings_estimate = {
+        ...reply.savings_estimate,
+        sample_count: 0,
+        confidence_permille: 0,
+        policy_version: null,
+        unavailable_reason: "no_recorded_decisions",
+        values: [],
+        inputs: {
+          ...reply.savings_estimate.inputs,
+          recorded_decisions: 0,
+          learned_signatures: 0,
+          window_start_ms: null,
+          window_end_ms: null,
+        },
+      };
+      return reply;
+    };
+    const view = mountPanel(effects);
+    await settle();
+    const ratio = view.container.querySelector("[data-jobs-per-core-hour]");
+    expect(ratio?.textContent).toBe("No data");
+    expect(
+      view.getByText("1 measured of 1 completed jobs; 0.00 CPU core-hours."),
+    ).toBeDefined();
+    const estimate = view.getByRole("region", {
+      name: "Estimated from learned model",
+    });
+    expect(
+      within(estimate).getByText(
+        "Unavailable (no recorded learned admission decisions)",
+      ),
+    ).toBeDefined();
+    expect(within(estimate).getByText("Not a measured saving")).toBeDefined();
+    expect(estimate.textContent).not.toMatch(/GiB|cores/);
+    const table = view.getByRole("table");
+    expect(table.querySelector("caption")?.textContent).toBe(
+      "No learning activation or learned policy version is recorded, so no split exists. No learned policy version is active.",
+    );
+    expect(within(table).getAllByText("No data")).toHaveLength(10);
+    expect(table.textContent).not.toMatch(/(^|\D)0(\.0)? /);
+  });
+
+  test("the caption names the policy-version split and the version a rollback left", async () => {
+    const effects = new LearningEffectFixture();
+    effects.effect = () => {
+      const reply = learningEffect();
+      reply.before_after.split = {
+        kind: "policy_version",
+        at_ms: Date.UTC(2026, 10, 29, 9),
+        policy_version_id: 3,
+      };
+      reply.before_after.active_policy_version_id = 3;
+      reply.before_after.rolled_back_from_id = 4;
+      return reply;
+    };
+    const view = mountPanel(effects);
+    await settle();
+    expect(view.getByRole("table").querySelector("caption")?.textContent).toBe(
+      "Split at the first recorded learned policy version 3, Nov 29, 2026 at 9:00:00 AM UTC. Active learned policy version: 3 (rolled back from 4).",
+    );
+  });
+
+  test("a failed or invalid learning-effect read is announced and never drawn as zero", async () => {
+    const effects = new LearningEffectFixture();
+    effects.coreHours = () => {
+      throw { code: "unsupported", retryable: false };
+    };
+    // A reply relabelled as measured is invalid and never shown.
+    effects.effect = () => ({
+      ...learningEffect(),
+      savings_estimate: {
+        ...learningEffect().savings_estimate,
+        label: "Measured",
+      },
+    });
+    const view = mountPanel(effects);
+    await settle();
+    const region = view.getByRole("region", { name: "Learning effect" });
+    const failure = within(region).getByText(
+      "The learning effect could not be read.",
+    );
+    expect(failure.getAttribute("aria-live")).toBe("polite");
+    expect(region.querySelector("[data-jobs-per-core-hour]")).toBeNull();
+    expect(within(region).queryByRole("table")).toBeNull();
+    expect(region.textContent).not.toContain("Estimated from learned model");
+    expect(region.getAttribute("aria-busy")).toBe("false");
   });
 });

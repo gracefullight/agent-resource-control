@@ -12,6 +12,8 @@ use serde::Deserialize;
 pub const TUNING_FILE_ENV: &str = "ARC_POLICY_TUNING_FILE";
 /// Larger tuning files are refused.
 pub const MAX_TUNING_BYTES: usize = 4096;
+/// A static class duration estimate is at most one day.
+const MAX_DURATION_MS: u64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -40,6 +42,42 @@ pub struct PolicyTuning {
     pub regression_failure_rate_delta: f64,
     /// Swap growth, in bytes, that rejects a candidate window (POL-007).
     pub regression_swap_growth_bytes: u64,
+    // Phase 4 learning-and-foreground keys (contract
+    // `.arc-verify/phase-4-learning-foreground/contract.md`; owner lane in
+    // brackets). Lanes only read them.
+    /// [A, POL-008] One headroom step, permille of the static budgets.
+    pub foreground_step_permille: u32,
+    /// [A, POL-008] The L0 bound of the foreground headroom, permille.
+    pub foreground_bound_permille: u32,
+    /// [A, POL-008] At most one headroom step in this interval.
+    pub foreground_interval_ms: u64,
+    /// [A, POL-008] Foreground observations before a headroom step.
+    pub foreground_min_samples: u32,
+    /// [A, TRF-022] Static expected duration of a Build job, ms.
+    pub static_build_duration_ms: u64,
+    /// [A, TRF-022] Static expected duration of a Test job, ms.
+    pub static_test_duration_ms: u64,
+    /// [A, TRF-022] Static expected duration of a Lint job, ms.
+    pub static_lint_duration_ms: u64,
+    /// [A, TRF-022] Static expected duration of a Typecheck job, ms.
+    pub static_typecheck_duration_ms: u64,
+    /// [A, TRF-022] Confidence in [0, 1] before a learned P95 duration
+    /// replaces the static class estimate.
+    pub backfill_confidence_threshold: f64,
+    /// [B, POL-012] Explorations allowed per signature before the budget is
+    /// spent; 0 disables exploration.
+    pub exploration_budget: u32,
+    /// [B, POL-011] Seed of the deterministic exploration generator.
+    pub exploration_seed: u64,
+    /// [B, POL-011] Confidence in [0, 1] above which exploring is allowed.
+    pub exploration_confidence_threshold: f64,
+    /// [B, POL-014] Present a host profile instead of the OS reading (tests
+    /// only, through this file); both or neither.
+    pub host_logical_cores: Option<u32>,
+    pub host_memory_bytes: Option<u64>,
+    /// [B, POL-009] Measured producing jobs before a learned rebuild cost
+    /// orders cleanup.
+    pub rebuild_cost_min_samples: u32,
 }
 
 impl Default for PolicyTuning {
@@ -56,12 +94,27 @@ impl Default for PolicyTuning {
             regression_window_jobs: 10,
             regression_failure_rate_delta: 0.2,
             regression_swap_growth_bytes: 512 * 1024 * 1024,
+            foreground_step_permille: 50,
+            foreground_bound_permille: 250,
+            foreground_interval_ms: 10 * 60 * 1000,
+            foreground_min_samples: 5,
+            static_build_duration_ms: 5 * 60 * 1000,
+            static_test_duration_ms: 2 * 60 * 1000,
+            static_lint_duration_ms: 30 * 1000,
+            static_typecheck_duration_ms: 60 * 1000,
+            backfill_confidence_threshold: 0.8,
+            exploration_budget: 4,
+            exploration_seed: 0x9E37_79B9_7F4A_7C15,
+            exploration_confidence_threshold: 0.9,
+            host_logical_cores: None,
+            host_memory_bytes: None,
+            rebuild_cost_min_samples: 3,
         }
     }
 }
 
 impl PolicyTuning {
-    pub const INVALID: &'static str = "invalid ARC_POLICY_TUNING_FILE: expected an absolute path to a JSON object with known learning keys in range (see .arc-verify/phase-4-self-tuning/contract.md)";
+    pub const INVALID: &'static str = "invalid ARC_POLICY_TUNING_FILE: expected an absolute path to a JSON object with known learning keys in range (see .arc-verify/phase-4-learning-foreground/contract.md)";
 
     pub fn is_valid(&self) -> bool {
         let unit = |v: f64| v.is_finite() && (0.0..=1.0).contains(&v);
@@ -77,6 +130,32 @@ impl PolicyTuning {
             && self.hysteresis_count >= 1
             && self.regression_window_jobs >= 1
             && unit(self.regression_failure_rate_delta)
+            && (1..=1000).contains(&self.foreground_step_permille)
+            && self.foreground_bound_permille <= 1000
+            && self.foreground_interval_ms >= 1
+            && self.foreground_min_samples >= 1
+            && [
+                self.static_build_duration_ms,
+                self.static_test_duration_ms,
+                self.static_lint_duration_ms,
+                self.static_typecheck_duration_ms,
+            ]
+            .iter()
+            .all(|ms| (1..=MAX_DURATION_MS).contains(ms))
+            && unit(self.backfill_confidence_threshold)
+            && unit(self.exploration_confidence_threshold)
+            && self.host_logical_cores.is_some() == self.host_memory_bytes.is_some()
+            && self.host_logical_cores.is_none_or(|n| n >= 1)
+            && self.host_memory_bytes.is_none_or(|n| n >= 1)
+            && self.rebuild_cost_min_samples >= 1
+    }
+
+    /// The host profile this file presents, if any (POL-014).
+    pub fn host_profile_override(&self) -> Option<super::HostProfile> {
+        Some(super::HostProfile {
+            logical_cores: self.host_logical_cores?,
+            memory_bytes: self.host_memory_bytes?,
+        })
     }
 
     /// Parse and validate one tuning file's bytes.
@@ -114,5 +193,50 @@ mod tests {
             assert_eq!(PolicyTuning::from_json(invalid), Err(PolicyTuning::INVALID));
         }
         assert!(PolicyTuning::from_json(&[b' '; MAX_TUNING_BYTES + 1]).is_err());
+    }
+
+    /// Every key at once, at its widest value, fits the file limit.
+    #[test]
+    fn a_file_with_every_key_fits_the_limit_and_new_keys_are_range_checked() {
+        let full = br#"{"ewma_alpha": 0.333333333333, "histogram_buckets": 256,
+            "histogram_max_bytes": 18446744073709551615, "min_samples": 4294967295,
+            "confidence_threshold": 0.999999999999, "uncertainty_penalty": 1.555555555555,
+            "hysteresis_count": 4294967295, "adaptive_interval_ms": 18446744073709551615,
+            "regression_window_jobs": 4294967295, "regression_failure_rate_delta": 0.222222222222,
+            "regression_swap_growth_bytes": 18446744073709551615,
+            "foreground_step_permille": 1000, "foreground_bound_permille": 1000,
+            "foreground_interval_ms": 18446744073709551615, "foreground_min_samples": 4294967295,
+            "static_build_duration_ms": 86400000, "static_test_duration_ms": 86400000,
+            "static_lint_duration_ms": 86400000, "static_typecheck_duration_ms": 86400000,
+            "backfill_confidence_threshold": 0.888888888888, "exploration_budget": 4294967295,
+            "exploration_seed": 18446744073709551615,
+            "exploration_confidence_threshold": 0.999999999999,
+            "host_logical_cores": 4294967295, "host_memory_bytes": 18446744073709551615,
+            "rebuild_cost_min_samples": 4294967295}"#;
+        assert!(full.len() <= MAX_TUNING_BYTES, "{}", full.len());
+        let tuning = PolicyTuning::from_json(full).unwrap();
+        assert_eq!(tuning.exploration_seed, u64::MAX);
+        assert_eq!(
+            tuning.host_profile_override(),
+            Some(crate::learning::HostProfile {
+                logical_cores: u32::MAX,
+                memory_bytes: u64::MAX,
+            })
+        );
+        assert_eq!(PolicyTuning::default().host_profile_override(), None);
+        for invalid in [
+            &br#"{"foreground_step_permille": 0}"#[..],
+            br#"{"foreground_bound_permille": 1001}"#,
+            br#"{"foreground_interval_ms": 0}"#,
+            br#"{"static_test_duration_ms": 0}"#,
+            br#"{"static_build_duration_ms": 86400001}"#,
+            br#"{"backfill_confidence_threshold": -0.1}"#,
+            br#"{"exploration_confidence_threshold": 2}"#,
+            br#"{"host_logical_cores": 8}"#,
+            br#"{"host_logical_cores": 0, "host_memory_bytes": 1}"#,
+            br#"{"rebuild_cost_min_samples": 0}"#,
+        ] {
+            assert_eq!(PolicyTuning::from_json(invalid), Err(PolicyTuning::INVALID));
+        }
     }
 }

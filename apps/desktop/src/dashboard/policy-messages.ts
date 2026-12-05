@@ -58,6 +58,22 @@ export const learningReasonMessages: Record<LearningReason, string> = {
     "Running job used more memory than expected; its reservation was raised",
   fallback_l0: "Using safe defaults",
   learning_disabled: "Learning is off; using the safe default policy",
+  // Phase 4 learning and foreground (final text; no lane edits this file).
+  foreground_headroom_raised:
+    "More room is now kept free for your own foreground work",
+  foreground_headroom_lowered:
+    "Less room is now kept free for your own foreground work",
+  expected_time_backfill:
+    "Started early: expected to finish before the next waiting job could start",
+  exploration: "Started while trying a different safe number of parallel jobs",
+  budget_exhausted: "Exploration paused: budget used",
+  policy_rolled_back: "Restored the previous learned policy version",
+  host_profile_rescaled:
+    "A learned value from a different Mac was adjusted for this Mac",
+  host_profile_low_confidence:
+    "A learned value from a different Mac was not used on this Mac",
+  rebuild_cost_ordered:
+    "Caches that take longer to rebuild are cleaned up later",
 };
 export const fallbackReasonMessages: Record<FallbackReason, string> = {
   under_prediction_critical:
@@ -65,4 +81,6 @@ export const fallbackReasonMessages: Record<FallbackReason, string> = {
   failure_rate_regression: "More recent jobs failed than before",
   swap_growth_regression: "Swap use grew on recent runs",
   invalid_learned_policy: "A learned value was outside the safe limits",
+  foreground_wait_regression:
+    "Your foreground work waited longer after a change",
 };

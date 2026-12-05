@@ -40,13 +40,12 @@ fn denied(list: &str) -> impl Iterator<Item = &str> {
     list.split_whitespace()
 }
 
-/// The learning path (contract.md, Phase 4): files and directories.
-const LEARNING_PATHS: &str = "crates/arc-policy/src/learning.rs \
-    crates/arc-policy/src/learning crates/arc-storage/src/learning.rs \
-    crates/arc-storage/src/learning crates/arc-storage/src/learning_stats.rs \
-    crates/arc-storage/src/learning_stats crates/arc-storage/src/adaptive_windows.rs \
-    crates/arc-storage/src/adaptive_windows crates/arc-storage/src/policy/learned.rs \
-    crates/arc-daemon/src/learning_dispatch.rs crates/arc-daemon/src/db_worker/learning_tuning.rs";
+/// The learning path (`learning_isolation/paths.rs`), including the
+/// foreground, backfill, explore, versions, host_profile, rebuild_cost and
+/// learning-effect modules of the learning-and-foreground cycle.
+#[path = "learning_isolation/paths.rs"]
+mod paths;
+use paths::LEARNING_PATHS;
 
 /// The typed reads are answered on the daemon's authenticated, host-local
 /// Unix-domain IPC stream that `policy_dispatch` hands to this file, which
@@ -461,7 +460,7 @@ fn learning_modules_use_no_network_process_or_model_calls() {
     let root = workspace_root();
     let sources = learning_sources(&root);
     let listed = denied(LEARNING_PATHS).count();
-    assert!(listed == 11 && sources.len() >= listed, "{sources:?}");
+    assert!(listed == 29 && sources.len() >= listed, "{sources:?}");
     let found: Vec<String> = sources
         .iter()
         .flat_map(|(relative, text)| scan(relative, text))

@@ -37,6 +37,9 @@ pub(crate) mod retention;
 #[path = "db_worker/start_rate.rs"]
 mod start_rate;
 #[cfg(test)]
+#[path = "db_worker/test_database.rs"]
+pub(crate) mod test_database;
+#[cfg(test)]
 #[path = "db_worker/tests.rs"]
 mod tests;
 #[path = "db_worker/traffic.rs"]

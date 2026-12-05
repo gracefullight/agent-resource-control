@@ -1,6 +1,6 @@
 //! `arcctl switch get|set <key> [on|off]`: the Phase 3 sweep and
-//! usage-statistics switches and the Phase 4 `learning.enabled` and
-//! `traffic.adaptive` switches on the existing `policy.set_switch` /
+//! usage-statistics switches and the Phase 4 `learning.enabled`,
+//! `traffic.adaptive` and `traffic.foreground_priority` switches on the existing `policy.set_switch` /
 //! `policy.get_switch` route (SRS 15.5). A set is a compare-and-set on the
 //! revision just read; a lost reply is reported, never retried blindly.
 use arc_ipc::governor::{
@@ -43,6 +43,7 @@ fn keys() -> impl Iterator<Item = GovernorSwitchKey> {
     GovernorSwitchKey::SWEEP
         .into_iter()
         .chain(GovernorSwitchKey::LEARNING)
+        .chain([GovernorSwitchKey::ForegroundPriority])
 }
 
 fn parse_key(value: &str) -> Result<GovernorSwitchKey, String> {

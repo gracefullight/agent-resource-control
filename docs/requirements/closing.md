@@ -6662,6 +6662,29 @@ derived only from the SRS lines it cites, with the same `HOST`/`EXTERNAL`
 meaning as above. A status is set only from existing named passing tests;
 every other item stays open under `Remaining:`.
 
+Cycle `phase-4-learning-foreground` (seam:
+[contract.md](../../.arc-verify/phase-4-learning-foreground/contract.md))
+adds the evidence for TRF-010, TRF-022, MTR-016, MTR-017, POL-008,
+POL-009, POL-011, POL-012, POL-013 and POL-014 and for the switch rows
+`traffic.foreground_priority` and `traffic.start_rate_control`. No item is
+reworded. Its named tests are `policy_foreground::…` (`arc-cli --test
+policy_foreground`), `policy_exploration::…` (`arc-cli --test
+policy_exploration`), `meter_learning_effect::…` (`arc-cli --test
+meter_learning_effect`) and `phase4_learning_effect::…` (`arc-desktop
+--test registered_commands`). Each runs built `arcctl` (`exec`, the
+installed hook route, `switch`, `policy rollback`, `meter`) or the
+registered bridge commands against a real daemon; only the native pressure
+and swap sample is injected. The MTR-017, MTR-016 and POL-013 tests
+(`meter_learning_effect::…`, `phase4_learning_effect::…`) read seeded
+recorded rows: the completed jobs, Meter reports, admission decisions,
+pressure audits and observations are inserted by the test into the
+daemon's database, and the read, the arithmetic, the `arcctl` JSON and the
+bridge command are production code; no job in those tests is run through
+`arcctl exec`. The §11.6 Safety Envelope evidence of each new
+learned decision is listed under POL-008 (foreground preference), POL-011
+(bandit exploration), POL-012 (rolled-back version), POL-009 (rebuild-cost
+ordering) and POL-014 (host-profile scaling).
+
 #### TRF-010 — user foreground work first (§9.11 L982; Phase 4 L3178)
 
 1. **HOST** — a verified foreground job of the user's terminal is admitted
@@ -6669,10 +6692,15 @@ every other item stays open under `Remaining:`.
    the queue: `project_fairness::phase1_fairness::trf_013_item_3_verified_foreground`,
    `project_fairness::phase1_fairness::trf_013_unknown_signal_barrier_before_foreground_other_project_turn`.
 2. **HOST** — the preference follows the `traffic.foreground_priority`
-   switch (§15.5 L2133). The switch is not implemented.
+   switch (§15.5 L2133):
+   `policy_foreground::priority::foreground_priority_off_gives_the_foreground_job_its_fair_turn_and_on_restores_the_preference`
+   (OFF: the verified foreground Build takes its fair turn behind the queued
+   agent background Build from the installed hook route; ON again: it is
+   admitted first with `foreground_preference`) and
+   `policy_foreground::priority::an_unverified_signal_never_jumps_the_queue_with_the_switch_on_or_off`.
 3. **EXTERNAL** — the responsiveness of a real interactive user workload.
 
-Partial. Remaining: 2-3.
+Blocked. Remaining: 3 (EXTERNAL).
 
 #### TRF-012 — new jobs wait under disk I/O pressure (§9.11 L984)
 
@@ -6725,60 +6753,242 @@ Pending. Remaining: 1.
 
 1. **HOST** — a short job is backfilled ahead of a waiting job only when its
    expected completion time fits before that job's start. The existing
-   TRF-013 item 5 backfill is size-based and does not prove this.
+   TRF-013 item 5 backfill is size-based and does not prove this:
+   `policy_foreground::backfill::a_short_job_is_backfilled_only_when_its_expected_completion_fits_before_the_waiting_start`.
+   After the unchanged size-based backfill passes the waiting Build twice,
+   at its aged turn a Lint whose confident learned P95 ends before the
+   Build's earliest start (the running Test's expected completion) is
+   admitted with `expected_time_backfill`, `estimate_basis` `learned` and
+   both times. A Lint with no learned sample uses the static 1 h class
+   estimate, which fits before that start, yet waits with
+   `estimate_basis` `static` and both times recorded: a static estimate
+   never passes the aged waiter, because passing it is a learned decision
+   and low confidence never raises concurrency (§11.6). The fit rule is
+   held on its own: once the Test ends, the Build's earliest start becomes
+   the learned Typecheck's start plus its P95, and a Lint whose confident
+   learned P95 (`estimate_basis` `learned`, confidence 500 permille, one
+   sample) ends after it waits, with `expected_completion_at_ms` after
+   `waiting_start_at_ms` and no permit while the Build is queued. Removing
+   the fit rule fails that learned wait; removing the basis rule fails the
+   static wait. Training is ordered by test-controlled barriers, never by
+   host speed. Rules: `arc-policy`
+   `learning::backfill::tests::the_learned_p95_is_used_only_when_confident_and_otherwise_the_static_estimate`
+   and `learning::backfill::tests::the_earliest_start_follows_the_running_jobs_expected_completions`;
+   display: `dashboard.test.ts` "an expected-time backfill shows its
+   expected finish and the waiting job's start as two labelled lines,
+   distinct from size-based backfill".
 
-Pending. Remaining: 1.
+Complete.
 
 #### MTR-016 — model-based savings estimate (§10.9 L1130)
 
 1. **HOST** — a savings estimate derived from the learned model is served
-   and shown with its basis.
+   and shown with its basis:
+   `meter_learning_effect::pol_013_mtr_016_arcctl_learning_effect_splits_at_the_activation_and_labels_the_estimate`
+   (`arcctl meter learning-effect --json`: static L0 versus learned
+   reservations of the recorded admit decisions, label `Estimated`, sample
+   count, confidence, policy version and inputs);
+   `phase4_learning_effect::phase4_learning_effect_commands_serve_core_hours_before_after_and_the_estimate`
+   (registered `meter_learning_effect` bridge command, real daemon);
+   `arc-storage` `learning::estimate::tests::mtr_016_estimate_compares_static_l0_with_learned_reservations_and_serves_its_basis`
+   and `learning::estimate::tests::mtr_016_estimate_without_its_basis_is_unavailable_with_a_reason`;
+   `meter.test.ts` "the Meter view shows jobs per core-hour, the Estimated
+   subsection apart from the measured Performance line, and the
+   before/after table" and "null core-hours, an estimate without a basis
+   and an unrecorded split are No data or Unavailable, never 0";
+   `contracts.test.ts` "the estimate is always labelled Estimated and never
+   validates as a measured SavingsReport".
 2. **EXTERNAL** — the estimate checked against a real ON/OFF workload.
 
-Pending. Remaining: 1-2.
+Blocked. Remaining: 2 (EXTERNAL).
 
 #### MTR-017 — completed jobs per CPU core-hour (§10.9 L1131)
 
 1. **HOST** — completed jobs per CPU core-hour are computed from the Meter
-   and served through a typed read.
+   and served through a typed read:
+   `meter_learning_effect::mtr_017_arcctl_core_hours_json_is_exact_on_seeded_completions_and_null_without_core_hours`
+   (`arcctl meter core-hours --json`: 5 completed, 3 measured, 2.0
+   core-hours, 1.5 jobs per core-hour exactly; zero CPU and an empty window
+   are null, never infinity);
+   `phase4_learning_effect::phase4_learning_effect_commands_serve_core_hours_before_after_and_the_estimate`
+   (registered `meter_jobs_per_core_hour` bridge command);
+   `arc-storage` `meter_core_hours::tests::mtr_017_counts_completed_jobs_and_divides_by_measured_core_hours_exactly`,
+   `meter_core_hours::tests::mtr_017_zero_or_unknown_core_hours_is_no_data`
+   and `meter_core_hours::tests::mtr_017_refuses_a_window_outside_the_trend_contract`;
+   `contracts.test.ts` "jobs per core-hour is exact, and zero or unknown
+   core-hours is null, never Infinity or 0".
 
-Pending. Remaining: 1.
+Complete.
 
 #### POL-008 — learned foreground priority (§11.9 L1260)
 
 1. **HOST** — the foreground preference is adjusted from recorded
-   observations inside the safety envelope.
+   observations inside the safety envelope:
+   `policy_foreground::headroom::the_foreground_headroom_grows_one_step_per_interval_and_never_on_low_confidence`
+   and
+   `policy_foreground::headroom::the_kept_headroom_serves_foreground_work_inside_its_bound_falls_back_on_a_wait_regression_and_freezes_with_learning_off`
+   (verified foreground `arcctl exec` jobs in a real terminal; the headroom
+   kept for verified foreground work moves from recorded foreground waits
+   and running-job pressure, each change one `foreground_headroom_raised`
+   or `fallback_l0` row with before/after, sample count, confidence, wait
+   and policy version). Lowering without pressure: `arc-policy`
+   `learning::foreground::tests::one_step_per_interval_inside_the_bound_and_lower_without_pressure`.
 
-Pending. Remaining: 1.
+   §11.6 Safety Envelope for the foreground preference:
+   - no learned admit under Critical: the kept-headroom test (under
+     Critical a verified foreground job is held with no permit) and
+     `learning::foreground::tests::kept_headroom_never_admits_more_and_still_validates`;
+   - inside its bound, one step per interval: both headroom tests (one
+     100-permille step, none again inside the interval; clamped at the
+     200-permille bound with exactly one audit row) and
+     `learning::foreground::tests::one_step_per_interval_inside_the_bound_and_lower_without_pressure`;
+   - low confidence never raises concurrency: the first headroom test
+     (confidence 500: headroom 0, no audit) and
+     `learning::foreground::tests::low_confidence_never_changes_the_headroom_in_either_direction`;
+   - anomaly to static L0 with `fallback_reason`: the kept-headroom test
+     (`fallback_l0`, `foreground_wait_regression`, headroom 200 → 0) and
+     `learning::foreground::tests::a_grown_foreground_wait_after_a_step_returns_to_l0_with_its_reason`;
+   - `learning.enabled` OFF freezes updates: the kept-headroom test (a
+     Normal sample and a foreground wait leave the stored state and the
+     audit count unchanged);
+   - no learned decision terminates a running job: both headroom tests
+     (the holder stays ACTIVE or RUNNING under every change and under
+     Critical).
+
+Complete.
 
 #### POL-009 — GC reuse-cost prediction (§11.9 L1261)
 
 1. **HOST** — the predicted cost of rebuilding a cleanup candidate is learned
-   and orders cleanup.
+   and orders cleanup:
+   `policy_exploration::rebuild::pol_009_learned_rebuild_cost_orders_disk_pressure_cleanup_and_never_admits_an_unsafe_candidate`
+   (producers are tracked `arcctl exec -- cargo` builds whose cost the real
+   sweep daemon measures; under Disk Pressure the cheaper-to-rebuild
+   `target` is removed first and the costly test cache later, each learned
+   cost one audited `rebuild_cost_ordered` sample); `arc-daemon`
+   `sweep::cache::rank::tests::pressure_orders_by_rebuild_cost_then_use_and_otherwise_by_creation`
+   and `sweep::cache::rank::tests::rebuild_cost_follows_the_l1556_sequence`.
 
-Pending. Remaining: 1.
+   §11.6 Safety Envelope for rebuild-cost ordering (it orders removal of
+   already-eligible candidates and changes no window or admission):
+   - no learned admit under Critical, and no unsafe candidate made eligible:
+     the POL-009 test (an unowned cache stays ineligible and keeps every
+     byte; ordering admits and signals no job);
+   - window bound and rate: not applicable, no window is changed; the
+     static SWP-023 tier is the bound;
+   - low confidence: `arc-policy`
+     `learning::rebuild_cost::tests::low_confidence_keeps_the_static_tier_and_nominal_costs_keep_the_static_order`;
+   - anomaly to static with `fallback_reason`: the POL-009 test (a cache
+     whose producer failed returns to its static tier) and
+     `learning::rebuild_cost::tests::samples_fold_into_a_running_mean_and_a_failed_producer_is_an_anomaly`;
+   - `learning.enabled` OFF: the POL-009 test (static order, nothing
+     learned);
+   - no termination: the POL-009 test.
+
+Complete.
 
 #### POL-011 — constrained bandit (§11.9 L1263; §11.7 L1238)
 
-1. **HOST** — an L3 bandit explores only inside the declared safe region.
+1. **HOST** — an L3 bandit explores only inside the declared safe region:
+   `policy_exploration::bandit::pol_011_explores_one_seeded_step_inside_the_safe_region_until_the_pol_012_budget_is_spent`
+   (built `arcctl exec`; one step from the learned window inside
+   `[1, L0]` under Normal pressure with confidence above the internal
+   threshold, chosen by the seeded SplitMix64 generator whose stored state
+   replays; each exploration one audited `exploration` row);
+   `arc-policy` `learning::explore::tests::splitmix64_matches_the_reference_sequence_and_the_state_round_trips`,
+   `learning::explore::tests::alternatives_are_one_step_inside_the_l0_bound`,
+   `learning::explore::tests::exploration_stays_in_the_safe_region_and_is_seeded`
+   and `learning::explore::tests::exploration_waits_a_full_interval_after_a_window_change_or_an_exploration`;
+   `arc-storage` `learning::admission::tests::explored_and_rebased_windows_name_their_reason_and_stay_bounded`.
 
-Pending. Remaining: 1.
+   §11.6 Safety Envelope for bandit exploration, all in the POL-011 test:
+   - no learned admit under Critical: the queued job waits on memory
+     pressure and is never explored; Warning refuses and is audited;
+   - inside `[1, L0]`, one step per interval: every explored window is one
+     step inside the L0 bound; under a 600 s interval the job after
+     `window_grown` and the second job of a rested Build signature are not
+     explored (schema 0019 also refuses `chosen > l0_bound`);
+   - low confidence never raises concurrency: a signature with no confident
+     sample explores nothing; on another host profile exploration is
+     refused as low confidence
+     (`policy_exploration::rollback::pol_012_rollback_restores_the_previous_learned_version_and_pol_014_rescales_it_on_a_smaller_host`);
+   - anomaly to static L0 with `fallback_reason`: the running job's
+     failure-rate regression returns the window to L0 and the held job is
+     admitted at L0 with no exploration;
+   - `learning.enabled` OFF: nothing is explored, recorded or versioned;
+   - no termination: every job exits released.
+
+Complete.
 
 #### POL-012 — exploration budget and policy version rollback (§11.9 L1264)
 
-1. **HOST** — exploration is bounded by a budget.
+1. **HOST** — exploration is bounded by a budget:
+   `policy_exploration::bandit::pol_011_explores_one_seeded_step_inside_the_safe_region_until_the_pol_012_budget_is_spent`
+   (budget 2 → 1 → 0; the next eligible admission is refused and audited
+   as `budget_exhausted`).
 2. **HOST** — a policy version can be rolled back to the previous version.
    POL-007 returns to the static L0 policy, not to a previous learned
-   version.
+   version:
+   `policy_exploration::rollback::pol_012_rollback_restores_the_previous_learned_version_and_pol_014_rescales_it_on_a_smaller_host`
+   (`arcctl policy rollback`: a stale expected version is refused with
+   nothing changed; the current Lint version 4 rolls back to version 2,
+   window 2, not L0's 1, with exactly one `policy_rolled_back` row) and
+   `policy_exploration::rollback::pol_012_rollback_against_an_older_daemon_reports_unsupported_and_changes_nothing`;
+   `arc-storage` `learning::versions::tests::each_learned_step_is_a_version_and_rollback_is_a_compare_and_set_to_the_parent`;
+   `arc-ipc` `learning::rollback::tests::rollback_is_a_compare_and_set_and_replies_must_match_the_request`.
 
-Pending. Remaining: 1-2.
+   §11.6 Safety Envelope for a rolled-back version:
+   - no learned admit under Critical: the rollback test's host-profile
+     phase (a new job waits on memory pressure under Critical with the
+     rolled-back and the rescaled window alike);
+   - inside `[1, L0]`, one step per interval: the rollback test (one step
+     back inside the bound; a rollback inside a 600 s interval switches
+     versions by compare-and-set with `window_after` equal to
+     `window_before`),
+     `learning::versions::tests::a_rollback_inside_the_rate_limit_interval_switches_versions_but_keeps_the_window`
+     and `arc-policy`
+     `learning::adaptive::tests::a_rollback_restores_one_step_within_the_bound_and_never_rises_on_low_confidence`;
+   - low confidence never raises concurrency, and no rollback out of an
+     anomaly:
+     `learning::versions::tests::a_rollback_never_raises_concurrency_on_low_confidence_or_out_of_an_anomaly`;
+   - anomaly to static L0 with `fallback_reason`: the same storage test and
+     the POL-011 test's regression phase;
+   - `learning.enabled` OFF freezes every learned update: no version is
+     recorded (the POL-011 test), and a rollback is refused before any
+     write. In the rollback test, `arcctl policy rollback
+     --expected-version 4 --json` with learning OFF returns
+     `LEARNING_DISABLED` with a non-zero exit and the actionable message,
+     and the recorded versions, the stored Lint window and the
+     `policy_rolled_back` count are unchanged; with learning ON again the
+     same compare-and-set rolls back.
+     `learning::versions::tests::a_rollback_is_refused_while_learning_is_off_and_changes_nothing`
+     asserts the same from the stored rows;
+   - no termination: the rollback test (the first job keeps running while
+     the restored window holds the next).
+
+Complete.
 
 #### POL-013 — before/after learning dashboard (§11.9 L1265)
 
-1. **HOST** — the desktop shows recorded metrics before and after learning.
+1. **HOST** — the desktop shows recorded metrics before and after learning:
+   `meter.test.ts` "the Meter view shows jobs per core-hour, the Estimated
+   subsection apart from the measured Performance line, and the
+   before/after table" (a semantic table with a caption naming the split
+   and the active and rolled-back-from versions, sample counts per cell,
+   no improvement wording) and "null core-hours, an estimate without a
+   basis and an unrecorded split are No data or Unavailable, never 0";
+   served by
+   `meter_learning_effect::pol_013_mtr_016_arcctl_learning_effect_splits_at_the_activation_and_labels_the_estimate`
+   (split at the `learning.enabled` OFF→ON change made through `arcctl
+   switch set`; prediction error, jobs per core-hour, pressure and swap
+   events and queue wait before and after) and
+   `phase4_learning_effect::phase4_learning_effect_commands_serve_core_hours_before_after_and_the_estimate`;
+   `arc-storage` `learning::effect::tests::pol_013_splits_at_the_recorded_activation_and_reports_the_five_metrics`,
+   `learning::effect::tests::pol_013_activation_period_ends_at_deactivation_and_versions_split_otherwise`
+   and `learning::effect::tests::pol_013_without_a_recorded_split_every_cell_is_no_data`.
 2. **EXTERNAL** — an improvement on a real user workload.
 
-Pending. Remaining: 1-2.
+Blocked. Remaining: 2 (EXTERNAL).
 
 #### POL-014 — device architecture features, no upload (§11.9 L1266)
 
@@ -6786,13 +6996,54 @@ Pending. Remaining: 1-2.
    `policy_learning::l1_cost_model_learning_off_and_the_safety_envelope`
    asserts the key `BUILD|CARGO|<digest>|<os-arch>`.
 2. **HOST** — architecture characteristics beyond the key (for example core
-   count and memory size) are considered when learned values are applied.
+   count and memory size) are considered when learned values are applied:
+   `policy_exploration::rollback::pol_012_rollback_restores_the_previous_learned_version_and_pol_014_rescales_it_on_a_smaller_host`
+   (versions record the OS-read profile, `sysctl` `hw.logicalcpu` and
+   `hw.memsize`; after a restart on a smaller profile presented only
+   through `ARC_POLICY_TUNING_FILE`, the learned window is rescaled down
+   toward its target one step per `adaptive_interval_ms`, 3 → 2 and then
+   2 → 1, each step one `host_profile_rescaled` row with both profiles and
+   `window_before`/`window_after` one apart; it never grows on the other
+   profile). Inside the interval of the window's last change a window
+   learned on another profile is applied at its stored size, never higher,
+   and is not rescaled; a row at its static L0 size or in its anomaly
+   fallback only takes this host's profile, with no audit row.
+   `arc-policy`
+   `learning::host_profile::tests::a_smaller_host_rescales_and_any_other_difference_is_low_confidence`,
+   `learning::host_profile::tests::a_different_profile_never_applies_unchanged_growth_or_raises_concurrency`
+   and
+   `learning::host_profile::tests::a_host_profile_change_moves_one_step_per_interval_toward_its_target`;
+   `arc-platform` `host_profile::tests::this_host_reports_at_least_one_core_and_some_memory`.
+
+   §11.6 Safety Envelope for host-profile scaling, in the POL-014 phase of
+   the rollback test unless named:
+   - no learned admit under Critical: a new job waits on memory pressure;
+   - inside `[1, L0]`, one step per interval: with a 600 s interval an
+     admission and its completion move nothing and write no row; after a
+     restart with a 1 ms interval the window steps 3 → 2 with exactly one
+     audit row ("one step, not the floor"), then 2 → 1 with its own row;
+     the rescaled window is at least 1 and never above the learned one.
+     `learning::host_profile::tests::a_host_profile_change_moves_one_step_per_interval_toward_its_target`
+     asserts 4 → 3 (not 2) at ratio 0.5, no move inside the interval, low
+     confidence 3 → 2 → 1, and one step at a time on a much smaller host;
+   - low confidence never raises concurrency: a larger or mixed profile is
+     capped at the static window and reservations never fall below the
+     static ones
+     (`learning::host_profile::tests::a_different_profile_never_applies_unchanged_growth_or_raises_concurrency`);
+     exploration on the other profile is refused as low confidence;
+   - anomaly: a window in its anomaly fallback keeps its static window;
+     the anomaly-to-L0 guard is the POL-011 test's regression phase;
+   - `learning.enabled` OFF: the learned row stays frozen on the new
+     profile (admitted with `learning_disabled`, no `host_profile_rescaled`
+     row);
+   - no termination: the first job keeps running while the rescaled window
+     holds the next.
 3. **HOST** — no learning data leaves the host:
    `learning_isolation::learning_dependency_closure_has_no_network_tls_or_ml_runtime`,
    `learning_isolation::learning_modules_use_no_network_process_or_model_calls`.
 4. **EXTERNAL** — learning on a second device of another architecture.
 
-Partial. Remaining: 2, 4.
+Blocked. Remaining: 4 (EXTERNAL).
 
 #### NFR-006 — interactive UI update (§18 L2430)
 
@@ -6881,22 +7132,37 @@ Partial. Remaining: 2.
    `registered_commands::phase4_settings::phase4_settings_switch_round_trip_and_refusal_through_registered_commands`.
 2. **HOST** — compare-and-set with one `policy.changed` row per change:
    `traffic_policy::audit_resource::policy_changed_commits_with_switch_and_survives_restart`.
-3. **HOST** — OFF lifts the start-rate hold and ON restores it. No named
-   test exercises an admission with the switch OFF.
+3. **HOST** — OFF lifts the start-rate hold and ON restores it:
+   `policy_foreground::start_rate::start_rate_control_off_lifts_the_hold_and_on_restores_it_with_one_permit_and_one_start`
+   (Build bucket of one token: with the switch OFF, set by compare-and-set
+   through `policy.set_switch`, the operation behind the Settings switch,
+   the next Build is granted at once without a `start_rate` hold; ON
+   again, the next Build is held QUEUED with no permit or start; OFF again,
+   its own poll is granted once; one permit and one child start per job).
 4. **HOST** — a switch in the Settings Traffic group with §15.7
    acknowledgement and rollback: `dashboard.test.ts` "Settings switch-only
    catalogue (AT-GUI-02)".
 
-Partial. Remaining: 3.
+Complete.
 
 #### `traffic.foreground_priority` — Prioritize Foreground Work (§15.5 L2133)
 
-1. **HOST** — default ON on the policy switch route with compare-and-set.
-2. **HOST** — OFF stops the foreground preference.
-3. **HOST** — a working Settings switch. Settings shows it as "Not available
-   in this version" text, which AT-GUI-02 requires while it is unimplemented.
+1. **HOST** — default ON on the policy switch route with compare-and-set:
+   `policy_foreground::seam_foreground_priority_defaults_on_and_changes_by_compare_and_set`
+   (`arcctl switch get|set`: ON at revision 0, one `policy.changed` row per
+   change, no row for an unchanged set) and `arc-storage`
+   `learning::tests::foreground_priority_defaults_on_and_is_a_compare_and_set_with_one_row_per_change`.
+2. **HOST** — OFF stops the foreground preference:
+   `policy_foreground::priority::foreground_priority_off_gives_the_foreground_job_its_fair_turn_and_on_restores_the_preference`
+   and
+   `policy_foreground::priority::an_unverified_signal_never_jumps_the_queue_with_the_switch_on_or_off`.
+3. **HOST** — a working Settings switch: `dashboard.test.ts` "Prioritize
+   Foreground Work is a working switch: OFF and back ON are acknowledged, a
+   refusal rolls back, and learning OFF shows its default-headroom line",
+   and "Settings switch-only catalogue (AT-GUI-02)" (the key is no longer
+   in the unavailable list).
 
-Pending. Remaining: 1-3.
+Complete.
 
 #### `notifications.critical_pressure` — Resource Pressure Alerts (§15.5 L2154)
 

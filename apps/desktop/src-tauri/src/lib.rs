@@ -89,6 +89,8 @@ fn install<R: Runtime>(
             commands::learning::policy_switch_set,
             commands::learning::meter_trend,
             commands::learning::traffic_decision_history,
+            commands::learning::meter_jobs_per_core_hour,
+            commands::learning::meter_learning_effect,
             commands::policy_current,
             commands::policy_job,
             commands::traffic_job_diagnostics,

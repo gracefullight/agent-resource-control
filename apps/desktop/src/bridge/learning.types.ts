@@ -7,6 +7,7 @@ import type { LearnedEvidence } from "@/bridge/policy.types";
 // Served by policy_switch_get/policy_switch_set, in SRS 15.5 order.
 export type PolicySwitchKey =
   | "traffic.adaptive"
+  | "traffic.foreground_priority"
   | "traffic.start_rate_control"
   | "learning.enabled";
 export interface PolicySwitchState {
@@ -96,4 +97,82 @@ export interface DecisionHistory {
   queue_position: [number, number] | null;
   expected_schedule_ms: number | null;
   policy?: { start_rate_control: boolean; classes: ClassSettings[] };
+}
+
+// Phase 4 learning and foreground (contract wave 1). MTR-017: completed jobs
+// per CPU core-hour over the meter.trend window of {range, end_ms}; zero or
+// unknown core-hours is null ("no data"), never Infinity or 0.
+export interface CoreHoursQuery {
+  range: TrendRange;
+  end_ms: number;
+}
+export interface JobsPerCoreHour {
+  schema_version: 1;
+  query: CoreHoursQuery;
+  start_ms: number;
+  end_ms: number;
+  completed_jobs: number;
+  measured_jobs: number;
+  cpu_core_hours: number | null;
+  jobs_per_core_hour: number | null;
+}
+
+// POL-013 / MTR-016: two separately typed sections; neither is a
+// SavingsReport, and the estimate is always labelled "Estimated".
+export type SplitKind = "activation" | "policy_version";
+export interface SplitPoint {
+  kind: SplitKind;
+  at_ms: number;
+  policy_version_id: number | null;
+}
+export type EffectMetric =
+  | "prediction_error_percent"
+  | "jobs_per_core_hour"
+  | "pressure_events"
+  | "swap_events"
+  | "queue_wait_ms";
+export interface EffectCell {
+  value: number | null;
+  sample_count: number;
+}
+export interface EffectRow {
+  metric: EffectMetric;
+  before: EffectCell;
+  after: EffectCell;
+}
+export interface BeforeAfter {
+  split: SplitPoint | null;
+  active_policy_version_id: number | null;
+  rolled_back_from_id: number | null;
+  metrics: EffectRow[];
+}
+export type EstimateQuantity =
+  | "queue_wait_ms"
+  | "reserved_memory_bytes"
+  | "reserved_cpu_millis";
+export interface EstimatedValue {
+  quantity: EstimateQuantity;
+  static_l0: number | null;
+  learned: number | null;
+}
+export interface EstimateInputs {
+  learned_signatures: number;
+  recorded_decisions: number;
+  static_policy: string;
+  window_start_ms: number | null;
+  window_end_ms: number | null;
+}
+export interface SavingsEstimate {
+  label: "Estimated";
+  sample_count: number;
+  confidence_permille: number;
+  policy_version: string | null;
+  inputs: EstimateInputs;
+  unavailable_reason: string | null;
+  values: EstimatedValue[];
+}
+export interface LearningEffect {
+  schema_version: 1;
+  before_after: BeforeAfter;
+  savings_estimate: SavingsEstimate;
 }

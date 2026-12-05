@@ -10,6 +10,8 @@ export const negotiatedReasonMessages: Readonly<Record<string, string>> = {
   foreground_preference: "Started first as foreground work",
   short_job_preference: "Started first as a short job",
   backfill: "Started in spare capacity",
+  expected_time_backfill:
+    "Started early: expected to finish before the next waiting job could start",
   aged_turn: "Started after waiting its turn",
 };
 
@@ -45,6 +47,18 @@ export const explanationMessages = {
   pressure: "Memory pressure",
   policyVersion: "Learning policy version",
   noEvidence: "No learned evidence was recorded for this decision.",
+  // Phase 4 learning and foreground evidence labels (final text).
+  expectedCompletion: "Expected to finish",
+  waitingStart: "Next waiting job could start",
+  estimateBasis: "Duration estimate",
+  headroom: "Room kept for foreground work (before → after)",
+  foregroundWait: "Foreground wait (recorded)",
+  explorationBudget: "Exploration budget (before → after)",
+  policyVersionChange: "Learned policy version (before → after)",
+  hostProfile: "This Mac",
+  learnedHostProfile: "Learned on",
+  hostProfileValue: "{cores} cores, {memory} memory",
+  rebuildCost: "Rebuild cost (CPU, time)",
   unavailable: "The decision history could not be read.",
 } as const;
 

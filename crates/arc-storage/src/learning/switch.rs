@@ -1,4 +1,5 @@
-//! `learning.enabled` and `traffic.adaptive` on the existing
+//! `learning.enabled`, `traffic.adaptive` and `traffic.foreground_priority`
+//! (`GovernorSwitchKey::is_phase4`) on the existing
 //! `policy.set_switch` / `policy.get_switch` route (SRS 15.5, 15.7).
 //!
 //! One `policy_states` row per key; a missing row is the default ON at
@@ -18,7 +19,7 @@ pub const POLICY_VERSION: &str = "policy.learning.switch.v1";
 
 /// The committed switch; a missing row is the key's default at revision 0.
 pub fn state(connection: &Connection, key: GovernorSwitchKey) -> JobResult<GovernorSwitchState> {
-    if !key.is_learning() {
+    if !key.is_phase4() {
         return Err(JobError::InvalidRequest);
     }
     let raw: Option<(i64, i64, i64)> = connection
@@ -53,7 +54,7 @@ pub(crate) fn set_switch(
     request: &SetGovernorSwitchRequest,
     now_ms: u64,
 ) -> Option<JobResult<GovernorMutationResult>> {
-    request.key.is_learning().then(|| {
+    request.key.is_phase4().then(|| {
         let before = state(tx, request.key)?;
         let mutation_id = request.mutation_id.clone();
         if before.revision != request.expected_revision {
@@ -110,7 +111,7 @@ pub(crate) fn read_switch(
     connection: &Connection,
     query: &GetGovernorSwitchRequest,
 ) -> Option<JobResult<GovernorSwitchReadResult>> {
-    query.key.is_learning().then(|| {
+    query.key.is_phase4().then(|| {
         Ok(GovernorSwitchReadResult {
             switch: state(connection, query.key)?,
             mutation_result: None,

@@ -2,7 +2,8 @@
 // decision as one plain sentence, followed by a disclosure with its
 // measured evidence (learned estimate and P95, window before and after
 // with its reason, confidence and sample count, fallback_reason and memory
-// pressure). Each value is labelled Learned, Default or Unknown; a missing
+// pressure, and for an expected-time backfill its two times). Each value is
+// labelled Learned, Default or Unknown; a missing
 // value is Unknown, never 0. Learned and fallback decisions always have a
 // sentence of their own, never "Unknown".
 import type { HistoryEntry } from "@/bridge/learning.types";
@@ -169,6 +170,24 @@ function evidenceRows(entry: HistoryEntry): [string, string][] {
       evidence?.pressure ? pressureMessages[evidence.pressure] : m.unknown,
     ],
     [m.policyVersion, evidence?.policy_version ?? m.unknown],
+    ...expectedTimeRows(evidence),
+  ];
+}
+
+// TRF-022: the short job's expected completion and the waiting job's
+// earliest start, in local time, and whether the duration was learned (P95)
+// or the default class estimate. Shown only when the decision recorded them.
+function expectedTimeRows(evidence?: LearnedEvidence): [string, string][] {
+  const completion = evidence?.expected_completion_at_ms;
+  const start = evidence?.waiting_start_at_ms;
+  if (completion === undefined || start === undefined) return [];
+  const source: Source =
+    evidence?.estimate_basis === "learned" ? "learned" : "default";
+  const time = (ms: number) => new Date(ms).toLocaleString();
+  return [
+    [m.expectedCompletion, sourced(time(completion), source)],
+    [m.waitingStart, time(start)],
+    [m.estimateBasis, source === "learned" ? m.learned : m.default],
   ];
 }
 

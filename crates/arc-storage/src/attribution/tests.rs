@@ -27,7 +27,7 @@ impl Files {
         ));
         fs::create_dir(&root).unwrap();
         let path = root.join("arc.sqlite3");
-        let db = crate::open_and_migrate(&path).unwrap();
+        let db = crate::test_open::migrated(&path).unwrap();
         let store = IntervalStore::beside(&path).unwrap();
         Self { root, db, store }
     }

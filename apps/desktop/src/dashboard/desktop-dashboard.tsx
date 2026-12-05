@@ -28,6 +28,8 @@ interface DesktopDashboardProps extends TimeFormat {
   policyExplanation?: ReactNode;
   trafficExplanation?: ReactNode;
   trend?: ReactNode;
+  // The Meter learning effect (MTR-017, MTR-016, POL-013).
+  learningEffect?: ReactNode;
 }
 export function DesktopDashboard({
   snapshot,
@@ -38,6 +40,7 @@ export function DesktopDashboard({
   policyExplanation,
   trafficExplanation,
   trend,
+  learningEffect,
   ...format
 }: DesktopDashboardProps) {
   const { connection, health } = snapshot;
@@ -129,6 +132,7 @@ export function DesktopDashboard({
         section={snapshot.meter}
         vendorResources={snapshot.vendorResources}
         savings={snapshot.savings}
+        learningEffect={learningEffect}
         {...format}
       />
       {trend}

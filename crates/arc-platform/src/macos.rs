@@ -121,6 +121,18 @@ fn cpu(host: libc::host_t) -> io::Result<CpuCounters> {
         logical_cpu_count: logical as u32,
     })
 }
+/// This host's profile (POL-014): logical cores (`hw.logicalcpu`, the same
+/// read as the CPU counters) and physical memory bytes (`hw.memsize`).
+pub(super) fn host_profile() -> Option<(u32, u64)> {
+    let mut logical = 0i32;
+    sysctl(c"hw.logicalcpu", &mut logical).ok()?;
+    let mut memory = 0u64;
+    sysctl(c"hw.memsize", &mut memory).ok()?;
+    let cores = u32::try_from(logical).ok().filter(|cores| *cores >= 1)?;
+    (1..=MAX_SAFE_INTEGER)
+        .contains(&memory)
+        .then_some((cores, memory))
+}
 fn available_bytes(free: u32, inactive: u32, page_size: u64) -> io::Result<u64> {
     (u64::from(free) + u64::from(inactive))
         .checked_mul(page_size)

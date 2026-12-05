@@ -212,3 +212,65 @@ fn pressure_order_and_regression_statistics() {
     assert_eq!(confidence(0, &tuning()), 0.0);
     assert_eq!(permille(confidence(8, &tuning())), 1000);
 }
+
+/// POL-012 item 2 with SRS 11.6: a rollback restores at most one step inside
+/// `[1, l0_bound]`, rises only with confidence on the same host profile and
+/// never undoes an anomaly fallback.
+#[test]
+fn a_rollback_restores_one_step_within_the_bound_and_never_rises_on_low_confidence() {
+    let t = tuning();
+    let mut wide = window(2);
+    wide.l0_bound = 4;
+    assert_eq!(restore(&wide, 3, 1.0, true, &t, 0), 3);
+    assert_eq!(restore(&wide, 4, 1.0, true, &t, 0), 3, "one step");
+    assert_eq!(
+        restore(&wide, 9, 1.0, true, &t, 0),
+        3,
+        "bound then one step"
+    );
+    assert_eq!(
+        restore(&wide, 1, 0.0, false, &t, 0),
+        1,
+        "a lower target is safe"
+    );
+    let mut high = wide;
+    high.size = 4;
+    assert_eq!(restore(&high, 1, 1.0, true, &t, 0), 3, "one step down");
+    assert_eq!(
+        restore(&wide, 3, 0.5, true, &t, 0),
+        2,
+        "low confidence never rises"
+    );
+    assert_eq!(
+        restore(&wide, 3, 1.0, false, &t, 0),
+        2,
+        "another host never rises"
+    );
+    assert_eq!(restore(&wide, 2, 1.0, true, &t, 0), 2);
+    let mut fallen = wide;
+    fallen.fallback = Some(FallbackReason::SwapGrowthRegression);
+    assert_eq!(
+        restore(&fallen, 3, 1.0, true, &t, 0),
+        2,
+        "the anomaly keeps L0"
+    );
+    let mut floor = wide;
+    floor.size = 1;
+    assert_eq!(restore(&floor, 0, 1.0, true, &t, 0), 1, "never below 1");
+}
+
+/// R-013 with SRS 11.6: inside `adaptive_interval_ms` of the window's last
+/// change a rollback moves nothing, neither up nor down; at the interval it
+/// moves one step again.
+#[test]
+fn a_rollback_inside_the_rate_limit_interval_keeps_the_window() {
+    let t = tuning(); // adaptive_interval_ms 1000
+    let mut changed = window(2);
+    changed.l0_bound = 4;
+    changed.last_change_at_ms = Some(5_000);
+    assert_eq!(restore(&changed, 3, 1.0, true, &t, 5_999), 2, "no rise");
+    assert_eq!(restore(&changed, 1, 1.0, true, &t, 5_000), 2, "no drop");
+    assert_eq!(restore(&changed, 3, 1.0, true, &t, 4_000), 2, "clock back");
+    assert_eq!(restore(&changed, 3, 1.0, true, &t, 6_000), 3);
+    assert_eq!(restore(&changed, 1, 1.0, true, &t, 6_000), 1);
+}

@@ -27,8 +27,8 @@ use crate::jobs::{JobError, JobResult};
 use arc_ipc::jobs::{JobId, JobSnapshot};
 use arc_policy::{
     learning::{
-        l0_window_bound, FallbackReason, LearnedEvidence, LearningGate, LearningReason,
-        PolicyTuning, Proposal, WorkloadSignature,
+        host_profile::Treatment, l0_window_bound, FallbackReason, LearnedEvidence, LearningGate,
+        LearningReason, PolicyTuning, Proposal, WorkloadSignature,
     },
     DecisionKind as K, DecisionReason as D, EffectivePolicy, NegotiatedReason as N,
 };
@@ -265,10 +265,12 @@ fn learn(
     };
     let estimate = crate::learning_stats::estimate(connection, &context)?;
     let window = if gate.adaptive_active() {
-        crate::adaptive_windows::window(connection, &context)?
+        let window = crate::adaptive_windows::window(connection, &context)?;
+        super::exploration::explore(connection, &context, window)? // Lane B hook
     } else {
         Proposal::Static
     };
+    let (estimate, window) = super::host_profile::apply(connection, &context, estimate, window)?;
     Ok(compose(policy, &signature, effective, estimate, window))
 }
 
@@ -290,7 +292,14 @@ pub fn compose(
         Proposal::Static => {}
         Proposal::Learned { value, evidence } => {
             slot.reservation = value;
-            admit = Some((LearningReason::LearnedEstimate, evidence));
+            // POL-014: a reservation learned on another host profile is
+            // applied as low confidence (never below the static one).
+            let reason = if evidence.learned_host_profile.is_some() {
+                LearningReason::HostProfileLowConfidence
+            } else {
+                LearningReason::LearnedEstimate
+            };
+            admit = Some((reason, evidence));
         }
         Proposal::Fallback { mut evidence } => {
             if evidence.fallback_reason == Some(FallbackReason::UnderPredictionCritical) {
@@ -318,10 +327,27 @@ pub fn compose(
             {
                 learned.shrunk = Some(with_pressure(evidence.clone(), effective));
             }
+            // POL-011: an explored window carries its budget; POL-014: a
+            // window learned on another profile carries both profiles.
+            let explored = evidence.exploration_budget_before.is_some();
+            let rebased = evidence
+                .host_profile
+                .zip(evidence.learned_host_profile)
+                .and_then(|(current, learned)| Treatment::of(current, learned).reason());
             match &mut admit {
                 Some((_, estimate)) => {
                     estimate.window_before = evidence.window_before;
                     estimate.window_after = evidence.window_after;
+                    estimate.exploration_budget_before = evidence.exploration_budget_before;
+                    estimate.exploration_budget_after = evidence.exploration_budget_after;
+                    estimate.host_profile = estimate.host_profile.or(evidence.host_profile);
+                    estimate.learned_host_profile = estimate
+                        .learned_host_profile
+                        .or(evidence.learned_host_profile);
+                }
+                None if explored => admit = Some((LearningReason::Exploration, evidence)),
+                None if rebased.is_some() => {
+                    admit = rebased.map(|reason| (reason, evidence));
                 }
                 None if bounded > static_window => {
                     admit = Some((LearningReason::WindowGrown, evidence));

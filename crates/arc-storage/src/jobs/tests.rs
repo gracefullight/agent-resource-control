@@ -32,7 +32,7 @@ impl Database {
         Self(dir.join("test.sqlite3"))
     }
     fn open(&self) -> Connection {
-        crate::open_and_migrate(&self.0).unwrap()
+        crate::test_open::migrated(&self.0).unwrap()
     }
 }
 impl Drop for Database {

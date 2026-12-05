@@ -4,7 +4,8 @@ use crate::jobs::{JobError, JobResult};
 use arc_core::meter::MemoryPressure;
 use arc_policy::learning::{
     adaptive::{severity, Direction, Run, Window},
-    class_tag, FallbackReason, LearningReason, WorkloadSignature, LEARNING_POLICY_VERSION,
+    class_tag, FallbackReason, HostProfile, LearningReason, WorkloadSignature,
+    LEARNING_POLICY_VERSION,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row as SqlRow};
 
@@ -39,6 +40,9 @@ pub struct Stored {
     pub last_change_at_ms: Option<u64>,
     pub policy_version: String,
     pub updated_at_ms: u64,
+    /// The host profile the window was learned on (POL-014); `None` before
+    /// schema 19 or when the daemon could not read one.
+    pub host: Option<HostProfile>,
 }
 
 impl Stored {
@@ -77,7 +81,28 @@ fn window_size(value: i64) -> rusqlite::Result<u32> {
 
 const COLUMNS: &str = "signature_key,job_class,window_size,l0_bound,version,previous_window,
     previous_failure_rate,previous_swap_growth_bytes,recent_failure_rate,recent_swap_growth_bytes,
-    last_reason,fallback_reason,last_change_at_ms,policy_version,updated_at_ms";
+    last_reason,fallback_reason,last_change_at_ms,policy_version,updated_at_ms,
+    host_logical_cores,host_memory_bytes";
+
+/// A stored host profile: both columns or neither.
+pub(crate) fn host(cores: Option<i64>, memory: Option<i64>) -> Option<HostProfile> {
+    let profile = HostProfile {
+        logical_cores: u32::try_from(cores?).ok()?,
+        memory_bytes: u64::try_from(memory?).ok()?,
+    };
+    profile.is_valid().then_some(profile)
+}
+
+/// The bound columns of a host profile.
+pub(crate) fn host_columns(host: Option<HostProfile>) -> (Option<i64>, Option<i64>) {
+    match host {
+        Some(p) => (
+            Some(i64::from(p.logical_cores)),
+            i64::try_from(p.memory_bytes).ok(),
+        ),
+        None => (None, None),
+    }
+}
 
 fn stored(row: &SqlRow<'_>) -> rusqlite::Result<Stored> {
     Ok(Stored {
@@ -98,6 +123,7 @@ fn stored(row: &SqlRow<'_>) -> rusqlite::Result<Stored> {
         last_change_at_ms: unsigned(row.get(12)?),
         policy_version: row.get(13)?,
         updated_at_ms: unsigned(row.get(14)?).unwrap_or(0),
+        host: host(row.get(15)?, row.get(16)?),
     })
 }
 
@@ -133,7 +159,8 @@ pub fn ensure(
     let key = signature.key();
     connection.execute(
         "INSERT INTO policy_adaptive_windows(signature_key,job_class,window_size,l0_bound,version,
-           policy_version,updated_at_ms) VALUES(?1,?2,?3,?4,1,?5,?6)
+           policy_version,updated_at_ms,host_logical_cores,host_memory_bytes)
+         VALUES(?1,?2,?3,?4,1,?5,?6,?7,?8)
          ON CONFLICT(signature_key) DO UPDATE SET l0_bound=excluded.l0_bound,
            window_size=min(window_size,excluded.l0_bound)
          WHERE l0_bound<>excluded.l0_bound",
@@ -143,7 +170,9 @@ pub fn ensure(
             static_window.min(l0_bound),
             l0_bound,
             LEARNING_POLICY_VERSION,
-            now_ms as i64
+            now_ms as i64,
+            host_columns(crate::learning::host_profile()).0,
+            host_columns(crate::learning::host_profile()).1,
         ],
     )?;
     load(connection, &key)?.ok_or(JobError::StorageFailure)
@@ -163,7 +192,9 @@ pub fn change(
         "UPDATE policy_adaptive_windows SET window_size=?2,version=version+1,previous_window=?3,
            previous_failure_rate=?4,previous_swap_growth_bytes=?5,last_reason=?6,
            fallback_reason=?7,last_change_at_ms=?8,pending_direction=NULL,pending_count=0,
-           policy_version=?9,updated_at_ms=?8
+           policy_version=?9,updated_at_ms=?8,
+           host_logical_cores=coalesce(?11,host_logical_cores),
+           host_memory_bytes=coalesce(?12,host_memory_bytes)
          WHERE signature_key=?1 AND version=?10",
         params![
             before.signature,
@@ -175,6 +206,40 @@ pub fn change(
             fallback.map(tag).transpose()?,
             now_ms as i64,
             LEARNING_POLICY_VERSION,
+            before.version as i64,
+            host_columns(crate::learning::host_profile()).0,
+            host_columns(crate::learning::host_profile()).1,
+        ],
+    )?;
+    (updated == 1).then_some(()).ok_or(JobError::Conflict)
+}
+
+/// A window set by a rollback (POL-012) or a host-profile rebase (POL-014),
+/// not by a learned step: the last reason and fallback stay; the rate limit
+/// restarts at `now_ms`; `host` becomes the row's profile.
+pub fn set(
+    connection: &Connection,
+    before: &Stored,
+    size: u32,
+    host: Option<HostProfile>,
+    now_ms: u64,
+) -> JobResult<()> {
+    let (cores, memory) = host_columns(host);
+    let updated = connection.execute(
+        "UPDATE policy_adaptive_windows SET window_size=?2,version=version+1,previous_window=?3,
+           previous_failure_rate=?4,previous_swap_growth_bytes=?5,last_change_at_ms=?6,
+           pending_direction=NULL,pending_count=0,updated_at_ms=max(updated_at_ms,?6),
+           host_logical_cores=?7,host_memory_bytes=?8
+         WHERE signature_key=?1 AND version=?9 AND ?2 BETWEEN 1 AND l0_bound",
+        params![
+            before.signature,
+            size,
+            before.size,
+            before.recent_failure_rate,
+            before.recent_swap_growth_bytes,
+            now_ms as i64,
+            cores,
+            memory,
             before.version as i64,
         ],
     )?;

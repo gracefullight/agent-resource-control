@@ -5,6 +5,7 @@ pub mod child_wait;
 pub mod cwd;
 #[cfg(unix)]
 pub mod footprint;
+pub mod host_profile;
 #[cfg(unix)]
 pub mod job_lineage;
 #[cfg(unix)]

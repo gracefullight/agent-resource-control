@@ -239,6 +239,43 @@ pub fn assess(
     assessment
 }
 
+/// POL-012 item 2: the window a rollback to an earlier learned version
+/// restores. The target is clamped to `[1, l0_bound]` and moves at most one
+/// step; it rises only with `confidence >= confidence_threshold` on the
+/// profile it was learned on (low confidence never raises concurrency); a
+/// window in its anomaly fallback keeps its static L0 window. Inside
+/// `adaptive_interval_ms` of the window's last change it does not move at
+/// all (R-013: at most one step per interval, no oscillation).
+pub fn restore(
+    window: &Window,
+    target: u32,
+    confidence: f64,
+    same_profile: bool,
+    tuning: &PolicyTuning,
+    now_ms: u64,
+) -> u32 {
+    let l0 = window.l0_bound.max(1);
+    let size = window.size.clamp(1, l0);
+    let rested = window
+        .last_change_at_ms
+        .is_none_or(|at| now_ms.saturating_sub(at) >= tuning.adaptive_interval_ms);
+    if window.fallback.is_some() || !rested {
+        return size;
+    }
+    let target = target.clamp(1, l0);
+    if target > size {
+        if same_profile && confidence >= tuning.confidence_threshold {
+            size + 1
+        } else {
+            size
+        }
+    } else if target < size {
+        size - 1
+    } else {
+        size
+    }
+}
+
 #[cfg(test)]
 #[path = "adaptive/tests.rs"]
 mod tests;

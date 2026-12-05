@@ -6,6 +6,10 @@ import {
 } from "@/bridge/bridge-read-queue";
 import { desktopClient } from "@/bridge/client";
 import { type LearningClient, learningClient } from "@/bridge/learning-client";
+import {
+  type LearningEffectClient,
+  learningEffectClient,
+} from "@/bridge/learning-effect-client";
 import { type SweepClient, sweepClient } from "@/bridge/sweep-client";
 import type { DesktopClient } from "@/bridge/types";
 import type { TimeFormat } from "@/components/recorded-time";
@@ -19,6 +23,7 @@ import {
   refreshClock,
 } from "@/dashboard/desktop-refresh-controller";
 import { GovernorMasterSwitch } from "@/dashboard/governor-master-switch";
+import { MeterLearningEffectPanel } from "@/dashboard/meter-learning-effect-panel";
 import { MeterTrendPanel } from "@/dashboard/meter-trend-panel";
 import { useDecisionHistory } from "@/dashboard/use-decision-history";
 import { desktopMessages as m } from "@/desktop-messages";
@@ -43,6 +48,8 @@ export interface DesktopApplicationProps extends TimeFormat {
   sweep?: SweepClient;
   // Phase 4 commands: policy switches, Meter trend and decision history.
   learning?: LearningClient;
+  // Meter learning effect: jobs per core-hour, Estimated savings, before/after.
+  learningEffect?: LearningEffectClient;
   // Unix milliseconds for the trend window end (default: the wall clock).
   now?: () => number;
   clock?: RefreshClock;
@@ -54,6 +61,7 @@ export function DesktopApplication({
   client = desktopClient,
   sweep = sweepClient,
   learning = learningClient,
+  learningEffect = learningEffectClient,
   now = Date.now,
   clock = refreshClock,
   visibility = desktopVisibility,
@@ -197,6 +205,14 @@ export function DesktopApplication({
           }
           trafficExplanation={
             <DecisionExplanation section={history} variant="traffic" />
+          }
+          learningEffect={
+            <MeterLearningEffectPanel
+              client={learningEffect}
+              open={dashboardOpen}
+              now={now}
+              {...format}
+            />
           }
           trend={
             <MeterTrendPanel

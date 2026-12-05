@@ -282,6 +282,8 @@ mod instrumentation;
 #[allow(dead_code)] // Other native suites use the remaining shared fixture ports.
 #[path = "../../../../crates/arc-daemon/tests/support/native_fixture.rs"]
 mod native;
+#[path = "registered_commands_support/phase4_learning_effect.rs"]
+mod phase4_learning_effect;
 #[cfg(target_os = "macos")]
 #[path = "registered_commands_support/phase4_live_trend.rs"]
 mod phase4_live_trend;

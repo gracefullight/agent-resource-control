@@ -236,13 +236,90 @@ export const LEARNING_REASONS: readonly LearningReason[] = [
   "reservation_raised",
   "fallback_l0",
   "learning_disabled",
+  "foreground_headroom_raised",
+  "foreground_headroom_lowered",
+  "expected_time_backfill",
+  "exploration",
+  "budget_exhausted",
+  "policy_rolled_back",
+  "host_profile_rescaled",
+  "host_profile_low_confidence",
+  "rebuild_cost_ordered",
 ];
 export const FALLBACK_REASONS: readonly FallbackReason[] = [
   "under_prediction_critical",
   "failure_rate_regression",
   "swap_growth_regression",
   "invalid_learned_policy",
+  "foreground_wait_regression",
 ];
+const EVIDENCE_KEYS = [
+  "policy_version",
+  "signature",
+  "sample_count",
+  "confidence_permille",
+  "estimate_memory_bytes",
+  "p95_memory_bytes",
+  "estimate_cpu_millis",
+  "reservation_memory_before_bytes",
+  "reservation_memory_after_bytes",
+  "reservation_cpu_before_millis",
+  "reservation_cpu_after_millis",
+  "window_before",
+  "window_after",
+  "fallback_reason",
+  "pressure",
+] as const;
+// Optional counts of the learning-and-foreground cycle, omitted when absent.
+const OPTIONAL_EVIDENCE_COUNTS = [
+  "headroom_before_permille",
+  "headroom_after_permille",
+  "foreground_wait_ms",
+  "expected_duration_ms",
+  "expected_completion_at_ms",
+  "waiting_start_at_ms",
+  "exploration_budget_before",
+  "exploration_budget_after",
+  "policy_version_before",
+  "policy_version_after",
+  "rebuild_cost_cpu_millis",
+  "rebuild_cost_wall_ms",
+] as const;
+const OPTIONAL_EVIDENCE_KEYS: readonly string[] = [
+  ...OPTIONAL_EVIDENCE_COUNTS,
+  "estimate_basis",
+  "host_profile",
+  "learned_host_profile",
+];
+function isHostProfile(v: unknown): boolean {
+  return (
+    object(v, ["logical_cores", "memory_bytes"]) &&
+    integer(v.logical_cores, 1) &&
+    integer(v.memory_bytes, 1)
+  );
+}
+function optionalEvidence(v: Record<string, unknown>): boolean {
+  const permille = (k: string) =>
+    v[k] === undefined || (v[k] as number) <= 1000;
+  const before = v.exploration_budget_before;
+  const after = v.exploration_budget_after;
+  return (
+    OPTIONAL_EVIDENCE_COUNTS.every(
+      (k) => v[k] === undefined || integer(v[k]),
+    ) &&
+    permille("headroom_before_permille") &&
+    permille("headroom_after_permille") &&
+    (before === undefined ||
+      after === undefined ||
+      (after as number) <= (before as number)) &&
+    (v.estimate_basis === undefined ||
+      v.estimate_basis === "learned" ||
+      v.estimate_basis === "static") &&
+    (v.host_profile === undefined || isHostProfile(v.host_profile)) &&
+    (v.learned_host_profile === undefined ||
+      isHostProfile(v.learned_host_profile))
+  );
+}
 export function isLearningReason(v: unknown): v is LearningReason {
   return typeof v === "string" && (LEARNING_REASONS as string[]).includes(v);
 }
@@ -251,47 +328,42 @@ export function isFallbackReason(v: unknown): v is FallbackReason {
 }
 export function isLearnedEvidence(v: unknown): v is LearnedEvidence {
   if (
-    !object(v, [
-      "policy_version",
-      "signature",
-      "sample_count",
-      "confidence_permille",
-      "estimate_memory_bytes",
-      "p95_memory_bytes",
-      "estimate_cpu_millis",
-      "reservation_memory_before_bytes",
-      "reservation_memory_after_bytes",
-      "reservation_cpu_before_millis",
-      "reservation_cpu_after_millis",
-      "window_before",
-      "window_after",
-      "fallback_reason",
-      "pressure",
-    ])
+    v === null ||
+    typeof v !== "object" ||
+    Array.isArray(v) ||
+    !EVIDENCE_KEYS.every((k) => Object.hasOwn(v, k)) ||
+    !Object.keys(v).every(
+      (k) =>
+        (EVIDENCE_KEYS as readonly string[]).includes(k) ||
+        OPTIONAL_EVIDENCE_KEYS.includes(k),
+    )
   )
     return false;
+  const record = v as Record<string, unknown>;
+  if (!optionalEvidence(record)) return false;
   return (
-    v.policy_version === LEARNING_POLICY_VERSION &&
-    typeof v.signature === "string" &&
-    v.signature.length > 0 &&
-    v.signature.length <= 256 &&
-    integer(v.sample_count) &&
-    integer(v.confidence_permille) &&
-    v.confidence_permille <= 1000 &&
+    record.policy_version === LEARNING_POLICY_VERSION &&
+    typeof record.signature === "string" &&
+    record.signature.length > 0 &&
+    record.signature.length <= 256 &&
+    integer(record.sample_count) &&
+    integer(record.confidence_permille) &&
+    record.confidence_permille <= 1000 &&
     [
-      v.estimate_memory_bytes,
-      v.p95_memory_bytes,
-      v.estimate_cpu_millis,
-      v.reservation_memory_before_bytes,
-      v.reservation_memory_after_bytes,
-      v.reservation_cpu_before_millis,
-      v.reservation_cpu_after_millis,
+      record.estimate_memory_bytes,
+      record.p95_memory_bytes,
+      record.estimate_cpu_millis,
+      record.reservation_memory_before_bytes,
+      record.reservation_memory_after_bytes,
+      record.reservation_cpu_before_millis,
+      record.reservation_cpu_after_millis,
     ].every(nullable) &&
-    (v.window_before === null || integer(v.window_before, 1)) &&
-    (v.window_after === null || integer(v.window_after, 1)) &&
-    (v.fallback_reason === null || isFallbackReason(v.fallback_reason)) &&
-    (v.pressure === null ||
-      (typeof v.pressure === "string" &&
-        ["normal", "warning", "critical"].includes(v.pressure)))
+    (record.window_before === null || integer(record.window_before, 1)) &&
+    (record.window_after === null || integer(record.window_after, 1)) &&
+    (record.fallback_reason === null ||
+      isFallbackReason(record.fallback_reason)) &&
+    (record.pressure === null ||
+      (typeof record.pressure === "string" &&
+        ["normal", "warning", "critical"].includes(record.pressure)))
   );
 }

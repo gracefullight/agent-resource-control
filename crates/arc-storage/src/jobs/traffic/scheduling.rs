@@ -6,7 +6,10 @@ use arc_policy::FairnessReason;
 use arc_traffic::{Active, Policy, TrafficClass};
 use rusqlite::{params, Connection};
 
+mod expected;
 mod safety;
+
+pub(super) use expected::Expected;
 
 #[derive(Debug)]
 struct Queued {
@@ -242,7 +245,10 @@ fn turn(
 /// `passes`; an earlier one is admitted only while the waiter cannot fit and
 /// does not pass it. Every candidate is checked against both bounds, and
 /// whether it fits is judged under its own effective policy (`policies`,
-/// indexed like `queue`).
+/// indexed like `queue`). `foreground_active` is the
+/// `traffic.foreground_priority` switch: OFF skips only the verified
+/// foreground preference.
+#[allow(clippy::too_many_arguments)]
 fn preference(
     queue: &[Queued],
     vendors: &[VendorTurn<'_>],
@@ -251,6 +257,7 @@ fn preference(
     passed: u64,
     active: Active,
     policies: &[Policy],
+    foreground_active: bool,
 ) -> Option<(usize, FairnessReason)> {
     let turn = &queue[waiter];
     let fitting = fits(turn, active, &policies[waiter]);
@@ -264,7 +271,7 @@ fn preference(
             && vendor_permitted(item, vendors)
             && safe[index].allowed()
     };
-    if turn.signal == Some(ForegroundSignal::Background) {
+    if foreground_active && turn.signal == Some(ForegroundSignal::Background) {
         if let Some(index) = (0..queue.len()).find(|&index| {
             queue[index].signal == Some(ForegroundSignal::Foreground)
                 && eligible(index, true)
@@ -298,6 +305,7 @@ pub(super) fn select(
     active: Active,
     policy_of: &mut dyn FnMut(&str) -> JobResult<Policy>,
     base: Head,
+    now_ms: u64,
 ) -> JobResult<Head> {
     let all = queued(connection)?;
     // A keyless or legacy entry is an ordering barrier for this extension.
@@ -331,16 +339,34 @@ pub(super) fn select(
         sequence: queue[index].sequence,
         earliest: base.earliest,
         reason,
+        expected: None,
     };
+    let policies = queue
+        .iter()
+        .map(|item| policy_of(&item.job_id))
+        .collect::<JobResult<Vec<_>>>()?;
     // The oldest negotiated project representative keeps its accumulated age
     // even when project/vendor fairness changes the selected turn. Once two
-    // later grants have passed it, no further preference or backfill may pass
-    // it. Fair project turns can still precede it; after another grant it
-    // advances unless that would pass a protected project or vendor again.
+    // later grants have passed it, no further preference or size-based
+    // backfill may pass it. Fair project turns can still precede it; after
+    // another grant it advances unless that would pass a protected project
+    // or vendor again. While it cannot fit, a short job whose expected
+    // completion fits before its earliest start may still run (TRF-022).
     let oldest_passed = passes(connection, queue[0].sequence)?;
     if oldest_passed >= 2 {
         if waiter == 0 || (oldest_passed >= 3 && safe[0].allowed()) {
-            return Ok(head(0, Some(FairnessReason::AgedTurn)));
+            if fits(&queue[0], active, &policies[0]) {
+                return Ok(head(0, Some(FairnessReason::AgedTurn)));
+            }
+            let found = expected::backfill(
+                connection, queue, &vendors, &safe, active, &policies, now_ms,
+            )?;
+            let mut chosen = match found.index {
+                Some(index) => head(index, None),
+                None => head(0, Some(FairnessReason::AgedTurn)),
+            };
+            chosen.expected = Some(Box::new(found.expected));
+            return Ok(chosen);
         }
         return Ok(head(waiter, reason));
     }
@@ -349,16 +375,16 @@ pub(super) fn select(
     } else {
         passes(connection, queue[waiter].sequence)?
     };
-    let policies = queue
-        .iter()
-        .map(|item| policy_of(&item.job_id))
-        .collect::<JobResult<Vec<_>>>()?;
-    Ok(
-        match preference(queue, &vendors, &safe, waiter, passed, active, &policies) {
-            Some((index, why)) => head(index, Some(why)),
-            None => head(waiter, reason),
-        },
-    )
+    // `traffic.foreground_priority` (TRF-010 item 2): OFF stops the
+    // verified-foreground preference; the unverified barrier is unchanged.
+    let foreground = crate::learning::foreground::preference_active(connection)?;
+    let chosen = preference(
+        queue, &vendors, &safe, waiter, passed, active, &policies, foreground,
+    );
+    Ok(match chosen {
+        Some((index, why)) => head(index, Some(why)),
+        None => head(waiter, reason),
+    })
 }
 
 #[cfg(test)]

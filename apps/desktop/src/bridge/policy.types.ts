@@ -112,12 +112,29 @@ export type LearningReason =
   | "window_grown"
   | "reservation_raised"
   | "fallback_l0"
-  | "learning_disabled";
+  | "learning_disabled"
+  // Phase 4 learning and foreground (contract wave 1): decision reasons
+  // expected_time_backfill and exploration; the others are change reasons.
+  | "foreground_headroom_raised"
+  | "foreground_headroom_lowered"
+  | "expected_time_backfill"
+  | "exploration"
+  | "budget_exhausted"
+  | "policy_rolled_back"
+  | "host_profile_rescaled"
+  | "host_profile_low_confidence"
+  | "rebuild_cost_ordered";
 export type FallbackReason =
   | "under_prediction_critical"
   | "failure_rate_regression"
   | "swap_growth_regression"
-  | "invalid_learned_policy";
+  | "invalid_learned_policy"
+  | "foreground_wait_regression";
+export type EstimateBasis = "learned" | "static";
+export interface HostProfile {
+  logical_cores: number;
+  memory_bytes: number;
+}
 // Absent values are null, never 0 (SRS 15.8).
 export interface LearnedEvidence {
   policy_version: typeof LEARNING_POLICY_VERSION;
@@ -135,4 +152,20 @@ export interface LearnedEvidence {
   window_after: number | null;
   fallback_reason: FallbackReason | null;
   pressure: MeterLevel | null;
+  // Optional learning-and-foreground fields, omitted when absent.
+  headroom_before_permille?: number;
+  headroom_after_permille?: number;
+  foreground_wait_ms?: number;
+  expected_duration_ms?: number;
+  expected_completion_at_ms?: number;
+  waiting_start_at_ms?: number;
+  estimate_basis?: EstimateBasis;
+  exploration_budget_before?: number;
+  exploration_budget_after?: number;
+  policy_version_before?: number;
+  policy_version_after?: number;
+  host_profile?: HostProfile;
+  learned_host_profile?: HostProfile;
+  rebuild_cost_cpu_millis?: number;
+  rebuild_cost_wall_ms?: number;
 }

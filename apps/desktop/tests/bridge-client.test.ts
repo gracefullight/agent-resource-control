@@ -5,6 +5,10 @@ import {
   isRecentJobs,
 } from "../src/bridge/client";
 import { createLearningClient } from "../src/bridge/learning-client";
+import {
+  createLearningEffectClient,
+  type LearningEffectCommand,
+} from "../src/bridge/learning-effect-client";
 import type {
   ActivityEntry,
   DockerStatus,
@@ -19,6 +23,7 @@ import type {
   Received,
 } from "../src/bridge/types";
 import { jobMeterFixture, jobMeterReply } from "./fixtures/job-meter-fixture";
+import { coreHours, learningEffect } from "./fixtures/learning-effect-fixture";
 import {
   memoryJob,
   memoryPolicy,
@@ -536,5 +541,71 @@ describe("sweep roots bridge boundary", () => {
       { ...root, top_protection_reason: 3 },
     ])
       await expect(read(bad)).rejects.toMatchObject({ code: "invalid_reply" });
+  });
+});
+
+// Phase 4 learning and foreground, Lane C: the learning-effect bridge client
+// transports meter_jobs_per_core_hour and meter_learning_effect verbatim,
+// refuses an invalid query before the native call and an invalid reply after.
+describe("learning effect bridge client", () => {
+  const query = { range: "week" as const, end_ms: 1_780_000_000_123 };
+
+  test("both commands are invoked with their exact arguments and return validated replies", async () => {
+    const calls: [LearningEffectCommand, unknown][] = [];
+    const client = createLearningEffectClient(async (command, args) => {
+      calls.push([command, args]);
+      return {
+        data:
+          command === "meter_jobs_per_core_hour"
+            ? coreHours(query)
+            : learningEffect(),
+        received_at_ms: 7,
+      };
+    });
+    const read = await client.jobsPerCoreHour(query);
+    expect(read).toEqual({ data: coreHours(query), received_at_ms: 7 });
+    const effect = await client.learningEffect();
+    expect(effect.data.savings_estimate.label).toBe("Estimated");
+    expect(calls).toEqual([
+      ["meter_jobs_per_core_hour", { query }],
+      ["meter_learning_effect", {}],
+    ]);
+  });
+
+  test("an invalid query never reaches the native side; an invalid or measured-labelled reply is refused", async () => {
+    let calls = 0;
+    let reply: unknown = { data: coreHours(query), received_at_ms: 7 };
+    const client = createLearningEffectClient(async () => {
+      calls += 1;
+      return reply;
+    });
+    await expect(
+      client.jobsPerCoreHour({ range: "week", end_ms: -1 }),
+    ).rejects.toEqual({ code: "invalid_request", retryable: false });
+    expect(calls).toBe(0);
+    // A reply for a different window is not this query's reply.
+    await expect(
+      client.jobsPerCoreHour({ ...query, end_ms: query.end_ms + 86_400_000 }),
+    ).rejects.toEqual({ code: "invalid_reply", retryable: false });
+    const measured = learningEffect();
+    reply = {
+      data: {
+        ...measured,
+        savings_estimate: { ...measured.savings_estimate, label: "Measured" },
+      },
+      received_at_ms: 7,
+    };
+    await expect(client.learningEffect()).rejects.toEqual({
+      code: "invalid_reply",
+      retryable: false,
+    });
+    // A busy daemon stays retryable for the shared read queue.
+    const busy = createLearningEffectClient(async () => {
+      throw { code: "busy", retryable: true };
+    });
+    await expect(busy.learningEffect()).rejects.toEqual({
+      code: "busy",
+      retryable: true,
+    });
   });
 });

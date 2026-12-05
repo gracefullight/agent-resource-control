@@ -10,6 +10,9 @@ use arc_policy::learning::{FallbackReason, LearningReason};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[path = "learning/rollback.rs"]
+pub mod rollback;
+
 pub const CAPABILITY: &str = "policy.learning.v1";
 pub const OPERATION_LEARNING_STATS: &str = "policy.learning_stats";
 pub const OPERATION_ADAPTIVE_WINDOWS: &str = "policy.adaptive_windows";

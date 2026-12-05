@@ -19,6 +19,11 @@ import {
   TREND_RANGES,
   trendWindow,
 } from "@/bridge/learning-contract";
+import {
+  isCoreHoursQuery,
+  isJobsPerCoreHour,
+  isLearningEffect,
+} from "@/bridge/learning-effect-contract";
 import { isMeterSnapshot } from "@/bridge/meter-contract";
 import type { LearnedEvidence } from "@/bridge/policy.types";
 import {
@@ -26,6 +31,7 @@ import {
   isLearnedEvidence,
   LEARNING_REASONS,
 } from "@/bridge/policy-contract";
+import { isSavingsReport } from "@/bridge/savings-contract";
 import {
   isHistoryResult,
   isSweepSwitchKey,
@@ -36,6 +42,7 @@ import type { CreditLink, JobDetail, JobLookup } from "@/bridge/types";
 import fixtures from "./fixtures/bridge.json";
 import { registerJobMeterContractCases } from "./fixtures/job-meter-contract-cases";
 import { jobMeterReply } from "./fixtures/job-meter-fixture";
+import { coreHours, learningEffect } from "./fixtures/learning-effect-fixture";
 import {
   meterFixture,
   meterReply,
@@ -62,6 +69,7 @@ describe("phase 4 self-tuning bridge contract", () => {
   test("the policy switch keys default ON and are distinct from the sweep keys", () => {
     expect(POLICY_SWITCH_KEYS).toEqual([
       "traffic.adaptive",
+      "traffic.foreground_priority",
       "traffic.start_rate_control",
       "learning.enabled",
     ]);
@@ -113,8 +121,8 @@ describe("phase 4 self-tuning bridge contract", () => {
     );
   });
   test("learning reasons and evidence are the frozen vocabulary", async () => {
-    expect(LEARNING_REASONS).toHaveLength(6);
-    expect(FALLBACK_REASONS).toHaveLength(4);
+    expect(LEARNING_REASONS).toHaveLength(15);
+    expect(FALLBACK_REASONS).toHaveLength(5);
     const evidence: LearnedEvidence = {
       policy_version: "arc-l1-learning-v1",
       signature: "BUILD|GRADLE|-|macos-aarch64",
@@ -134,6 +142,25 @@ describe("phase 4 self-tuning bridge contract", () => {
     };
     expect(isLearnedEvidence(evidence)).toBe(true);
     expect(isLearnedEvidence({ ...evidence, vendor: "codex" })).toBe(false);
+    // Optional learning-and-foreground fields are accepted only when valid.
+    const timed = {
+      ...evidence,
+      expected_completion_at_ms: 20,
+      waiting_start_at_ms: 30,
+      estimate_basis: "static",
+      host_profile: { logical_cores: 8, memory_bytes: 2 ** 34 },
+    };
+    expect(isLearnedEvidence(timed)).toBe(true);
+    expect(isLearnedEvidence({ ...timed, estimate_basis: "guess" })).toBe(
+      false,
+    );
+    expect(
+      isLearnedEvidence({
+        ...evidence,
+        exploration_budget_before: 1,
+        exploration_budget_after: 2,
+      }),
+    ).toBe(false);
     const history: DecisionHistory = {
       schema_version: 1,
       job_id: A,
@@ -758,5 +785,97 @@ describe("delivered production protocol-1 bridge contract", () => {
       code: "local",
       retryable: false,
     });
+  });
+});
+
+// Phase 4 learning and foreground, Lane C: the reply validators of
+// meter_jobs_per_core_hour (MTR-017) and meter_learning_effect (POL-013,
+// MTR-016). The estimate is its own type: the measured SavingsReport
+// validator never accepts it.
+describe("learning effect bridge contract", () => {
+  const query = { range: "day" as const, end_ms: 1_780_000_000_123 };
+
+  test("jobs per core-hour is exact, and zero or unknown core-hours is null, never Infinity or 0", () => {
+    expect(isCoreHoursQuery(query)).toBe(true);
+    expect(isCoreHoursQuery({ ...query, extra: 1 })).toBe(false);
+    expect(isCoreHoursQuery({ range: "year", end_ms: 1 })).toBe(false);
+    expect(isJobsPerCoreHour(coreHours(query), query)).toBe(true);
+    // The ratio must be measured_jobs / core-hours.
+    expect(
+      isJobsPerCoreHour(coreHours(query, { jobs_per_core_hour: 1.4 }), query),
+    ).toBe(false);
+    const zero = { cpu_core_hours: 0, jobs_per_core_hour: null };
+    expect(isJobsPerCoreHour(coreHours(query, zero), query)).toBe(true);
+    for (const ratio of [Number.POSITIVE_INFINITY, 0])
+      expect(
+        isJobsPerCoreHour(
+          coreHours(query, { cpu_core_hours: 0, jobs_per_core_hour: ratio }),
+          query,
+        ),
+      ).toBe(false);
+    const unknown = {
+      measured_jobs: 0,
+      cpu_core_hours: null,
+      jobs_per_core_hour: null,
+    };
+    expect(isJobsPerCoreHour(coreHours(query, unknown), query)).toBe(true);
+    // A reply for another window or with more measured than completed jobs.
+    expect(
+      isJobsPerCoreHour(coreHours(query), {
+        ...query,
+        end_ms: query.end_ms + 3_600_000,
+      }),
+    ).toBe(false);
+    expect(
+      isJobsPerCoreHour(
+        coreHours(query, { measured_jobs: 6, jobs_per_core_hour: 3 }),
+        query,
+      ),
+    ).toBe(false);
+  });
+
+  test("the learning effect carries five ordered metrics with sample counts and an Estimated estimate", () => {
+    expect(isLearningEffect(learningEffect())).toBe(true);
+    const reordered = learningEffect();
+    reordered.before_after.metrics.reverse();
+    expect(isLearningEffect(reordered)).toBe(false);
+    // A value never stands without samples.
+    const unsampled = learningEffect();
+    const first = unsampled.before_after.metrics[0];
+    if (first) first.before = { value: 0, sample_count: 0 };
+    expect(isLearningEffect(unsampled)).toBe(false);
+    // A policy-version split names its version; an activation never does.
+    const split = learningEffect();
+    split.before_after.split = {
+      kind: "policy_version",
+      at_ms: 1,
+      policy_version_id: null,
+    };
+    expect(isLearningEffect(split)).toBe(false);
+    // An unavailable estimate has no values.
+    const unavailable = learningEffect();
+    unavailable.savings_estimate.unavailable_reason = "no_learned_samples";
+    expect(isLearningEffect(unavailable)).toBe(false);
+    unavailable.savings_estimate.values = [];
+    expect(isLearningEffect(unavailable)).toBe(true);
+  });
+
+  test("the estimate is always labelled Estimated and never validates as a measured SavingsReport", () => {
+    const reply = learningEffect();
+    expect(reply.savings_estimate.label).toBe("Estimated");
+    expect(isSavingsReport(reply.savings_estimate)).toBe(false);
+    expect(isSavingsReport(reply)).toBe(false);
+    for (const label of ["Measured", "measured", ""]) {
+      const relabelled = {
+        ...reply,
+        savings_estimate: { ...reply.savings_estimate, label },
+      };
+      expect(isLearningEffect(relabelled)).toBe(false);
+    }
+    const claimed = {
+      ...reply,
+      savings_estimate: { ...reply.savings_estimate, measured: true },
+    };
+    expect(isLearningEffect(claimed)).toBe(false);
   });
 });

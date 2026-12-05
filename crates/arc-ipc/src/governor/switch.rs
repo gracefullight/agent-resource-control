@@ -77,6 +77,11 @@ pub enum GovernorSwitchKey {
     #[serde(rename = "traffic.adaptive")]
     #[cfg_attr(test, ts(skip))]
     TrafficAdaptive,
+    /// Prioritize Foreground Work (SRS 15.5 L2133, TRF-010), default ON, on
+    /// the same compare-and-set route as the learning keys.
+    #[serde(rename = "traffic.foreground_priority")]
+    #[cfg_attr(test, ts(skip))]
+    ForegroundPriority,
 }
 
 impl GovernorSwitchKey {
@@ -102,8 +107,9 @@ impl GovernorSwitchKey {
     pub const LEARNING: [Self; 2] = [Self::TrafficAdaptive, Self::LearningEnabled];
     /// The Traffic and learning keys the desktop's `policy_switch_*` bridge
     /// commands serve, in SRS 15.5 order.
-    pub const POLICY: [Self; 3] = [
+    pub const POLICY: [Self; 4] = [
         Self::TrafficAdaptive,
+        Self::ForegroundPriority,
         Self::StartRateControl,
         Self::LearningEnabled,
     ];
@@ -125,11 +131,16 @@ impl GovernorSwitchKey {
                 | Self::StartRateControl
                 | Self::LearningEnabled
                 | Self::TrafficAdaptive
+                | Self::ForegroundPriority
         )
     }
     /// `learning.enabled` or `traffic.adaptive` (Phase 4).
     pub const fn is_learning(self) -> bool {
         matches!(self, Self::LearningEnabled | Self::TrafficAdaptive)
+    }
+    /// A key on the Phase 4 receipt-less compare-and-set route.
+    pub const fn is_phase4(self) -> bool {
+        self.is_learning() || matches!(self, Self::ForegroundPriority)
     }
     /// The stored `policy_states.key`, equal to the wire name.
     pub const fn as_str(self) -> &'static str {
@@ -153,6 +164,7 @@ impl GovernorSwitchKey {
             Self::SweeperDiskPressure => "sweeper.disk_pressure",
             Self::LearningEnabled => "learning.enabled",
             Self::TrafficAdaptive => "traffic.adaptive",
+            Self::ForegroundPriority => "traffic.foreground_priority",
         }
     }
 }

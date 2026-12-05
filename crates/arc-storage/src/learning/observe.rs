@@ -16,6 +16,13 @@
 //!   A's TRF-016 reservation raise runs whatever the gate (a measurement,
 //!   not a learned value); Lane B records overlap and swap only while
 //!   adaptive is active.
+//! - Phase 4 learning-and-foreground (wave-1 identity hooks): on completion,
+//!   Lane A's `foreground`, Lane B's `rebuild_cost` and `versions`; on a
+//!   running sample, Lane A's `foreground`. All only while
+//!   `learning.enabled` is ON. Lane B stamps this host's profile on the
+//!   signature's statistics after each fold (POL-014); its versions are
+//!   recorded at each learned window step and its rebuild costs at ranking
+//!   time, where the producing job is joined (births arrive after exit).
 use crate::jobs::JobResult;
 use arc_core::meter::MemoryPressure;
 use arc_ipc::{
@@ -107,9 +114,15 @@ pub fn completion(
             now_ms,
         };
         crate::learning_stats::on_completion(connection, &completion)?;
+        // POL-014: the statistics now include a sample on this host.
+        super::host_profile::stamp_statistics(connection, &signature.key())?;
         if gate.adaptive_active() {
             crate::adaptive_windows::on_completion(connection, &completion)?;
         }
+        // Phase 4 learning-and-foreground hooks (wave-1 identity).
+        super::foreground::on_completion(connection, &completion)?;
+        super::rebuild_cost::on_completion(connection, &completion)?;
+        super::versions::on_completion(connection, &completion)?;
         Ok(())
     })
 }
@@ -142,6 +155,10 @@ pub fn running(
         crate::learning_stats::on_running_sample(connection, &sample)?;
         if gate.adaptive_active() {
             crate::adaptive_windows::on_running_sample(connection, &sample)?;
+        }
+        // Lane A (POL-008); frozen while `learning.enabled` is OFF.
+        if gate.learning_active() {
+            super::foreground::on_running_sample(connection, &sample)?;
         }
         Ok(())
     })

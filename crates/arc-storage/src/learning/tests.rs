@@ -115,3 +115,43 @@ fn the_installed_tuning_is_valid_and_defaults_apply_otherwise() {
     assert!(!install_tuning(invalid));
     assert!(tuning().is_valid());
 }
+
+/// SRS 15.5 L2133 (`traffic.foreground_priority`): default ON at revision
+/// 0 on the same compare-and-set route, one `policy.changed` row per change,
+/// none for a no-op or a stale revision. It is not a learning gate key.
+#[test]
+fn foreground_priority_defaults_on_and_is_a_compare_and_set_with_one_row_per_change() {
+    let mut db = TempDb::new("foreground-switch");
+    let connection = db.connection();
+    let key = Key::ForegroundPriority;
+    assert!(key.is_phase4() && !key.is_learning() && !key.is_sweep());
+    assert!(Key::POLICY.contains(&key));
+    let initial = state(connection, key).unwrap();
+    assert_eq!(
+        (initial.enabled, initial.revision, initial.updated_at_ms),
+        (true, 0, None)
+    );
+    assert!(matches!(
+        set(connection, key, false, 0),
+        GovernorMutationResult::Committed { changed: true, .. }
+    ));
+    assert!(matches!(
+        set(connection, key, true, 0),
+        GovernorMutationResult::Conflict { .. }
+    ));
+    assert!(matches!(
+        set(connection, key, false, 1),
+        GovernorMutationResult::Committed { changed: false, .. }
+    ));
+    assert!(matches!(
+        set(connection, key, true, 1),
+        GovernorMutationResult::Committed { changed: true, .. }
+    ));
+    let after = state(connection, key).unwrap();
+    assert_eq!((after.enabled, after.revision), (true, 2));
+    let changes = rows(connection, "policy.changed");
+    let entities: Vec<&str> = changes.iter().map(|(e, _)| e.as_str()).collect();
+    assert_eq!(entities, ["traffic.foreground_priority"; 2]);
+    // The learning gate does not read this key.
+    assert_eq!(gate(connection).unwrap(), LearningGate::default());
+}

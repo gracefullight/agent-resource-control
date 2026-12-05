@@ -15,11 +15,14 @@
 #![allow(dead_code)] // Each target uses the subset it needs.
 use crate::{child_watchdog, instrumentation, native, sweep_daemon};
 use std::{
+    cell::RefCell,
     ffi::OsString,
     fs,
+    io::{BufRead, BufReader, Write},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, Output, Stdio},
+    process::{Child, ChildStdin, Command, Output, Stdio},
+    sync::mpsc::{self, Receiver, RecvTimeoutError},
     time::{Duration, Instant},
 };
 
@@ -38,6 +41,8 @@ pub struct PolicyDaemon {
     pub bin: PathBuf,
     pub path: OsString,
     pub env: Vec<(String, OsString)>,
+    /// The persistent read-only session behind [`Self::rows`].
+    reader: RefCell<Option<Reader>>,
 }
 
 impl PolicyDaemon {
@@ -71,6 +76,7 @@ impl PolicyDaemon {
             bin,
             path,
             env: Vec::new(),
+            reader: RefCell::new(None),
         };
         if mode == Mode::Pressure {
             daemon.set_pressure("Normal");
@@ -170,9 +176,15 @@ impl PolicyDaemon {
         serde_json::from_slice(&output.stdout).unwrap()
     }
 
-    /// Rows of a read-only SQL query against the daemon's database.
+    /// Rows of a read-only SQL query against the daemon's database, read on
+    /// one persistent `sqlite3 -readonly -json` session (see [`Reader`]).
     pub fn rows(&self, sql: &str) -> Vec<serde_json::Value> {
-        query(&self.fixture.database, &["-readonly"], sql)
+        let mut reader = self.reader.borrow_mut();
+        let database = &self.fixture.database;
+        let stderr = self.fixture.root.join("rows-reader.stderr");
+        reader
+            .get_or_insert_with(|| Reader::open(database, stderr))
+            .rows(sql)
     }
 
     /// Execute SQL (fixture seeding only, never a decision the test asserts).
@@ -190,6 +202,8 @@ impl PolicyDaemon {
     }
 
     pub fn stop(&mut self) {
+        // The daemon stays the last connection to close its database.
+        self.reader.get_mut().take();
         if let Some(mut process) = self.process.take() {
             process.stop(libc::SIGTERM);
         }
@@ -219,6 +233,93 @@ fn query(database: &Path, flags: &[&str], sql: &str) -> Vec<serde_json::Value> {
     }
 }
 
+/// One persistent read-only `/usr/bin/sqlite3` session, so a poll of
+/// observed rows is one statement on an open connection instead of one
+/// process spawn: the same flags as [`query`] (`-readonly`, `-json`,
+/// `.timeout 10000`) plus `-bail`, so a failing statement ends the session
+/// and the read panics with its stderr. Each statement is its own autocommit
+/// read and sees every row the daemon committed before it. A sentinel row
+/// ends each reply; a reply line has a 60 s diagnostic watchdog. The session
+/// (cleared environment, pipes to this fixture only, stderr to a fixture
+/// file) is killed and reaped on drop, before the daemon stops.
+struct Reader {
+    child: Child,
+    stdin: ChildStdin,
+    lines: Receiver<String>,
+    stderr: PathBuf,
+}
+
+const READER_END: &str = "arc_policy_rows_end";
+
+impl Reader {
+    fn open(database: &Path, stderr: PathBuf) -> Self {
+        let mut child = Command::new("/usr/bin/sqlite3")
+            .env_clear()
+            .args(["-readonly", "-bail", "-json", "-cmd", ".timeout 10000"])
+            .arg(database)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(fs::File::create(&stderr).unwrap())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let (send, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in stdout.lines().map_while(Result::ok) {
+                if send.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Self {
+            child,
+            stdin,
+            lines,
+            stderr,
+        }
+    }
+
+    fn rows(&mut self, sql: &str) -> Vec<serde_json::Value> {
+        let sql = sql.trim().trim_end_matches(';');
+        if let Err(error) = writeln!(self.stdin, "{sql};\nSELECT 1 AS {READER_END};")
+            .and_then(|()| self.stdin.flush())
+        {
+            panic!("sqlite3 reader closed ({error}): {}", self.error());
+        }
+        let end = format!("[{{\"{READER_END}\":1}}]");
+        let mut reply = String::new();
+        loop {
+            match self.lines.recv_timeout(Duration::from_secs(60)) {
+                Ok(line) if line == end => break,
+                Ok(line) => reply.push_str(&line),
+                Err(RecvTimeoutError::Timeout) => {
+                    panic!("watchdog: no sqlite3 reply within 60 s to {sql}")
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    panic!("sqlite3 reader ended on {sql}: {}", self.error())
+                }
+            }
+        }
+        if reply.is_empty() {
+            Vec::new()
+        } else {
+            serde_json::from_str(&reply).unwrap_or_else(|error| panic!("{error}: {reply}"))
+        }
+    }
+
+    fn error(&self) -> String {
+        fs::read_to_string(&self.stderr).unwrap_or_default()
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// Poll observed state until `done` holds; a 60 s diagnostic watchdog names
 /// `what` and the last observation. Never a fixed sleep budget.
 pub fn eventually<T: std::fmt::Debug>(
@@ -236,6 +337,6 @@ pub fn eventually<T: std::fmt::Debug>(
             Instant::now() < deadline,
             "watchdog: {what} not observed within 60 s; last: {value:?}"
         );
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(5));
     }
 }

@@ -36,16 +36,51 @@ pub enum LearningReason {
     FallbackL0,
     /// Admitted under the static policy because `learning.enabled` is OFF.
     LearningDisabled,
+    // Phase 4 learning and foreground cycle (contract
+    // `.arc-verify/phase-4-learning-foreground/contract.md`). Decision
+    // reasons: `expected_time_backfill`, `exploration`. The others are
+    // change reasons of `policy.changed` audit rows; if one is ever stored
+    // as a decision it projects to admit/admitted.
+    /// The headroom kept for verified foreground work grew one step (POL-008).
+    ForegroundHeadroomRaised,
+    /// The headroom kept for verified foreground work shrank one step (POL-008).
+    ForegroundHeadroomLowered,
+    /// A short job started ahead of a waiting job because its expected
+    /// completion fits before that job's earliest start (TRF-022). Distinct
+    /// from the size-based fairness `backfill`.
+    ExpectedTimeBackfill,
+    /// Admitted in an explored window inside the safe region (POL-011).
+    Exploration,
+    /// An exploration was refused because its budget is spent (POL-012).
+    BudgetExhausted,
+    /// The previous learned policy version was restored (POL-012).
+    PolicyRolledBack,
+    /// A learned value was rescaled to this host's profile (POL-014).
+    HostProfileRescaled,
+    /// A learned value from another host profile was treated as low
+    /// confidence and not applied (POL-014).
+    HostProfileLowConfidence,
+    /// Cache GC candidates were ordered by learned rebuild cost (POL-009).
+    RebuildCostOrdered,
 }
 
 impl LearningReason {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 15] = [
         Self::LearnedEstimate,
         Self::WindowShrunk,
         Self::WindowGrown,
         Self::ReservationRaised,
         Self::FallbackL0,
         Self::LearningDisabled,
+        Self::ForegroundHeadroomRaised,
+        Self::ForegroundHeadroomLowered,
+        Self::ExpectedTimeBackfill,
+        Self::Exploration,
+        Self::BudgetExhausted,
+        Self::PolicyRolledBack,
+        Self::HostProfileRescaled,
+        Self::HostProfileLowConfidence,
+        Self::RebuildCostOrdered,
     ];
 
     /// The valid existing pair a reader without the negotiated read receives.
@@ -56,7 +91,16 @@ impl LearningReason {
             Self::LearnedEstimate
             | Self::WindowGrown
             | Self::FallbackL0
-            | Self::LearningDisabled => (DecisionKind::Admit, DecisionReason::Admitted),
+            | Self::LearningDisabled
+            | Self::ForegroundHeadroomRaised
+            | Self::ForegroundHeadroomLowered
+            | Self::ExpectedTimeBackfill
+            | Self::Exploration
+            | Self::BudgetExhausted
+            | Self::PolicyRolledBack
+            | Self::HostProfileRescaled
+            | Self::HostProfileLowConfidence
+            | Self::RebuildCostOrdered => (DecisionKind::Admit, DecisionReason::Admitted),
         }
     }
 }
@@ -75,15 +119,44 @@ pub enum FallbackReason {
     /// A provider proposed a policy that failed static validation; the static
     /// policy was used instead.
     InvalidLearnedPolicy,
+    /// Verified foreground wait regressed after a learned headroom change;
+    /// the foreground preference returned to its L0 headroom (POL-008).
+    ForegroundWaitRegression,
 }
 
 impl FallbackReason {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::UnderPredictionCritical,
         Self::FailureRateRegression,
         Self::SwapGrowthRegression,
         Self::InvalidLearnedPolicy,
+        Self::ForegroundWaitRegression,
     ];
+}
+
+/// Where an expected duration came from (TRF-022): the learned P95 when
+/// confidence allows, else the static class estimate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EstimateBasis {
+    Learned,
+    Static,
+}
+
+/// The host characteristics a learned value was learned on or is applied
+/// on (POL-014): logical cores and physical memory, read from the OS by the
+/// daemon, or presented by the explicit tuning file in tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostProfile {
+    pub logical_cores: u32,
+    pub memory_bytes: u64,
+}
+
+impl HostProfile {
+    pub fn is_valid(&self) -> bool {
+        self.logical_cores >= 1 && self.memory_bytes >= 1
+    }
 }
 
 /// The measured evidence of one learned decision or change: before/after
@@ -113,6 +186,47 @@ pub struct LearnedEvidence {
     pub fallback_reason: Option<FallbackReason>,
     /// Memory pressure of the observation the decision was made under.
     pub pressure: Option<MemoryPressure>,
+    // Optional Phase 4 learning-and-foreground fields: omitted when absent,
+    // so earlier evidence documents are unchanged.
+    /// POL-008: headroom kept for verified foreground work, permille of the
+    /// static CPU and memory budgets, before and after a change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headroom_before_permille: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headroom_after_permille: Option<u32>,
+    /// POL-008: the recorded verified-foreground queue wait estimate, ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground_wait_ms: Option<u64>,
+    /// TRF-022: the short job's expected duration, its expected completion
+    /// time and the waiting job's earliest start (Unix ms), and the basis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_completion_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_start_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate_basis: Option<EstimateBasis>,
+    /// POL-011/POL-012: the exploration budget before and after.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exploration_budget_before: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exploration_budget_after: Option<u32>,
+    /// POL-012: `policy_versions.id` before and after a change or rollback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_version_before: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_version_after: Option<u64>,
+    /// POL-014: the current host profile and the one the value was learned on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_profile: Option<HostProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub learned_host_profile: Option<HostProfile>,
+    /// POL-009: the learned rebuild cost of a cleanup candidate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rebuild_cost_cpu_millis: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rebuild_cost_wall_ms: Option<u64>,
 }
 
 impl LearnedEvidence {
@@ -134,6 +248,21 @@ impl LearnedEvidence {
             window_after: None,
             fallback_reason: None,
             pressure: None,
+            headroom_before_permille: None,
+            headroom_after_permille: None,
+            foreground_wait_ms: None,
+            expected_duration_ms: None,
+            expected_completion_at_ms: None,
+            waiting_start_at_ms: None,
+            estimate_basis: None,
+            exploration_budget_before: None,
+            exploration_budget_after: None,
+            policy_version_before: None,
+            policy_version_after: None,
+            host_profile: None,
+            learned_host_profile: None,
+            rebuild_cost_cpu_millis: None,
+            rebuild_cost_wall_ms: None,
         }
     }
 
@@ -144,6 +273,17 @@ impl LearnedEvidence {
             && self.confidence_permille <= 1000
             && self.window_before.is_none_or(|w| w >= 1)
             && self.window_after.is_none_or(|w| w >= 1)
+            && self.headroom_before_permille.is_none_or(|h| h <= 1000)
+            && self.headroom_after_permille.is_none_or(|h| h <= 1000)
+            && match (
+                self.exploration_budget_before,
+                self.exploration_budget_after,
+            ) {
+                (Some(before), Some(after)) => after <= before,
+                _ => true,
+            }
+            && self.host_profile.is_none_or(|p| p.is_valid())
+            && self.learned_host_profile.is_none_or(|p| p.is_valid())
     }
 }
 
@@ -221,6 +361,7 @@ mod tests {
                 json!("failure_rate_regression"),
                 json!("swap_growth_regression"),
                 json!("invalid_learned_policy"),
+                json!("foreground_wait_regression"),
             ]
         );
     }
@@ -234,6 +375,22 @@ mod tests {
         let back: LearnedEvidence = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(back, evidence);
         assert!(value.to_string().len() <= MAX_EVIDENCE_BYTES);
+        // Earlier documents stay unchanged: absent optional fields are omitted.
+        assert!(value.get("headroom_before_permille").is_none());
+        let mut extended = evidence.clone();
+        extended.expected_completion_at_ms = Some(20);
+        extended.waiting_start_at_ms = Some(30);
+        extended.estimate_basis = Some(EstimateBasis::Static);
+        extended.host_profile = Some(HostProfile {
+            logical_cores: 8,
+            memory_bytes: 1 << 34,
+        });
+        assert!(extended.is_valid());
+        let round: LearnedEvidence = serde_json::from_value(json!(extended)).unwrap();
+        assert_eq!(round, extended);
+        extended.exploration_budget_before = Some(1);
+        extended.exploration_budget_after = Some(2);
+        assert!(!extended.is_valid());
         let mut extra = value;
         extra["vendor"] = json!("codex");
         assert!(serde_json::from_value::<LearnedEvidence>(extra).is_err());

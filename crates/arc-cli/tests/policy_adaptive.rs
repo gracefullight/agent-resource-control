@@ -65,7 +65,7 @@ fn at_pol_01_overlapping_warning_builds_shrink_the_next_admission_window() {
     let rig = Rig::start(
         json!({"min_samples": 2, "confidence_threshold": 0.6, "hysteresis_count": 1,
                "adaptive_interval_ms": 1, "regression_window_jobs": 2,
-               "regression_swap_growth_bytes": 512 * MIB}),
+               "regression_swap_growth_bytes": 512 * MIB, "exploration_budget": 0}),
         "4000",
     );
     let build = ["gradle", "build"];

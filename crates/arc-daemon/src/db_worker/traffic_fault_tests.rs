@@ -55,7 +55,7 @@ async fn exercise(program: &'static str, boundary: Boundary, after_commit: bool)
     fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
     let database = root.join("db");
     let socket = root.join("sock");
-    let connection = arc_storage::open_and_migrate(&database).unwrap();
+    let connection = crate::db_worker::test_database::migrated(&database);
     let limits = RuntimeLimits::default();
     let mut worker = DbWorker::start(
         connection,
@@ -281,7 +281,7 @@ async fn cancel_after_lost_grant(program: &'static str) {
     fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
     let database = root.join("db");
     let socket = root.join("sock");
-    let connection = arc_storage::open_and_migrate(&database).unwrap();
+    let connection = crate::db_worker::test_database::migrated(&database);
     let limits = RuntimeLimits::default();
     let mut worker = DbWorker::start(
         connection,

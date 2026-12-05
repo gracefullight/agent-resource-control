@@ -24,8 +24,18 @@ pub(super) struct State {
 }
 
 impl State {
+    /// Publish the supervisor PID. A handler on another thread can record a
+    /// cancellation after the fork but before this store; it then sees no
+    /// supervisor and cannot resume one a group stop caught before its fork.
+    /// The handler records the signal before loading the PID, and this store
+    /// precedes the signal load; in the single SeqCst order at least one side
+    /// sends the SIGCONT. Both may: a second SIGCONT to a running supervisor
+    /// is harmless, and `pid` is an unreaped child, so it cannot be reused.
     pub(super) fn supervisor(&self, pid: i32) {
         self.supervisor.store(pid, Ordering::SeqCst);
+        if pid > 0 && self.phase.load(Ordering::SeqCst) & SIGNAL_MASK != 0 {
+            unsafe { libc::kill(pid, libc::SIGCONT) };
+        }
     }
 
     pub(super) fn cancelled(&self) -> Option<i32> {
@@ -202,3 +212,47 @@ impl Mapping {
 // A signal handler on another thread can have loaded the pointer just before
 // dispositions are restored. Keep this one page mapped until the short-lived
 // CLI process exits; unmapping here would make that handler's load unsafe.
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// A cancellation recorded before the observer publishes the PID of a
+    /// supervisor that a group stop caught still resumes that supervisor.
+    #[test]
+    fn a_cancellation_before_the_pid_is_published_still_resumes_the_supervisor() {
+        let mapping = Mapping::new().unwrap();
+        let state = mapping.state();
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0);
+        if pid == 0 {
+            unsafe {
+                libc::raise(libc::SIGSTOP);
+                libc::_exit(0);
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let wait = |options: i32| loop {
+            let mut status = 0;
+            let result = unsafe { libc::waitpid(pid, &mut status, options | libc::WNOHANG) };
+            assert!(result >= 0);
+            if result == pid {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+                unsafe { libc::waitpid(pid, &mut status, 0) };
+                panic!("the stopped supervisor was never resumed");
+            }
+            std::thread::yield_now();
+        };
+        assert!(libc::WIFSTOPPED(wait(libc::WUNTRACED)));
+        // The handler runs while no supervisor is published yet.
+        state.receive(libc::SIGTERM, -1);
+        assert_eq!(state.cancelled(), Some(libc::SIGTERM));
+        state.supervisor(pid);
+        let status = wait(0);
+        assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0);
+    }
+}

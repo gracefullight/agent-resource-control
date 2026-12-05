@@ -17,7 +17,8 @@ pub(super) fn exercise() {
     let _serial = crate::coordination::serial();
     let rig = Rig::start(
         json!({"min_samples": 1, "confidence_threshold": 0.6, "hysteresis_count": 2,
-               "adaptive_interval_ms": 3_600_000u64, "regression_window_jobs": 1}),
+               "adaptive_interval_ms": 3_600_000u64, "regression_window_jobs": 1,
+               "exploration_budget": 0}),
         "8000",
     );
     let key = "traffic.adaptive";

@@ -88,6 +88,8 @@ mod historical;
 mod fail_open;
 #[path = "managed_exec/fault.rs"]
 mod fault;
+#[path = "managed_exec/outage_lanes.rs"]
+mod outage_lanes;
 
 #[path = "managed_exec/fallback_pipeline.rs"]
 mod fallback_pipeline;

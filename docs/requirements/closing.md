@@ -862,7 +862,12 @@ shows:
 - **Injected close request.** The desktop test calls
   `lifecycle::close_requested`, the adapter that `on_window_event` installs,
   with a counting prevention port, because Tauri's `CloseRequestApi` has no
-  public constructor. No native close event is delivered.
+  public constructor. No native close event is delivered. (Cycle
+  `phase-4-closeout` replaced this adapter: R-015 item 2 destroys the
+  window's WebView on close instead of preventing the close and hiding it.
+  The test now closes the window through the registered `hide_dashboard`
+  command and delivers the Destroyed event that Tauri's mock runtime does
+  not emit; see DEC-004 below.)
 - **Self-reported daemon identity is macOS-only.** In the same test, the step
   in which the daemon states its own PID and start time (the registered
   `meter_snapshot` and `arcctl meter snapshot --json`) is compiled on macOS
@@ -887,13 +892,17 @@ shows:
 
 **DEC-004** — window close hides, daemon keeps running.
 
-1. **HOST** — fixture window close hides without daemon exit. The same test:
-   after `open_dashboard`, the close request on `main` is prevented exactly
-   once; the shell records `show, unminimize, focus, hide`; the same `main`
-   window object remains the only window, with no exit and no bridge shutdown;
-   the daemon's process identity is unchanged before and after, and at the end
-   of the test. `close_request_hides_existing_window` (same file) is the
-   earlier accepted test of prevent-and-hide without a daemon.
+1. **HOST** — fixture window close hides without daemon exit. The same test
+   (as updated by cycle `phase-4-closeout`, where R-015 item 2 makes close
+   destroy the WebView instead of hiding it): after `open_dashboard`, the
+   registered `hide_dashboard` command removes the `main` window; the shell
+   records `show, unminimize, focus, hide`; the last window's exit request
+   is prevented exactly once, with no exit, no quitting flag and no bridge
+   shutdown; the window ledger reports zero open windows; the daemon's
+   process identity is unchanged before and after, and at the end of the
+   test, and a reopened window serves the registered commands again.
+   `close_request_hides_existing_window` (same file) is the same close
+   without a daemon.
 2. **EXTERNAL** — installed macOS menu-bar and Windows tray behavior. Not
    selected or claimed.
 
@@ -6704,6 +6713,27 @@ claim block a job: each hold, coalesce and supersede test counts permits
 and starts, and the TRF-017 negatives show unrecognized flags and a
 Build's exported URL claim nothing.
 
+Cycle `phase-4-closeout` (seam:
+[contract.md](../../.arc-verify/phase-4-closeout/contract.md)) adds the
+evidence for MET-029, G-04, NFR-011, R-015 and NFR-006 and for the switch
+row `diagnostics.local`. No item is reworded. Its `arc-cli` and
+registered-command tests run built `arcctl` (`bench responsiveness`,
+`metrics responsiveness`, `exec`, `switch`, `plugins update`) or the
+registered bridge commands against a real daemon; its two desktop window
+tests use no daemon: `bench_responsiveness::…` (`arc-cli --test
+bench_responsiveness`, an offline fixture workload that burns a fixed
+amount of CPU), `diagnostics_local::…` (`arc-cli --test
+diagnostics_local`), `phase4_sample_delay::…` (`arc-desktop --test
+registered_commands`), `lifecycle_support::window::…` (`arc-desktop --test
+lifecycle`, the real `TauriShell` over Tauri's mock runtime) and
+`tray_resources::measure::…` (`arc-desktop --test tray_resources`, the
+built production `arc-desktop` binary launched tray-only with a cleared
+environment, a temporary HOME and an explicit socket path). Its Bun tests
+are in existing files. Every number below is measured on a runner or task
+fixture and is reported as measured: no test asserts that ARC ON is faster
+or better, and no test bounds a latency or memory value. The cycle claims
+no performance, customer or revenue effect.
+
 #### TRF-010 — user foreground work first (§9.11 L982; Phase 4 L3178)
 
 1. **HOST** — a verified foreground job of the user's terminal is admitted
@@ -7108,18 +7138,45 @@ Blocked. Remaining: 4 (EXTERNAL).
 1. **HOST** — a received sample or committed state updates the UI
    deterministically (existing Governor desktop interaction checks).
 2. **HOST** — the delay from a received sample to the UI is measured
-   (MET-029 proxy).
+   (MET-029 proxy):
+   `phase4_sample_delay::nfr_006_registered_meter_snapshot_records_a_finite_sample_to_bridge_delay`
+   (the registered `meter_snapshot` against a real daemon returns
+   `received_at_ms` between wall-clock reads taken around the call and the
+   daemon's monotonic sample-to-bridge delay `age_ms` as a non-negative
+   integer; 39 ms, measured on the integration task's fixture) and `meter.test.ts` "Meter
+   display delay (ui.sample_to_render_ms)" (the exact delay from the
+   bridge's receipt to the committed render, read from an injected clock and
+   shown as a secondary "Display delay (measured)" line; a render clock
+   behind the receipt shows no value instead of a clamped one).
 3. **EXTERNAL** — user-perceived latency.
 
-Partial. Remaining: 2-3.
+Blocked. Remaining: 3 (EXTERNAL).
 
 #### NFR-011 — desktop resources with the window closed (§18 L2435)
 
 1. **HOST** — hidden-window polling stops (existing Governor desktop checks).
 2. **HOST** — WebView and rendering work with the window closed is measured
-   and minimal.
+   and minimal:
+   `tray_resources::measure::built_desktop_starts_tray_only_with_zero_webview_windows_and_measured_rss`
+   (the built desktop binary starts tray-only and never opens a window; its
+   production diagnostic file reports 0 webview windows at Ready, the
+   daemon socket path is never created, and the tray process's
+   `desktop.tray.rss_bytes` and CPU time are read through `arc-platform`
+   and printed as measured, with no upper bound: 80,789,504 bytes on a
+   debug build, measured on the integration task's fixture) and
+   `lifecycle_support::window::lazy_window_is_created_on_open_destroyed_on_close_and_reopened_as_one`
+   (no webview window at startup and exactly one after open). In that
+   headless test the Destroyed event and the code-None exit request are
+   delivered by the test itself, and its `no_bridge_read` check cannot fail
+   because Tauri's mock runtime runs no WebView JavaScript, so it does not
+   prove destroy-on-close or a fresh reopen. Completion rests on the
+   built-binary measurement above (0 webview windows from the production
+   diagnostic file, `desktop.tray.rss_bytes` measured through
+   `arc-platform`, measured on the runner fixture) and on `"create": false`
+   for `main` with the `TauriShell` create-on-open and destroy-on-close code
+   path (`src/window.rs`, `src/lifecycle.rs`).
 
-Partial. Remaining: 2.
+Complete.
 
 #### NFR-019 — accessibility (§18 L2443)
 
@@ -7175,10 +7232,25 @@ Complete.
 #### G-04 — keep the machine responsive (§1.2 L140)
 
 1. **HOST** — an ARC ON/OFF comparison on a proxy workload measures
-   completion rate and response latency together.
+   completion rate and response latency together:
+   `bench_responsiveness::bench_on_off_reports_exact_completions_and_records_latency_samples_in_ms`
+   (`arcctl bench responsiveness --runs 3`: the OFF arm runs the fixture
+   directly and the ON arm through built `arcctl exec` and the real daemon;
+   each arm reports completed 3 of 3 with exit codes `[0,0,0]`, wall time
+   and finite CPU core-seconds, taken from the child's `wait4` rusage in
+   both arms (peak RSS is reported from the same source but not asserted),
+   and exactly 25 finite, non-negative latency samples in ms whose P50/P95
+   are read back from the daemon; only the ON arm adds 3 jobs; every
+   stored switch row and the `policy.changed` count are unchanged, the count
+   exactly with `learning.enabled` OFF),
+   `bench_responsiveness::bench_reports_a_failing_workload_with_the_same_exit_codes_in_both_arms`
+   (exit codes `[3,3]` and completed 0 of 2 in both arms; the output is
+   labelled a proxy measurement) and
+   `bench_responsiveness::an_older_daemon_without_the_capability_gets_a_clear_unsupported_result`.
+   No test compares the arms or states an improvement.
 2. **EXTERNAL** — the same A/B on a real user workload.
 
-Pending. Remaining: 1-2.
+Blocked. Remaining: 2 (EXTERNAL).
 
 #### G-07 — automatic policy optimization (§1.2 L143)
 
@@ -7195,17 +7267,44 @@ Blocked. Remaining: 3 (EXTERNAL).
 #### MET-029 — `interactive.response.latency_ms` (§10.2 L1047)
 
 1. **HOST** — the latency is measured with a verifiable proxy workload and
-   recorded in milliseconds.
+   recorded in milliseconds:
+   `bench_responsiveness::bench_on_off_reports_exact_completions_and_records_latency_samples_in_ms`
+   (the `arcctl` probe requests a wake every fixed interval, does a fixed
+   small unit of work and records the delay from the requested wake to its
+   completion; the interval and sample count are internal defaults set in
+   the test only through the `ARC_BENCH_TUNING_FILE` configuration file;
+   each arm's samples go to the daemon's SQLite writer in one batch, and the
+   typed `arcctl metrics responsiveness` read returns
+   `interactive.response.latency_ms` with the exact sample count and
+   P50/P95, matching the stored rows and one `meter.responsiveness.arm`
+   audit row per arm) and
+   `bench_responsiveness::seam_schema_21_and_the_on_arm_route_runs_a_workload_once_with_its_exit_code`.
+   The probe takes a fixed number of samples, so a workload that runs
+   longer than the probe is not covered for its whole duration.
 
-Pending. Remaining: 1.
+Complete.
 
 #### R-015 — tray WebView RAM (§25 L3396)
 
 1. **HOST** — hidden polling stops (existing Governor desktop checks).
 2. **HOST** — the native tray is separated from a lazily loaded window and
-   the tray's memory is measured.
+   the tray's memory is measured:
+   `tray_resources::measure::built_desktop_starts_tray_only_with_zero_webview_windows_and_measured_rss`
+   (`"create": false` for `main`; the built binary runs tray-only with 0
+   webview windows and its `desktop.tray.rss_bytes` is measured through
+   `arc-platform`) and
+   `lifecycle_support::window::lazy_window_is_created_on_open_destroyed_on_close_and_reopened_as_one`
+   (the window is created only by the open action, exactly once, and the
+   tray keeps its persisted Korean labels across close, reopen and a
+   restart before any window exists). As under NFR-011 item 2, that
+   headless test delivers the Destroyed event and the code-None exit
+   request itself and its `no_bridge_read` check cannot fail, so it does not
+   prove destroy-on-close or a fresh reopen; completion rests on the
+   built-binary tray measurement (measured on the runner fixture) and on
+   `"create": false` with the `TauriShell` create-on-open and
+   destroy-on-close code path.
 
-Partial. Remaining: 2.
+Complete.
 
 #### `traffic.start_rate_control` — Smooth Job Bursts (§15.5 L2134)
 
@@ -7268,8 +7367,31 @@ Blocked. Remaining: 3 (EXTERNAL).
 
 #### `diagnostics.local` — Keep Local Diagnostics (§15.5 L2155)
 
-1. **HOST** — default ON on the switch route with compare-and-set.
+1. **HOST** — default ON on the switch route with compare-and-set:
+   `diagnostics_local::seam_the_switch_defaults_on_and_each_change_writes_one_policy_changed_row`
+   (`arcctl switch get|set`: ON at revision 0, one `policy.changed` row per
+   change),
+   `diagnostics_local::diagnostics_local_refuses_a_stale_revision_and_writes_no_policy_changed_row`
+   and `dashboard.test.ts` "Keep Local Diagnostics switch" (ON from the
+   daemon, a change shown only after acknowledgement with one
+   compare-and-set write, rollback on a stale revision and on a refusal,
+   its ON/OFF help text; never 'Not available').
 2. **HOST** — a redacted local audit is kept when ON and not written when
-   OFF.
+   OFF:
+   `diagnostics_local::diagnostics_local_keeps_one_redacted_entry_while_on_and_none_after_off`
+   (a refused unsigned `arcctl plugins update` writes exactly one entry
+   while ON, whose subject has the home path as `~` and the credentialed
+   URL and `TOKEN=` value masked, and none of the planted values appears in
+   the file bytes; after OFF the refusal is still audited and the log bytes
+   do not change),
+   `diagnostics_local::diagnostics_local_log_is_bounded_by_rotation` (30
+   refusals with a 2048-byte limit leave exactly three files, each within
+   the limit) and the `arc-daemon` `entry::diagnostics_log::…` unit tests
+   (secret-like argv, JSON and environment members, Bearer, Cookie and
+   Authorization values and conversation fields masked; oversized detail
+   and entity cut). The planted environment secret never reaches the
+   log writer in the built-binary test, so environment masking is covered by
+   the unit test
+   `entry::diagnostics_log::redact::tests::json_members_argv_and_environment_are_masked`.
 
-Pending. Remaining: 1-2.
+Complete.

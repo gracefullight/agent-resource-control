@@ -50,7 +50,12 @@ import {
 } from "./fixtures/settings-learning-fixture";
 import { registerVendorResourcesCases } from "./fixtures/vendor-resources-cases";
 
-const { formatMeterValue } = await import("@/dashboard/desktop-meter");
+const { DesktopMeter, formatMeterValue } = await import(
+  "@/dashboard/desktop-meter"
+);
+const { SAMPLE_TO_RENDER_METRIC, sampleToRenderMs } = await import(
+  "@/dashboard/sample-render-delay"
+);
 const { MeterLearningEffectPanel } = await import(
   "@/dashboard/meter-learning-effect-panel"
 );
@@ -1067,5 +1072,77 @@ describe("Resource pressure alert view", () => {
     const second = mountAlerts(invalid);
     await settle();
     expect(within(second.container).queryByText(CONSEQUENCE)).toBeNull();
+  });
+});
+
+// NFR-006 item 2 (MET-029 proxy; Phase 4 closeout Lane C): the delay from
+// the bridge's receipt of a Meter sample (received_at_ms) to the committed
+// render that shows it, read from the injected render clock once per reply
+// and shown as a secondary measured line, never in the status headline.
+describe("Meter display delay (ui.sample_to_render_ms)", () => {
+  const RECEIVED = T + 1_000;
+  const none = { value: null, loading: false, error: null, stale: false };
+  const meterView = (state: MeterReadState, renderClock: () => number) =>
+    createElement(DesktopMeter, {
+      section: state.section,
+      vendorResources: none,
+      savings: none,
+      renderClock,
+      locale: "en-US",
+      timeZone: "UTC",
+    });
+  const region = (view: ReturnType<typeof render>) =>
+    within(view.getByRole("region", { name: "Resource availability" }));
+
+  test("the delay is the exact receipt-to-render difference and a clock step is no measurement", () => {
+    expect(SAMPLE_TO_RENDER_METRIC).toBe("ui.sample_to_render_ms");
+    expect(sampleToRenderMs(1_000, 1_037)).toBe(37);
+    expect(sampleToRenderMs(1_000, 1_000)).toBe(0);
+    expect(sampleToRenderMs(1_000, 999)).toBeNull();
+    expect(sampleToRenderMs(1_000, Number.NaN)).toBeNull();
+  });
+
+  test("each committed sample shows its exact delay from the injected clock as a secondary line", async () => {
+    let now = RECEIVED + 37;
+    const reads: number[] = [];
+    const clock = () => {
+      reads.push(now);
+      return now;
+    };
+    const state = new MeterReadState();
+    state.accept(meterReply(meterFixture(), RECEIVED), 0);
+    const view = render(meterView(state, clock));
+    await settle();
+    expect(
+      region(view).getByText("Display delay (measured): 37 ms"),
+    ).toBeDefined();
+    expect(reads).toEqual([RECEIVED + 37]);
+    expect(
+      region(view).getByRole("status", { name: "Resource availability" })
+        .textContent,
+    ).not.toContain("Display delay");
+
+    now = RECEIVED + 2_000 + 12;
+    state.accept(
+      meterReply(nextMeter(meterFixture()), RECEIVED + 2_000),
+      2_000,
+    );
+    view.rerender(meterView(state, clock));
+    await settle();
+    expect(
+      region(view).getByText("Display delay (measured): 12 ms"),
+    ).toBeDefined();
+    expect(
+      region(view).queryByText("Display delay (measured): 37 ms"),
+    ).toBeNull();
+    expect(reads).toEqual([RECEIVED + 37, RECEIVED + 2_012]);
+  });
+
+  test("a render clock behind the receipt shows no delay instead of a clamped value", async () => {
+    const state = new MeterReadState();
+    state.accept(meterReply(meterFixture(), RECEIVED), 0);
+    const view = render(meterView(state, () => RECEIVED - 5));
+    await settle();
+    expect(region(view).queryByText(/Display delay \(measured\)/)).toBeNull();
   });
 });

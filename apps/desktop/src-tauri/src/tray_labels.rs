@@ -1,15 +1,27 @@
 //! NFR-020: localized tray menu labels and tooltip. The WebView resolves the
 //! OS locale (English default, Korean supported) and sends the labels from
-//! its message catalog once through the registered `tray_set_labels`
-//! command; the native tray starts with the English defaults
-//! (`lifecycle::TRAY_MENU`) and is relabelled with `MenuItem::set_text`.
-//! No locale is chosen here and no OS plugin is used.
-use crate::error::{DesktopError, ErrorCode};
+//! its message catalog through the registered `tray_set_labels` command each
+//! time a dashboard window loads; the tray is relabelled with
+//! `MenuItem::set_text`. The window is created lazily (R-015), so the last
+//! accepted labels are persisted in the desktop data directory and applied
+//! when the tray is installed at startup; without them the tray starts with
+//! the English defaults (`lifecycle::TRAY_MENU`). No locale is chosen here
+//! and no OS plugin is used.
+use crate::{
+    error::{DesktopError, ErrorCode},
+    window::{read_bounded, write_atomically},
+};
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 use tauri::State;
 
 pub const MAX_LABEL_CHARS: usize = 128;
+pub const TRAY_LABELS_FILE: &str = "tray-labels.json";
+/// Three labels of at most 128 characters each, as JSON.
+const MAX_FILE_BYTES: u64 = 8192;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,20 +47,41 @@ impl TrayLabels {
 
 type Applier = Box<dyn Fn(&TrayLabels) -> tauri::Result<()> + Send + Sync>;
 
-/// The installed native tray (absent in headless tests) and the labels it
-/// last accepted.
+/// The installed native tray (absent in headless tests), the labels it last
+/// accepted and, when the desktop has a data directory, their file.
 #[derive(Default)]
 pub struct TrayLabelState {
     applier: Mutex<Option<Applier>>,
     applied: Mutex<Option<TrayLabels>>,
+    file: Option<PathBuf>,
 }
 
 impl TrayLabelState {
-    /// Called once by `lifecycle::install_tray` with the native items.
+    /// Loads the last accepted labels from `data_dir`. A missing, oversized,
+    /// malformed or invalid file leaves the English defaults.
+    pub fn persisted(data_dir: &Path) -> Self {
+        let file = data_dir.join(TRAY_LABELS_FILE);
+        let loaded = read_bounded(&file, MAX_FILE_BYTES)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<TrayLabels>(&bytes).ok())
+            .filter(TrayLabels::is_valid);
+        Self {
+            applier: Mutex::new(None),
+            applied: Mutex::new(loaded),
+            file: Some(file),
+        }
+    }
+
+    /// Called once by `lifecycle::install_tray` with the native items. The
+    /// persisted labels, if any, are applied immediately; on failure the
+    /// tray keeps its English defaults.
     pub fn install(
         &self,
         applier: impl Fn(&TrayLabels) -> tauri::Result<()> + Send + Sync + 'static,
     ) {
+        if let Some(labels) = self.applied() {
+            let _ = applier(&labels);
+        }
         *self.applier.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(applier));
     }
 
@@ -71,6 +104,13 @@ impl TrayLabelState {
             .as_ref()
         {
             apply(&labels).map_err(|_| DesktopError::new(ErrorCode::WindowUnavailable))?;
+        }
+        // The labels are already applied; a failed write only means the
+        // next startup shows the previous (or English) labels.
+        if let Some(file) = &self.file {
+            if let Ok(bytes) = serde_json::to_vec(&labels) {
+                let _ = write_atomically(file, &bytes);
+            }
         }
         *self.applied.lock().unwrap_or_else(|e| e.into_inner()) = Some(labels);
         Ok(())

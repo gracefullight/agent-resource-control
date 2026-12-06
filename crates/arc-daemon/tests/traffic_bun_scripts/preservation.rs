@@ -64,7 +64,7 @@ pub fn run(read: Read) {
     case.daemon.stop(libc::SIGTERM);
     assert!(a.wrapper.child.try_wait().unwrap().is_none());
     let mut command = case.fixture.command();
-    command.env("ARC_PRESSURE_CONTROL", case.fixture.root.join("pressure"));
+    super::observe::admission_inputs(&mut command, &case.fixture.root);
     fs::rename(
         case.fixture.root.join("runtime.json"),
         case.fixture.root.join("runtime-before-restart.json"),

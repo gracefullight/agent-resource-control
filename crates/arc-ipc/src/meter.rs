@@ -15,6 +15,7 @@ pub mod job_tree_quality;
 pub mod learning_effect;
 pub mod pressure_alerts;
 pub mod quality;
+pub mod responsiveness;
 pub mod savings;
 pub mod trend;
 pub mod usage;

@@ -116,7 +116,12 @@ pub fn raw_samples_roll_up_then_delete_and_rows_stay_bounded() {
         }
         drop(db);
 
-        daemon = Some(super::fixture::daemon(&f, &[]));
+        // The retention seam starts the first scheduled pass after 200 ms
+        // instead of the production 2 s; the pass itself is unchanged.
+        daemon = Some(super::fixture::daemon(
+            &f,
+            &[("ARC_RETENTION_INTERVAL_MS", "200")],
+        ));
         let db = database(&f);
         let older = format!(
             "SELECT count(*) FROM resource_samples WHERE timestamp_ns<'{}'",

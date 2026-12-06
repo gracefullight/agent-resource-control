@@ -124,6 +124,11 @@ impl App {
         *shell.native.lock().unwrap() = Some(TauriShell(app.handle().clone()));
         Self { app, shell, bridge }
     }
+    fn ledger(&self) -> arc_desktop::window::DesktopDiagnostic {
+        self.app
+            .state::<arc_desktop::window::WindowLedger>()
+            .snapshot(self.app.handle())
+    }
     fn window(&self) -> tauri::WebviewWindow<MockRuntime> {
         tauri::WebviewWindowBuilder::new(&self.app, "main", Default::default())
             .build()
@@ -162,35 +167,39 @@ fn menu(app: &tauri::AppHandle<MockRuntime>, id: &str) {
     lifecycle::on_menu_event(app, tauri::menu::MenuEvent { id: id.into() });
 }
 
+/// TauriShell::hide_main has called `destroy` on the mock dispatcher. Wry
+/// then delivers the window's Destroyed event to the installed callback;
+/// MockRuntime never does, so the test delivers it to the same callback.
+fn destroyed(window: &tauri::WebviewWindow<MockRuntime>) {
+    lifecycle::on_window_event(&window.as_ref().window(), &tauri::WindowEvent::Destroyed);
+}
+
+// DEC-004 close-hides-to-tray, as R-015 item 2 now implements it: the
+// registered hide command removes the dashboard by destroying its WebView
+// through the real TauriShell (no hidden WebView stays resident); nothing
+// quits.
 #[test]
 fn close_request_hides_existing_window() {
     let app = App::new(DesktopBridge::new());
-    let window = app.window();
-    let prevented = AtomicUsize::new(0);
-    // This is the prevention adapter installed by on_window_event. Tauri's
-    // CloseRequestApi constructor is private; no fake enum-only reducer is used.
-    lifecycle::close_requested(&app.state(), window.label(), || {
-        prevented.fetch_add(1, Ordering::Relaxed);
-    })
-    .unwrap();
-    assert_eq!(prevented.load(Ordering::Relaxed), 1);
-    assert!(!app.shell.observed.lock().unwrap().visible);
-    assert_eq!(app.shell.observed.lock().unwrap().calls, ["hide"]);
-    assert_eq!(app.app.get_webview_window("main").unwrap(), window);
-    assert_eq!(app.app.webview_windows().len(), 1);
+    assert!(app.app.webview_windows().is_empty(), "tray-only start");
+    menu(app.app.handle(), "open_dashboard");
+    let window = app.app.get_webview_window("main").unwrap();
+    assert_eq!(invoke(&window, "hide_dashboard"), Ok(Value::Null));
+    assert_eq!(
+        app.shell.observed.lock().unwrap().calls,
+        ["show", "unminimize", "focus", "hide"]
+    );
+    destroyed(&window);
+    assert_eq!(app.ledger().open_windows, 0);
+    assert_eq!(app.ledger().windows_destroyed, 1);
     assert!(!app.bridge.is_shutdown());
     assert!(!app.state().is_quitting());
-    assert_eq!(invoke(&window, "hide_dashboard"), Ok(Value::Null));
-    assert_eq!(app.shell.observed.lock().unwrap().calls, ["hide", "hide"]);
-    lifecycle::close_requested(&app.state(), "unrelated", || {
-        panic!("wrong window prevented")
-    })
-    .unwrap();
+    assert_eq!(app.shell.observed.lock().unwrap().exits, 0);
     lifecycle::on_window_event(
         &window.as_ref().window(),
         &tauri::WindowEvent::Focused(false),
     );
-    assert_eq!(app.shell.observed.lock().unwrap().calls.len(), 2);
+    assert_eq!(app.shell.observed.lock().unwrap().calls.len(), 4);
 }
 
 // Contract seam: the app built by `configure_with_ports` with the production
@@ -223,11 +232,10 @@ fn registered_app_reads_private_real_daemon() {
 }
 
 // DEC-003, DEC-004, ADR-002 and AT-GUI-01: the application registered by
-// `configure_with_ports` hides its window on a close request while one private
-// real daemon keeps its process identity and goes on serving the registered
-// bridge commands and the built arcctl. The prevention port is injected as in
-// `close_request_hides_existing_window`; no native window, tray, menu bar or
-// screen is observed.
+// `configure_with_ports` hides its window from the screen when the dashboard
+// is closed, by destroying it (R-015 item 2: no WebView stays resident), while one private real daemon keeps its process identity and
+// goes on serving the registered bridge commands and the built arcctl. No
+// native window, tray, menu bar or screen is observed.
 #[test]
 #[cfg(unix)]
 fn close_request_hides_main_and_same_daemon_serves_bridge_and_cli() {
@@ -237,33 +245,31 @@ fn close_request_hides_main_and_same_daemon_serves_bridge_and_cli() {
     let mut case = RealDaemon::isolated("close-to-hide");
     let daemon = case.identity();
     let app = App::new(case.bridge.clone());
-    let window = app.window();
-    assert_eq!(invoke(&window, "open_dashboard"), Ok(Value::Null));
+    menu(app.app.handle(), "open_dashboard");
+    let window = app.app.get_webview_window("main").unwrap();
     assert!(app.shell.observed.lock().unwrap().visible);
-
+    assert_eq!(invoke(&window, "hide_dashboard"), Ok(Value::Null));
+    destroyed(&window);
     let prevented = AtomicUsize::new(0);
-    lifecycle::close_requested(&app.state(), window.label(), || {
+    lifecycle::exit_requested(&app.state(), None, || {
         prevented.fetch_add(1, Ordering::Relaxed);
-    })
-    .unwrap();
+    });
     assert_eq!(prevented.load(Ordering::Relaxed), 1);
-    let same_window_stays_hidden = || {
+    let window_stays_destroyed = || {
         let observed = app.shell.observed.lock().unwrap();
         assert_eq!(observed.calls, ["show", "unminimize", "focus", "hide"]);
-        assert!(!observed.visible);
         assert_eq!(observed.exits, 0);
-        assert_eq!(app.app.get_webview_window("main").unwrap(), window);
-        assert_eq!(app.app.webview_windows().len(), 1);
+        assert_eq!(app.ledger().open_windows, 0);
         assert!(!app.state().is_quitting() && !app.bridge.is_shutdown());
     };
-    same_window_stays_hidden();
+    window_stays_destroyed();
 
     // After the close, the same daemon process answers the registered bridge
     // command and a request from the built CLI.
     assert_eq!(probe_live(&daemon), IdentityStatus::VerifiedMatch);
     assert_eq!(case.identity(), daemon);
     assert_eq!(
-        invoke(&window, "daemon_health").unwrap()["data"],
+        serde_json::to_value(app.bridge.daemon_health().unwrap().data).unwrap(),
         json!({"daemon":"running","protocol_version":1,"sweeper":"off"})
     );
     let status = lifecycle_support::arcctl(&case, &["status"]);
@@ -274,6 +280,15 @@ fn close_request_hides_main_and_same_daemon_serves_bridge_and_cli() {
             "running. Socket: {}. Protocol: 1. Sweeper off.\n",
             case.fixture.socket.display()
         )
+    );
+    // Reopening serves the registered commands again (see lifecycle_support::
+    // window for the MockRuntime registry note).
+    menu(app.app.handle(), "open_dashboard");
+    let window = app.app.get_webview_window("main").unwrap();
+    assert_eq!(app.ledger().open_windows, 1);
+    assert_eq!(
+        invoke(&window, "daemon_health").unwrap()["data"],
+        json!({"daemon":"running","protocol_version":1,"sweeper":"off"})
     );
     #[cfg(target_os = "macos")]
     {
@@ -308,7 +323,7 @@ fn close_request_hides_main_and_same_daemon_serves_bridge_and_cli() {
     let launches = std::fs::read_to_string(case.fixture.root.join("launches")).unwrap();
     assert_eq!(launches.lines().count(), 1);
     assert_eq!(case.identity(), daemon);
-    same_window_stays_hidden();
+    assert!(!app.state().is_quitting() && !app.bridge.is_shutdown());
 
     let root = case.fixture.root.clone();
     case.stop("close-to-hide");
@@ -319,12 +334,13 @@ fn close_request_hides_main_and_same_daemon_serves_bridge_and_cli() {
     );
 }
 
+// Create-or-focus: every open path reuses the one window.
 #[test]
 fn reopen_reuses_window() {
     let app = App::new(DesktopBridge::new());
-    let window = app.window();
-    lifecycle::close_requested(&app.state(), "main", || {}).unwrap();
+    assert!(app.app.webview_windows().is_empty());
     menu(app.app.handle(), "open_dashboard");
+    let window = app.app.get_webview_window("main").unwrap();
     lifecycle::on_reopen(app.app.handle()).unwrap();
     assert_eq!(invoke(&window, "open_dashboard"), Ok(Value::Null));
     lifecycle::on_tray_icon_event(
@@ -342,29 +358,14 @@ fn reopen_reuses_window() {
     );
     let observed = app.shell.observed.lock().unwrap();
     assert!(observed.visible && observed.focused && !observed.minimized);
-    assert_eq!(
-        observed.calls,
-        [
-            "hide",
-            "show",
-            "unminimize",
-            "focus",
-            "show",
-            "unminimize",
-            "focus",
-            "show",
-            "unminimize",
-            "focus",
-            "show",
-            "unminimize",
-            "focus"
-        ]
-    );
+    assert_eq!(observed.calls, ["show", "unminimize", "focus"].repeat(4));
     drop(observed);
     assert_eq!(app.app.get_webview_window("main").unwrap(), window);
     assert_eq!(app.app.webview_windows().len(), 1);
+    assert_eq!(app.ledger().windows_created, 1);
     menu(app.app.handle(), "unknown");
     lifecycle::on_run_event(app.app.handle(), tauri::RunEvent::Ready);
+    assert!(app.ledger().ready);
     assert_eq!(
         TRAY_MENU,
         [
@@ -395,11 +396,12 @@ fn quit_desktop_never_stops_daemon() {
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
-    lifecycle::exit_requested(&app.state());
-    lifecycle::close_requested(&app.state(), "main", || {
-        panic!("quitting close was prevented")
-    })
-    .unwrap();
+    lifecycle::exit_requested(&app.state(), Some(0), || {
+        panic!("the tray Quit exit was prevented")
+    });
+    lifecycle::exit_requested(&app.state(), None, || {
+        panic!("an exit request while quitting was prevented")
+    });
     assert_eq!(
         invoke(&window, "open_dashboard"),
         Err(json!({"code":"cancelled","retryable":false}))
@@ -428,9 +430,9 @@ fn system_quit_is_allowed_and_cancels_only_desktop_reads() {
     let app = App::new(DesktopBridge::new());
     let window = app.window();
     assert!(!app.state().is_quitting());
-    // The installed RunEvent::ExitRequested adapter deliberately never calls
-    // prevent_exit. Close-to-hide is already handled by prevent_close.
-    lifecycle::exit_requested(&app.state());
+    // A programmatic exit request (Some code) is never prevented; only the
+    // code-less request raised by destroying the last window is.
+    lifecycle::exit_requested(&app.state(), Some(0), || panic!("system quit intercepted"));
     assert!(app.state().is_quitting() && app.bridge.is_shutdown());
     assert_eq!(app.shell.observed.lock().unwrap().exits, 0);
     assert_eq!(invoke(&window, "quit_desktop"), Ok(Value::Null));
@@ -439,31 +441,22 @@ fn system_quit_is_allowed_and_cancels_only_desktop_reads() {
         0,
         "exit is already in progress"
     );
-    lifecycle::close_requested(&app.state(), "main", || panic!("system quit intercepted")).unwrap();
 }
 
 #[test]
-fn missing_window_errors_are_explicit_and_close_is_still_prevented() {
+fn a_missing_window_is_created_on_open_and_absent_window_events_are_not_errors() {
     let app = App::new(DesktopBridge::new());
-    let prevented = AtomicUsize::new(0);
-    assert_eq!(
-        lifecycle::close_requested(&app.state(), "main", || {
-            prevented.fetch_add(1, Ordering::Relaxed);
-        }),
-        Err(DesktopError::new(ErrorCode::WindowUnavailable))
-    );
-    assert_eq!(prevented.load(Ordering::Relaxed), 1);
-    assert_eq!(
-        lifecycle::on_reopen(app.app.handle()),
-        Err(DesktopError::new(ErrorCode::WindowUnavailable))
-    );
     let native = TauriShell(app.app.handle().clone());
-    for result in [
+    assert_eq!(
         native.hide_main(),
-        native.show_main(),
-        native.unminimize_main(),
-        native.focus_main(),
-    ] {
+        Ok(()),
+        "closing nothing is not an error"
+    );
+    for result in [native.unminimize_main(), native.focus_main()] {
         assert_eq!(result, Err(DesktopError::new(ErrorCode::WindowUnavailable)));
     }
+    assert!(app.app.webview_windows().is_empty());
+    assert_eq!(lifecycle::on_reopen(app.app.handle()), Ok(()));
+    assert_eq!(app.app.webview_windows().len(), 1);
+    assert_eq!(app.ledger().windows_created, 1);
 }

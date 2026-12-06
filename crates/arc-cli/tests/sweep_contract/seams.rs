@@ -50,7 +50,7 @@ fn seam_lane_a_switch_route_roots_list_and_zero_root_pass() {
     assert!(status.ends_with("Protocol: 1. Sweeper off.\n"), "{status}");
     let doctor = SweepDaemon::stdout(&daemon.arcctl(&["doctor"]));
     assert!(
-        doctor.contains("Sweeper off. Schema compatible. Version 20."),
+        doctor.contains("Sweeper off. Schema compatible. Version 21."),
         "{doctor}"
     );
 }

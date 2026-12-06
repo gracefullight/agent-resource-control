@@ -4,6 +4,8 @@
 use super::{daemon_bridge_support::RealDaemon, native};
 use std::process::{Command, Output, Stdio};
 
+mod window;
+
 pub fn arcctl(case: &RealDaemon, args: &[&str]) -> Output {
     let mut command = Command::new(case.fixture.binary("arcctl"));
     case.isolate(&mut command);

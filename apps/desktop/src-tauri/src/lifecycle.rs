@@ -2,6 +2,7 @@
 use crate::{
     bridge::DesktopBridge,
     error::{DesktopError, ErrorCode},
+    window::{open_main, WindowLedger},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -17,7 +18,8 @@ pub const TRAY_MENU: [(&str, &str); 2] = [
     ("open_dashboard", "Open Dashboard"),
     ("quit_desktop", "Quit Desktop (Daemon continues)"),
 ];
-/// English default; the WebView sends the localized one (NFR-020).
+/// English default; the WebView sends the localized one, which is persisted
+/// and applied at the next startup (NFR-020).
 pub const TRAY_TOOLTIP: &str = "Agent Resource Control";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,7 +103,9 @@ impl DesktopState {
             return Err(DesktopError::new(ErrorCode::Cancelled));
         }
         match event {
+            // R-015: closing the dashboard destroys its WebView (no hide).
             LifecycleEvent::CloseRequested => self.ports.shell.hide_main(),
+            // Create-or-focus: a repeated open leaves exactly one window.
             LifecycleEvent::OpenDashboard | LifecycleEvent::Reopen => {
                 self.ports.shell.show_main()?;
                 self.ports.shell.unminimize_main()?;
@@ -116,25 +120,14 @@ impl DesktopState {
     }
 }
 
-/// CloseRequestApi has no public test constructor. The installed Tauri callback
-/// supplies its real prevention method; deterministic tests inject that port.
-pub fn close_requested(
-    state: &DesktopState,
-    label: &str,
-    prevent_close: impl FnOnce(),
-) -> Result<(), DesktopError> {
-    if label == MAIN_WINDOW && !state.is_quitting() {
-        prevent_close();
-        state.dispatch(LifecycleEvent::CloseRequested)?;
-    }
-    Ok(())
-}
-
+/// A close request is never prevented: Tauri destroys the window and its
+/// WebView (R-015 item 2). The Destroyed event updates the window ledger and
+/// its diagnostic file.
 pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &tauri::WindowEvent) {
-    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-        let _ = close_requested(&window.state::<DesktopState>(), window.label(), || {
-            api.prevent_close()
-        });
+    if matches!(event, tauri::WindowEvent::Destroyed) {
+        if let Some(ledger) = window.try_state::<WindowLedger>() {
+            ledger.destroyed(window.app_handle(), window.label());
+        }
     }
 }
 
@@ -162,10 +155,19 @@ pub fn on_reopen<R: Runtime>(app: &AppHandle<R>) -> Result<(), DesktopError> {
     app.state::<DesktopState>().dispatch(LifecycleEvent::Reopen)
 }
 
-/// Close is prevented by the window callback before an exit can be requested.
-/// An actual application exit (including macOS Quit) must remain available.
-/// Cancel reads without requesting a second exit or touching the daemon.
-pub fn exit_requested(state: &DesktopState) {
+/// Destroying the last window makes Tauri request an exit with no code. The
+/// desktop stays resident in the tray: that request is prevented and neither
+/// the quitting flag nor the bridge changes. A programmatic exit (`Some`
+/// code: the tray Quit item or `AppHandle::exit`) proceeds, as does macOS
+/// Quit, which terminates without an exit request. Proceeding cancels reads
+/// without requesting a second exit or touching the daemon. ExitRequestApi
+/// has no public test constructor, so the installed callback supplies its
+/// real `prevent_exit` and deterministic tests inject that port.
+pub fn exit_requested(state: &DesktopState, code: Option<i32>, prevent_exit: impl FnOnce()) {
+    if code.is_none() && !state.is_quitting() {
+        prevent_exit();
+        return;
+    }
     state.quitting.store(true, Ordering::Release);
     state.bridge.shutdown();
 }
@@ -177,7 +179,14 @@ pub fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: tauri::RunEvent) {
         tauri::RunEvent::Reopen { .. } => {
             let _ = on_reopen(app);
         }
-        tauri::RunEvent::ExitRequested { .. } => exit_requested(&app.state::<DesktopState>()),
+        tauri::RunEvent::Ready => {
+            if let Some(ledger) = app.try_state::<WindowLedger>() {
+                ledger.ready(app);
+            }
+        }
+        tauri::RunEvent::ExitRequested { code, api, .. } => {
+            exit_requested(&app.state::<DesktopState>(), code, || api.prevent_exit())
+        }
         tauri::RunEvent::Exit => app.state::<DesktopState>().bridge.shutdown(),
         _ => {}
     }
@@ -185,6 +194,8 @@ pub fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: tauri::RunEvent) {
 
 /// Native adapters remain compiled for production; tests can delegate window
 /// calls to a real MockRuntime handle without creating a native event loop.
+/// `show_main` creates the window when none exists; `hide_main` destroys it.
+/// An event for a window that does not exist is not an error.
 pub struct TauriShell<R: Runtime>(pub AppHandle<R>);
 impl<R: Runtime> TauriShell<R> {
     fn main(&self) -> Result<tauri::WebviewWindow<R>, DesktopError> {
@@ -195,15 +206,16 @@ impl<R: Runtime> TauriShell<R> {
 }
 impl<R: Runtime> DesktopShell for TauriShell<R> {
     fn hide_main(&self) -> Result<(), DesktopError> {
-        self.main()?
-            .hide()
-            .map_err(|_| DesktopError::new(ErrorCode::WindowUnavailable))?;
-        self.0
-            .emit_to(MAIN_WINDOW, "desktop://visibility", false)
+        let Some(window) = self.0.get_webview_window(MAIN_WINDOW) else {
+            return Ok(());
+        };
+        let _ = self.0.emit_to(MAIN_WINDOW, "desktop://visibility", false);
+        window
+            .destroy()
             .map_err(|_| DesktopError::new(ErrorCode::WindowUnavailable))
     }
     fn show_main(&self) -> Result<(), DesktopError> {
-        self.main()?
+        open_main(&self.0)?
             .show()
             .map_err(|_| DesktopError::new(ErrorCode::WindowUnavailable))
     }
@@ -216,9 +228,8 @@ impl<R: Runtime> DesktopShell for TauriShell<R> {
         self.main()?
             .set_focus()
             .map_err(|_| DesktopError::new(ErrorCode::WindowUnavailable))?;
-        self.0
-            .emit_to(MAIN_WINDOW, "desktop://visibility", true)
-            .map_err(|_| DesktopError::new(ErrorCode::WindowUnavailable))
+        let _ = self.0.emit_to(MAIN_WINDOW, "desktop://visibility", true);
+        Ok(())
     }
     fn exit_desktop(&self) {
         let _ = self.0.emit_to(MAIN_WINDOW, "desktop://quitting", ());
@@ -252,7 +263,8 @@ pub(crate) fn install_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> 
         tray = tray.icon(icon.clone());
     }
     let tray = tray.build(app)?;
-    // NFR-020: the WebView relabels these through `tray_set_labels`.
+    // NFR-020: the persisted labels are applied now, before any window
+    // exists; the WebView relabels these through `tray_set_labels`.
     app.state::<crate::tray_labels::TrayLabelState>()
         .install(move |labels| {
             open.set_text(&labels.open_dashboard)?;

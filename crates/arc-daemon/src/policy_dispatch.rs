@@ -45,6 +45,9 @@ pub(crate) enum Input {
     InstallRecord(arc_ipc::plugins::install_record::InstallRecord),
     /// TRF-020 `traffic.coalesce` (`coalesce_dispatch.rs`), answered with [`Value::Read`].
     Coalesce(coalesce::Query),
+    /// Phase 4 closeout `meter.responsiveness*` (`responsiveness_dispatch.rs`),
+    /// answered with [`Value::Read`].
+    Responsiveness(responsiveness::Query),
 }
 pub(crate) type Fence = (Instant, Box<dyn Send>);
 pub(crate) enum Value {
@@ -85,6 +88,7 @@ pub(crate) async fn dispatch(
         || decision_history::dispatch(stream, request, limits, handler, metrics).await
         || learning::dispatch(stream, request, limits, handler, metrics).await
         || coalesce::dispatch(stream, request, limits, handler, metrics).await
+        || responsiveness::dispatch(stream, request, limits, handler, metrics).await
     {
         return true;
     }
@@ -304,6 +308,8 @@ mod fairness;
 pub(crate) mod job_tree;
 #[path = "learning_dispatch.rs"]
 pub(crate) mod learning;
+#[path = "responsiveness_dispatch.rs"]
+pub(crate) mod responsiveness;
 #[path = "savings_dispatch.rs"]
 pub(crate) mod savings;
 #[path = "usage_summary_dispatch.rs"]

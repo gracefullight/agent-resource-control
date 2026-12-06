@@ -411,3 +411,52 @@ fn scan_only_and_the_switch_off_record_candidates_and_signal_nothing() {
 fn inert_pass_zero_candidates_make_no_wrapper_round_trip() {
     cases::inert_pass();
 }
+
+/// Regression proof for the full-run stall of the test above ("agent
+/// registered: 60 s watchdog expired" with its job RUNNING and no
+/// resource row). Root cause: the agent was `/bin/sh`, which on macOS
+/// re-execs bash under the same PID. Under host load the wrapper captured
+/// the child as `/bin/sh` before that exec, and the daemon refused the
+/// registration (`Rejected` in about 1 ms) because the executable it then
+/// read was `/bin/bash`: correct identity checking, so no PROVEN row ever
+/// appeared. The agent shell must keep the executable it was started
+/// with; with `/bin/sh` on macOS this test fails.
+#[test]
+fn the_agent_shell_keeps_its_executable_so_its_registration_cannot_be_refused() {
+    let dir = std::env::temp_dir().join(format!("arc-shell-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut child = std::process::Command::new(lab::AGENT_SHELL)
+        .env_clear()
+        .env("D", &dir)
+        .args([
+            "-c",
+            r#"echo $$ > "$D/pid.tmp"; mv "$D/pid.tmp" "$D/pid"; read -r _ || :"#,
+        ])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The script runs only after any shim exec: the executable is final.
+    let pid = lab::until("shell pid", || lab::read_pid(&dir.join("pid")));
+    assert_eq!(pid, child.id());
+    let identity = arc_core::process_identity::ProcessIdentity::capture(pid).unwrap();
+    let executable = arc_platform::reaper_identity::capture(&identity)
+        .map(|own| std::fs::canonicalize(own.executable).unwrap());
+    drop(child.stdin.take());
+    assert!(child_watchdog::wait_child(&mut child, "agent shell")
+        .unwrap()
+        .success());
+    assert_eq!(
+        executable.unwrap(),
+        std::fs::canonicalize(lab::AGENT_SHELL).unwrap()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A wait for a launch's registration ends at once, naming the launcher's
+/// output, when the launcher has exited or reported that it failed open
+/// (here: the daemon is stopped, so the wrapper runs its agent unmanaged),
+/// instead of after the 60 s watchdog.
+#[test]
+fn a_launch_that_exits_or_fails_open_is_named_at_once_not_after_the_watchdog() {
+    cases::unmanaged_launch_is_named();
+}

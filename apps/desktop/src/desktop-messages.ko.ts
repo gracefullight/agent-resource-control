@@ -176,6 +176,7 @@ export const meterMessagesKo: Widen<typeof meterMessagesEn> = {
   peakObserved: "최대값 마지막 관측",
   sampled: "Meter 샘플 시각",
   received: "데스크톱이 Meter를 받은 시각",
+  renderDelay: "표시 지연 (측정값): {ms} ms",
   observed: "{field} 관측 시각",
   exactValue: "{field}의 정확한 값",
   interval: "호스트 용량 · {seconds}초 간격 · 논리 CPU {cpus}개",

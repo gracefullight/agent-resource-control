@@ -17,6 +17,7 @@ export const policySwitchLabelsEn: Readonly<Record<PolicySwitchKey, string>> = {
   "traffic.start_rate_control": "Smooth Job Bursts",
   "learning.enabled": "Learn Local Workloads",
   "notifications.critical_pressure": "Resource Pressure Alerts",
+  "diagnostics.local": "Keep Local Diagnostics",
 };
 export const POLICY_SWITCH_LABELS = localized(
   "policySwitchLabels",
@@ -36,6 +37,10 @@ export const LEARNING_SWITCH_KEYS: readonly PolicySwitchKey[] = [
 export const PRESSURE_ALERT_SWITCH_KEYS: readonly PolicySwitchKey[] = [
   "notifications.critical_pressure",
 ];
+// diagnostics.local (SRS 15.5 L2155): the local diagnostics log switch.
+export const DIAGNOSTICS_SWITCH_KEYS: readonly PolicySwitchKey[] = [
+  "diagnostics.local",
+];
 export const TELEMETRY_SWITCH_KEYS: readonly "telemetry.enabled"[] = [
   "telemetry.enabled",
 ];
@@ -50,7 +55,7 @@ const UNAVAILABLE_KEYS = {
     "traffic.detect_lint",
   ],
   gc: ["notifications.cleanup"],
-  system: ["startup.daemon", "startup.desktop", "diagnostics.local"],
+  system: ["startup.daemon", "startup.desktop"],
 } as const;
 export type UnavailableSettingKey =
   (typeof UNAVAILABLE_KEYS)[keyof typeof UNAVAILABLE_KEYS][number];
@@ -66,7 +71,6 @@ export const unavailableSettingLabelsEn: Readonly<
   "notifications.cleanup": "Cleanup Summary Notifications",
   "startup.daemon": "Start Governor at Login",
   "startup.desktop": "Show ARC in Menu Bar / Tray",
-  "diagnostics.local": "Keep Local Diagnostics",
 };
 const unavailableSettingLabels = localized(
   "unavailableSettingLabels",
@@ -95,6 +99,8 @@ export const settingsMessagesEn = {
     "Learned estimates come only from builds and tests on this Mac and stay on it.",
   criticalPressureHelp:
     "Off: ARC records no resource pressure alert. On: a critical memory or disk pressure alert is recorded and shown in the Dashboard.",
+  diagnosticsHelp:
+    "Off: ARC writes no new diagnostics entry; entries already kept are not deleted. On: ARC keeps a small redacted log of errors and refused operations in the ARC data folder on this Mac. Nothing is sent.",
   notAvailableTitle: "{title}: Not available in this version",
   unavailableEntry: "{label} — Not available in this version",
   lockedTitle: "Always on (locked)",

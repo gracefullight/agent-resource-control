@@ -4,7 +4,8 @@
 //! fixed cadence for the supervisor's lifetime: `arc_storage::rollup::roll_up`
 //! (raw samples older than 72 h into minute, hour and day buckets, deleted in
 //! the same transaction; expired buckets removed) and the stored Meter expiry
-//! (`arc_storage::job_meter::expire`), with no client request. A pass that
+//! (`arc_storage::job_meter::expire`) and the responsiveness samples
+//! (`arc_storage::responsiveness::expire`), with no client request. A pass that
 //! left older raw rows is followed by another, up to a bound, yielding to
 //! request handlers between passes. Dropping the handle stops it.
 //!
@@ -199,6 +200,13 @@ pub(crate) fn execute(connection: &mut rusqlite::Connection, operation: Operatio
             for _ in 0..MAX_METER_EXPIRY_BATCHES {
                 match arc_storage::job_meter::expire(connection, now_ms) {
                     Ok(expired) if expired >= arc_storage::job_meter::MAX_EXPIRY_BATCH => {}
+                    _ => break,
+                }
+            }
+            // Phase 4 closeout: responsiveness samples expire on the same pass.
+            for _ in 0..MAX_METER_EXPIRY_BATCHES {
+                match arc_storage::responsiveness::expire(connection, now_ms) {
+                    Ok(expired) if expired >= arc_storage::responsiveness::MAX_EXPIRY_BATCH => {}
                     _ => break,
                 }
             }

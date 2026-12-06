@@ -23,7 +23,7 @@ mod sweep_daemon;
 mod rig;
 
 use policy_daemon::{eventually, Mode};
-use rig::{Rig, Spawn, GIB, MIB};
+use rig::{Rig, Spawn, FAILED_OPEN, GIB, MIB};
 use serde_json::{json, Value};
 
 fn set_pressure(rig: &Rig, control: &str, expected: &str) {
@@ -313,4 +313,62 @@ fn a_fair_turn_under_a_confident_learned_estimate_records_its_learned_evidence()
     let error_cpu = error["predicted_cpu_core_seconds"].as_f64().unwrap();
     assert!((error_cpu - grant_cpu).abs() < 1e-9);
     assert!(error["actual_peak_rss_bytes"].as_u64().unwrap() >= grown_rss);
+}
+
+/// Resumes a stopped daemon on every exit path.
+struct Resume(u32);
+
+impl Drop for Resume {
+    fn drop(&mut self) {
+        // SAFETY: a plain signal to the fixture's own daemon process.
+        unsafe { libc::kill(self.0 as libc::pid_t, libc::SIGCONT) };
+    }
+}
+
+/// Root cause of the full-run hang of the test above (decision `admit` of a
+/// queued Build "not observed within 60 s; last: wait/class_window"): a
+/// queued wrapper gives each poll exchange 1.8 s. When the daemon cannot
+/// answer one poll in time (here: stopped; on the loaded runner host: a
+/// stall), the wrapper fails open by design, prints `TRACKING_UNCERTAIN`,
+/// runs its command unmanaged and never polls again, so its job keeps only
+/// its earlier `wait/class_window` decision and no admission is ever
+/// recorded. `Rig::wait_decision` now names that cause as soon as the
+/// notice appears instead of waiting out its 60 s watchdog; without that
+/// change this test fails, because the wait ends only at the watchdog and
+/// its message is the watchdog's. The failed-open command still runs once
+/// to its normal end. Every wait is on observed state.
+#[test]
+fn a_queued_wrapper_that_fails_open_is_named_at_once_not_after_the_watchdog() {
+    let _serial = coordination::serial();
+    let mut rig = Rig::start(Mode::Pressure, &[]);
+    let holder = rig.spawn("build", MIB, true);
+    rig.wait_decision(&holder.job, "admit", "admitted");
+    let queued = rig.spawn("build", MIB, true);
+    rig.wait_decision(&queued.job, "wait", "class_window");
+    assert!(rig.permit(&queued.job).is_null());
+
+    let pid = rig.daemon.process.as_ref().unwrap().child.id();
+    // SAFETY: a plain signal to the fixture's own daemon process.
+    assert_eq!(unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) }, 0);
+    let resume = Resume(pid);
+    eventually(
+        "the queued wrapper reports that it failed open",
+        || rig.notices(),
+        |notices| notices.iter().any(|n| n.contains("TRACKING_UNCERTAIN")),
+    );
+    drop(resume);
+
+    let named = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rig.wait_decision(&queued.job, "admit", "admitted")
+    }))
+    .expect_err("a failed-open job is never admitted");
+    let message = named.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert!(message.starts_with(FAILED_OPEN), "{message}");
+    assert!(message.contains("class_window"), "{message}");
+    assert!(rig.permit(&queued.job).is_null());
+
+    holder.release();
+    holder.finish();
+    queued.release();
+    queued.finish();
 }

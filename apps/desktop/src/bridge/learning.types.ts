@@ -2,6 +2,8 @@
 // keys of arc-ipc::governor, arc-ipc::meter::trend and
 // arc-ipc::traffic::decision_history; the daemon is authoritative and every
 // reply is validated in learning-contract.ts.
+
+import type { DiagnosticsSwitchKey } from "@/bridge/diagnostics.types";
 import type { LearnedEvidence } from "@/bridge/policy.types";
 import type { NotificationSwitchKey } from "@/bridge/traffic-polish.types";
 
@@ -12,7 +14,9 @@ export type PolicySwitchKey =
   | "traffic.start_rate_control"
   | "learning.enabled"
   // Phase 4 traffic polish: the resource pressure alert switch (default ON).
-  | NotificationSwitchKey;
+  | NotificationSwitchKey
+  // Phase 4 closeout: Keep Local Diagnostics (default ON).
+  | DiagnosticsSwitchKey;
 export interface PolicySwitchState {
   key: PolicySwitchKey;
   enabled: boolean;

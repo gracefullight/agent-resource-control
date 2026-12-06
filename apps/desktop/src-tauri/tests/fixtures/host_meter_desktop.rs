@@ -1,5 +1,8 @@
 //! Opt-in noninteractive native visibility observation. Build with embedded
 //! frontend assets: --features tauri/custom-protocol. Never run as a unit test.
+//! The desktop starts tray-only (R-015 item 2), so the fixture first opens the
+//! dashboard; closing it destroys the WebView, after which the window is
+//! recorded as absent and not visible.
 use arc_desktop::{
     bridge::DesktopBridge,
     lifecycle::{self, DesktopState, LifecycleEvent, MAIN_WINDOW},
@@ -50,6 +53,10 @@ fn main() {
         let ready = matches!(event, tauri::RunEvent::Ready);
         lifecycle::on_run_event(handle, event);
         if ready {
+            handle
+                .state::<DesktopState>()
+                .dispatch(LifecycleEvent::OpenDashboard)
+                .expect("lazily created native main window");
             observe(handle, &file, epoch, "before_hide");
             handle
                 .state::<DesktopState>()
@@ -82,15 +89,14 @@ fn main() {
 }
 
 fn observe(app: &tauri::AppHandle, file: &Mutex<File>, epoch: Instant, phase: &str) {
-    let window = app
-        .get_webview_window(MAIN_WINDOW)
-        .expect("actual native main window");
+    let window = app.get_webview_window(MAIN_WINDOW);
     let record = json!({
         "pid":std::process::id(), "atMs":SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis(),
-        "monotonicMs":epoch.elapsed().as_millis(), "phase":phase,"windowLabel":window.label(),
-        "isVisible":window.is_visible().expect("native window visibility"),
-        "isMinimized":window.is_minimized().expect("native minimized state"),
-        "runtime":"production_wry", "lifecycle":"DesktopState::dispatch(CloseRequested) -> TauriShell::hide_main",
+        "monotonicMs":epoch.elapsed().as_millis(), "phase":phase,"windowLabel":MAIN_WINDOW,
+        "windowPresent":window.is_some(),
+        "isVisible":window.as_ref().is_some_and(|w| w.is_visible().expect("native window visibility")),
+        "isMinimized":window.as_ref().is_some_and(|w| w.is_minimized().expect("native minimized state")),
+        "runtime":"production_wry", "lifecycle":"DesktopState::dispatch(CloseRequested) -> TauriShell::hide_main (destroy)",
     });
     let mut file = file.lock().unwrap();
     writeln!(file, "{record}").unwrap();

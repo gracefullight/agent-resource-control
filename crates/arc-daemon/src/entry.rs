@@ -3,6 +3,11 @@ use crate::{instance, server};
 use arc_storage::open_and_migrate;
 use std::process::ExitCode;
 
+/// `diagnostics.local` (Phase 4 closeout Lane C), mounted here so every
+/// daemon binary that runs this startup carries it.
+#[path = "diagnostics_log.rs"]
+pub(crate) mod diagnostics_log;
+
 pub(crate) async fn run(meter: Option<arc_meter::MeterWorker>) -> ExitCode {
     if let Err(error) = crate::db_worker::traffic::configuration::current() {
         return fail_daemon(&error);
@@ -12,6 +17,11 @@ pub(crate) async fn run(meter: Option<arc_meter::MeterWorker>) -> ExitCode {
     }
     // Phase 4: the explicit tuning file, read once (defaults when unset).
     if let Err(error) = crate::db_worker::learning_tuning::install() {
+        return fail_daemon(&error);
+    }
+    // diagnostics.local: the explicit log bound, read once; the audit
+    // observer it registers writes only while the switch is ON.
+    if let Err(error) = diagnostics_log::install() {
         return fail_daemon(&error);
     }
     let database_path = match arc_core::database_path() {

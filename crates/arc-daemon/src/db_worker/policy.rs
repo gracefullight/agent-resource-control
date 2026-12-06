@@ -36,6 +36,8 @@ pub(crate) enum Operation {
     InstallRecord(arc_ipc::plugins::install_record::InstallRecord),
     /// TRF-020 `traffic.coalesce`, already bound to the verified peer.
     Coalesce(lanes::coalesce::Query),
+    /// Phase 4 closeout `meter.responsiveness*` (Lane A).
+    Responsiveness(lanes::responsiveness::Query),
 }
 use crate::connection::plugins_switch_dispatch::Input as PluginSwitch;
 use crate::connection::policy_dispatch as lanes;
@@ -106,6 +108,9 @@ fn execute_with_clock(
             jobs::now(),
         )
         .map(Value::Read),
+        Operation::Responsiveness(query) => {
+            lanes::responsiveness::execute(connection, query, jobs::now()).map(Value::Read)
+        }
         Operation::Unspawned { request, owner } => {
             repository::acknowledge_unspawned_launch(connection, &request, &owner)?;
             Ok(Value::Acknowledged)
@@ -257,6 +262,7 @@ pub(crate) async fn handle(
         Input::DecisionHistory(query) => Operation::DecisionHistory(query),
         Input::Learning(query) => Operation::Learning(query),
         Input::InstallRecord(record) => Operation::InstallRecord(record),
+        Input::Responsiveness(query) => Operation::Responsiveness(query),
         Input::Coalesce(query) => {
             use arc_core::process_identity::{probe_live, IdentityStatus};
             let observer = query.observer();

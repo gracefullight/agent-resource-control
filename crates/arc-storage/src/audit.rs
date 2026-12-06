@@ -39,6 +39,9 @@ pub enum Class {
     /// A client connection closed by its reply write limit after it stopped
     /// reading (payload reason `stalled_connection_closed`; NFR-027).
     ConnectionClosed,
+    /// One arm of one `arcctl bench responsiveness` run (entity the run id;
+    /// payload the arm's summary; Phase 4 closeout Lane A, MET-029, G-04).
+    ResponsivenessArm,
 }
 
 impl Class {
@@ -66,6 +69,7 @@ impl Class {
             Self::SecurityDenied => "security.denied",
             Self::PressureAlert => "resource.pressure.alert",
             Self::ConnectionClosed => "ipc.connection.closed",
+            Self::ResponsivenessArm => "meter.responsiveness.arm",
         }
     }
 }
@@ -96,6 +100,17 @@ pub struct Event {
     pub entity_id: Option<String>,
     pub payload_redacted: Option<Value>,
     pub created_at_ms: u64,
+}
+
+/// The process's audit observer: called with the writer's connection after
+/// every inserted row (not for a deduplicated `append_once` retry), inside the caller's transaction. Installed once by
+/// the daemon (`diagnostics.local`, Phase 4 closeout Lane C); none elsewhere.
+pub type Observer = fn(&Connection, &Event);
+static OBSERVER: std::sync::OnceLock<Observer> = std::sync::OnceLock::new();
+
+/// Install the observer; the first installation wins.
+pub fn observe(observer: Observer) {
+    let _ = OBSERVER.set(observer);
 }
 
 /// Insert exactly one row. A caller holding a transaction retains commit and
@@ -137,7 +152,7 @@ fn insert(connection: &Connection, id: Option<&str>, event: &Event) -> JobResult
         event.class.as_str(),
         event.created_at_ms as i64,
     );
-    match id {
+    let inserted = match id {
         Some(id) => connection.execute(
             "INSERT INTO audit_events(id,severity,event_type,entity_id,payload_redacted_json,created_at)
              VALUES(?6,?1,?2,?3,?4,?5) ON CONFLICT(id) DO NOTHING",
@@ -149,5 +164,8 @@ fn insert(connection: &Connection, id: Option<&str>, event: &Event) -> JobResult
             params![severity, class, event.entity_id, payload, created_at],
         )?,
     };
+    if let Some(observer) = OBSERVER.get().filter(|_| inserted > 0) {
+        observer(connection, event);
+    }
     Ok(())
 }

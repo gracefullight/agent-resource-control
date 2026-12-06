@@ -138,7 +138,8 @@ fn real_native_measurement_obeys_ninety_day_boundary_without_resurrection() {
     let legacy = rusqlite::Connection::open(&legacy_path).unwrap();
     legacy
         .execute_batch(
-            "DROP TABLE job_fingerprints; DROP TABLE job_coalesce_links; DROP TABLE job_output_spools; DROP TABLE job_resource_claims; DROP TABLE pressure_alerts;
+            "DROP TABLE responsiveness_samples;
+        DROP TABLE job_fingerprints; DROP TABLE job_coalesce_links; DROP TABLE job_output_spools; DROP TABLE job_resource_claims; DROP TABLE pressure_alerts;
         DROP TABLE policy_versions; DROP TABLE policy_explorations; DROP TABLE policy_rebuild_costs; DROP TABLE policy_foreground_state; ALTER TABLE policy_learning_stats DROP COLUMN host_logical_cores; ALTER TABLE policy_learning_stats DROP COLUMN host_memory_bytes; ALTER TABLE policy_adaptive_windows DROP COLUMN host_logical_cores; ALTER TABLE policy_adaptive_windows DROP COLUMN host_memory_bytes;
         DROP TABLE policy_learning_stats; DROP TABLE policy_prediction_errors; DROP TABLE policy_job_observations; DROP TABLE policy_adaptive_windows;
         ALTER TABLE policy_decisions DROP COLUMN learned_evidence_json;
@@ -197,7 +198,7 @@ fn real_native_measurement_obeys_ninety_day_boundary_without_resurrection() {
         DROP TABLE job_meter_summaries;
         DROP INDEX idx_lifecycle_observer_identity; DROP INDEX idx_lifecycle_child_identity;
         DROP TABLE adapter_installations;
-        DELETE FROM schema_migrations WHERE id IN ('0004_job_meter','0005_memory_pressure','0006_governor','0007_traffic_project','0008_hook_event','0009_meter_policy','0010_attribution','0011_codex_attribution','0012_rollup_sweeps','0013_adapter_installations','0014_eleven_vendors','0015_sweep_foundation','0016_owned_resources','0017_conversation_cache','0018_policy_learning','0019_policy_exploration','0020_traffic_polish');
+        DELETE FROM schema_migrations WHERE id IN ('0004_job_meter','0005_memory_pressure','0006_governor','0007_traffic_project','0008_hook_event','0009_meter_policy','0010_attribution','0011_codex_attribution','0012_rollup_sweeps','0013_adapter_installations','0014_eleven_vendors','0015_sweep_foundation','0016_owned_resources','0017_conversation_cache','0018_policy_learning','0019_policy_exploration','0020_traffic_polish','0021_responsiveness');
         PRAGMA user_version=3;",
         )
         .unwrap();
@@ -213,7 +214,7 @@ fn real_native_measurement_obeys_ninety_day_boundary_without_resurrection() {
     assert_eq!(legacy_summary.queue_wait, QueueWait::unknown());
     let schema = arc_storage::assess_schema(&upgraded).unwrap();
     assert!(schema.history_verified);
-    assert_eq!(schema.applied_version, Some(20));
+    assert_eq!(schema.applied_version, Some(21));
     upgraded.close().unwrap();
     let observed = json!({"test":"real_native_measurement_obeys_ninety_day_boundary_without_resurrection",
         "controlledClock":{"terminalAtMs":200,"retentionMs":JOB_METADATA_RETENTION_MS,"beforeMs":boundary-1,"boundaryMs":boundary},

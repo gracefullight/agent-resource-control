@@ -158,6 +158,7 @@ version = "0.1.0"
 dependencies = [
  "arc-core",
  "arc-ipc",
+ "arc-platform",
  "clap",
  "libc",
  "rusqlite",

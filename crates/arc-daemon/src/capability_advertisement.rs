@@ -40,6 +40,9 @@ pub(super) const NAMES: [&str; 9] = [
 /// Lane C: the declared client identity and the install-review record.
 const TRUST: [&str; 2] = [identity::ADVERTISEMENT, install_record::ADVERTISEMENT];
 
+/// Phase 4 closeout (Lane A): `meter.responsiveness.v1`.
+const CLOSEOUT: [&str; 1] = [meter::responsiveness::ADVERTISEMENT];
+
 /// Held until the supervisor returns.
 pub(super) fn advertise(socket: &Path) -> Vec<Advertisement> {
     let mut attribution = false;
@@ -51,6 +54,7 @@ pub(super) fn advertise(socket: &Path) -> Vec<Advertisement> {
         .chain(crate::connection::plugins_dispatch::info_advertisement().iter())
         .chain(crate::connection::plugins_switch_dispatch::advertisement().iter())
         .chain(TRUST.iter())
+        .chain(CLOSEOUT.iter())
         .filter_map(|name| {
             let advertisement = advertise_named(socket, name)?;
             attribution |= *name == meter::attribution::ADVERTISEMENT;

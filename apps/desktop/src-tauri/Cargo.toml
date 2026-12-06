@@ -17,6 +17,8 @@ tauri = { version = "=2.12.5", features = ["tray-icon"] }
 tauri-plugin-opener = "=2.7.3"
 
 [dev-dependencies]
+# Tray process RSS of the built desktop binary (tests/tray_resources).
+arc-platform.workspace = true
 sha2.workspace = true
 clap.workspace = true
 libc.workspace = true

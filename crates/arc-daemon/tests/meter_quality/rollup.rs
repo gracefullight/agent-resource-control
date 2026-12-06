@@ -93,7 +93,12 @@ pub fn assert_rollups_count_each_job_once(
                 1
             );
         }
-        let mut scheduled = f.spawn_isolated("");
+        // The retention test seam starts the first scheduled pass after
+        // 200 ms instead of the production 2 s; the pass is the same.
+        let mut command = f.isolated_command("");
+        command.env("ARC_RETENTION_INTERVAL_MS", "200");
+        let mut scheduled = OwnedChild::new(command.spawn().unwrap());
+        f.wait_for(&mut scheduled, "arc-daemon ready.");
         journey::eventually(
             "retention scheduler rolled the two staged observations",
             || {

@@ -2,10 +2,60 @@
 //! `sweep_processes.rs` calls one function here.
 use crate::{
     coordination,
-    lab::{self, Held, Lab, Unowned, PAST_GRACE_MS, PAST_TERM_GRACE_MS},
+    lab::{self, Held, Lab, Launcher, Unowned, PAST_GRACE_MS, PAST_TERM_GRACE_MS},
 };
 use serde_json::json;
 use std::path::Path;
+
+/// The managed wrapper's fail-open notices (`preparation.rs`): the agent
+/// runs unmanaged, so its job never reaches a PROVEN registration.
+pub const FAIL_OPEN: [&str; 2] = ["TRACKING_UNCERTAIN", "TRACKING_UNAVAILABLE"];
+/// The prefix of a wait that ended because its launch is not managed.
+pub const LAUNCH_NOT_MANAGED: &str = "the launch is not managed";
+
+/// A launch's notices, its exit and the daemon's rows for it.
+pub fn launch_state(lab: &Lab, dir: &Path, exit: Option<std::process::ExitStatus>) -> String {
+    format!(
+        "launch exit: {exit:?}; launch.err: {:?}; launch.out: {:?}; jobs: [{}]; resources: [{}]",
+        lab::read(&dir.join("launch.err")),
+        lab::read(&dir.join("launch.out")),
+        lab.sql("SELECT state||':'||job_class FROM jobs ORDER BY created_at"),
+        lab.sql("SELECT resource_type||':'||ownership_level||':'||state FROM resource_objects"),
+    )
+}
+
+/// Wait on a state that only a managed launch can reach. Fails at once,
+/// naming the launcher's output, when the launcher reports that it failed
+/// open or has exited: neither can ever reach that state, so the watchdog
+/// is left only for a registration that is still pending.
+pub fn registered<T>(
+    lab: &Lab,
+    dir: &Path,
+    launcher: &mut Launcher,
+    mut observe: impl FnMut() -> Option<T>,
+) -> T {
+    let state = std::cell::RefCell::new(None);
+    lab::until_or(
+        "agent registered",
+        || {
+            if let Some(value) = observe() {
+                return Some(value);
+            }
+            let exit = launcher.exited();
+            let err = lab::read(&dir.join("launch.err"));
+            let failed_open = FAIL_OPEN.iter().any(|notice| err.contains(notice));
+            assert!(
+                !failed_open && exit.is_none(),
+                "{}: {}",
+                LAUNCH_NOT_MANAGED,
+                launch_state(lab, dir, exit)
+            );
+            *state.borrow_mut() = exit;
+            None
+        },
+        || launch_state(lab, dir, *state.borrow()),
+    )
+}
 
 pub fn older_version_on_open_session() {
     let _serial = coordination::serial();
@@ -124,11 +174,11 @@ pub fn inert_pass() {
 echo $! > "$D/burner.tmp"; mv "$D/burner.tmp" "$D/burner.pid"
 trap 'echo TERM >> "$D/agent.log"' TERM
 wait"#;
-    let _launcher = lab.launch(&dir, "open", Path::new("/bin/sh"), &["-c", script]);
+    let mut launcher = lab.launch(&dir, "open", Path::new(lab::AGENT_SHELL), &["-c", script]);
     let burner = Held::new(lab::until("burner", || {
         lab::read_pid(&dir.join("burner.pid"))
     }));
-    lab::until("agent registered", || {
+    registered(&lab, &dir, &mut launcher, || {
         (lab.sql(
             "SELECT count(*) FROM resource_objects WHERE resource_type='MANAGED_PROCESS'
              AND ownership_level='PROVEN'",
@@ -183,4 +233,53 @@ pub fn escalation_withheld() {
         assert!(orphan.burner.alive(), "no SIGKILL was sent");
         assert_eq!(orphan.log(), "TERM\n");
     }
+}
+
+/// Resumes a stopped daemon on every exit path.
+struct Resume(i32);
+
+impl Drop for Resume {
+    fn drop(&mut self) {
+        // SAFETY: a plain signal to the fixture's own daemon process.
+        unsafe { libc::kill(self.0, libc::SIGCONT) };
+    }
+}
+
+/// The message of a [`registered`] wait that never succeeds.
+fn unregistered(lab: &Lab, dir: &Path, launcher: &mut Launcher) -> String {
+    let wait = std::panic::AssertUnwindSafe(|| registered(lab, dir, launcher, || None::<()>));
+    let panic = std::panic::catch_unwind(wait).expect_err("the wait never succeeds");
+    panic.downcast_ref::<String>().cloned().unwrap_or_default()
+}
+
+pub fn unmanaged_launch_is_named() {
+    let _serial = coordination::serial();
+    let lab = Lab::start();
+    let dir = lab.dir("exited");
+    let mut launcher = lab.launch(
+        &dir,
+        "exited",
+        Path::new(lab::AGENT_SHELL),
+        &["-c", "exit 3"],
+    );
+    let message = unregistered(&lab, &dir, &mut launcher);
+    assert!(message.starts_with(LAUNCH_NOT_MANAGED), "{message}");
+    assert!(message.contains("launch exit: Some("), "{message}");
+
+    // A daemon that answers nothing: the wrapper fails open by design.
+    let pid = lab.daemon.process.as_ref().unwrap().child.id() as i32;
+    // SAFETY: a plain signal to the fixture's own daemon process.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
+    let _resume = Resume(pid);
+    let dir = lab.dir("failed-open");
+    let script = r#"echo $$ > "$D/agent.tmp"; mv "$D/agent.tmp" "$D/agent.pid"
+while :; do sleep 1; done"#;
+    let mut launcher = lab.launch(&dir, "open", Path::new(lab::AGENT_SHELL), &["-c", script]);
+    let agent = Held::new(lab::until("agent", || {
+        lab::read_pid(&dir.join("agent.pid"))
+    }));
+    let message = unregistered(&lab, &dir, &mut launcher);
+    assert!(message.starts_with(LAUNCH_NOT_MANAGED), "{message}");
+    assert!(message.contains("TRACKING_UNCERTAIN"), "{message}");
+    assert!(agent.alive(), "the failed-open agent still runs");
 }

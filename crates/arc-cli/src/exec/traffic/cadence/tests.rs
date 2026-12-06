@@ -245,6 +245,54 @@ fn held_turn_lock_cannot_stop_a_waiter() {
     assert!(waiter.held.is_some(), "the released turn is taken");
 }
 
+/// The turn passes between holders every 48 slices, below the bound. Each
+/// hand-over restarts the waiter's count, so well past 64 slices it is still
+/// waiting for its turn rather than polling beside the holder. Before the
+/// hand-over stamp a starved waiter polled without the lock after 64 slices,
+/// however busy the queue, and many starved waiters together saturated the
+/// daemon's bounded SQLite queue (AT-TRF-08 `db_rejected`).
+#[test]
+fn a_waiter_keeps_waiting_while_turns_change_hands() {
+    let directory = Directory::new("moving");
+    let mut first = Cadence::new(&directory.socket());
+    assert_eq!(slept(&mut first, WaitReason::Fifo), [40]);
+    let holder = RefCell::new(Some(first));
+    const HANDOVERS: u32 = 3;
+    const EVERY: u32 = 48;
+    let mut waiter = Cadence::new(&directory.socket());
+    let slices = Cell::new(0u32);
+    waiter.pause(
+        WaitReason::Fifo,
+        &|slice| {
+            assert_eq!(slice, STEP);
+            let retry = slices.get();
+            slices.set(retry + 1);
+            assert!(retry <= 1024, "the waiter never took the released turn");
+            // Slice 0 is the delay; the rest are lock retries.
+            if retry == 0 || !retry.is_multiple_of(EVERY) {
+                if retry > HANDOVERS * EVERY {
+                    settle(slice);
+                }
+                return;
+            }
+            holder.borrow_mut().take();
+            if retry < HANDOVERS * EVERY {
+                let mut next = Cadence::new(&directory.socket());
+                next.pause(WaitReason::Fifo, &settle, &|| false);
+                assert!(next.held.is_some(), "hand-over {retry} took the turn");
+                *holder.borrow_mut() = Some(next);
+            }
+        },
+        &|| false,
+    );
+    assert!(
+        slices.get() > HANDOVERS * EVERY,
+        "the waiter polled without the turn after {} slices",
+        slices.get()
+    );
+    assert!(waiter.held.is_some(), "the released turn is taken");
+}
+
 #[test]
 fn the_turn_descriptor_is_closed_on_exec() {
     let directory = Directory::new("cloexec");

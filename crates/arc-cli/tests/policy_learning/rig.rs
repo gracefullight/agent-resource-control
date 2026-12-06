@@ -27,6 +27,9 @@ pub const GIB: u64 = 1024 * MIB;
 
 pub const EWMA_ALPHA: f64 = 0.3;
 
+/// How [`Rig::wait_decision`] names a wrapper that failed open.
+pub const FAILED_OPEN: &str = "a queued wrapper failed open (TRACKING_UNCERTAIN)";
+
 /// The fixture build tool: every `cargo` verb runs the load child.
 const CARGO: &str = "#!/bin/sh
 exec \"$LOAD_FIXTURE\" \"$LOAD_RSS\" \"$LOAD_CPU\" \"$LOAD_READY\" \"$LOAD_RELEASE\" \"$LOAD_HOLDERS\"
@@ -77,6 +80,8 @@ pub struct Run {
     pub job: String,
     ready: PathBuf,
     release: PathBuf,
+    /// The wrapper's stderr (its notices), named by every failure.
+    stderr: PathBuf,
 }
 
 impl Rig {
@@ -141,6 +146,7 @@ impl Rig {
         let root = self.daemon.fixture.root.clone();
         let ready = root.join(format!("ready-{}", self.runs));
         let release = root.join(format!("release-{}", self.runs));
+        let stderr = root.join(format!("stderr-{}", self.runs));
         let before = self.scalar("SELECT count(*) FROM jobs");
         let mut command = Command::new(env!("CARGO_BIN_EXE_arcctl"));
         command
@@ -170,21 +176,28 @@ impl Rig {
             .args(["exec", "--", "cargo", verb])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(fs::File::create(&stderr).unwrap());
         instrumentation::forward(&mut command);
-        let owned = Owned::spawn(&mut command).unwrap();
+        let mut owned = Owned::spawn(&mut command).unwrap();
         let count = before.as_u64().unwrap();
-        eventually(
-            "the job is recorded",
-            || self.scalar("SELECT count(*) FROM jobs").as_u64().unwrap(),
-            |n| *n > count,
-        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while self.scalar("SELECT count(*) FROM jobs").as_u64().unwrap() <= count {
+            let exited = owned.child.try_wait().unwrap();
+            assert!(
+                exited.is_none() && std::time::Instant::now() < deadline,
+                "watchdog: the job of run {} is not recorded (wrapper exit {exited:?}); stderr: {}",
+                self.runs,
+                fs::read_to_string(&stderr).unwrap_or_default()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         let job = self.scalar("SELECT id FROM jobs ORDER BY rowid DESC LIMIT 1");
         Run {
             owned,
             job: job.as_str().unwrap().to_owned(),
             ready,
             release,
+            stderr,
         }
     }
 
@@ -249,17 +262,56 @@ impl Rig {
     }
 
     /// Wait for a decision `(kind, reason)` of `job`; returns its evidence.
+    /// The 60 s watchdog names the decisions and the queue and permit rows,
+    /// so a stalled admission shows which permit still holds the window.
+    ///
+    /// A queued wrapper whose poll the daemon cannot answer within the
+    /// wrapper's 1.8 s exchange deadline fails open by design: it prints
+    /// `TRACKING_UNCERTAIN`, runs the command unmanaged and never polls
+    /// again, so no later decision of its job can be recorded. That notice
+    /// ends the wait at once ([`FAILED_OPEN`]) instead of after the watchdog.
     pub fn wait_decision(&self, job: &str, kind: &str, reason: &str) -> Value {
-        let found = eventually(
-            &format!("decision {kind}/{reason} of {job}"),
-            || self.decisions(job),
-            |all| all.iter().any(|(k, r, _)| k == kind && r == reason),
-        );
-        found
-            .into_iter()
-            .find(|(k, r, _)| k == kind && r == reason)
-            .unwrap()
-            .2
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            let all = self.decisions(job);
+            if let Some((_, _, evidence)) =
+                all.into_iter().find(|(k, r, _)| k == kind && r == reason)
+            {
+                return evidence;
+            }
+            let notices = self.notices();
+            let failed_open = notices.iter().any(|n| n.contains("TRACKING_UNCERTAIN"));
+            if failed_open || std::time::Instant::now() >= deadline {
+                let state = self.daemon.rows(
+                    "SELECT t.job_id,t.state AS entry,j.state AS job,j.job_class,p.state AS permit,
+                            p.memory_bytes_est AS memory
+                     FROM traffic_entries t JOIN jobs j ON j.id=t.job_id
+                     LEFT JOIN permits p ON p.job_id=t.job_id ORDER BY t.sequence",
+                );
+                let cause = if failed_open {
+                    FAILED_OPEN
+                } else {
+                    "watchdog: not observed within 60 s"
+                };
+                panic!(
+                    "{cause}: decision {kind}/{reason} of {job}; decisions: {:?}; \
+                     queue and permits: {state:?}; wrapper notices: {notices:?}",
+                    self.decisions(job)
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// Every wrapper's nonempty stderr so far, labelled by run.
+    pub fn notices(&self) -> Vec<String> {
+        (1..=self.runs)
+            .filter_map(|run| {
+                let path = self.daemon.fixture.root.join(format!("stderr-{run}"));
+                let text = fs::read_to_string(path).ok()?;
+                (!text.is_empty()).then(|| format!("run {run}: {text}"))
+            })
+            .collect()
     }
 
     /// The statistics row of one signature key (`Null` when none).
@@ -356,8 +408,13 @@ impl Run {
         if let Some(mut pipe) = self.owned.child.stdout.take() {
             pipe.read_to_string(&mut stdout).unwrap();
         }
-        assert!(status.success(), "{} exited {status:?}", self.job);
-        assert_eq!(stdout.trim(), "done", "{}", self.job);
+        let stderr = fs::read_to_string(&self.stderr).unwrap_or_default();
+        assert!(
+            status.success(),
+            "{} exited {status:?}; stderr: {stderr}",
+            self.job
+        );
+        assert_eq!(stdout.trim(), "done", "{}; stderr: {stderr}", self.job);
         self.job.clone()
     }
 }

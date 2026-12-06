@@ -109,9 +109,49 @@ fn wait_guarded(
     workload: &mut Option<Workload>,
     label: &str,
 ) -> std::io::Result<std::process::ExitStatus> {
-    observer.wait_for_with_cleanup(label, Duration::from_secs(60), || {
-        cleanup_watchdog_workload(workload);
-    })
+    let pid = observer.child.id();
+    let mut states = String::new();
+    observer
+        .wait_for_with_cleanup(label, Duration::from_secs(60), || {
+            states = process_states(pid);
+            cleanup_watchdog_workload(workload);
+        })
+        .map_err(|error| {
+            // Name which process held the run, and whether it was stopped
+            // (`T` in STAT), before the cleanup killed the tree.
+            std::io::Error::new(error.kind(), format!("{error}; tree at expiry:\n{states}"))
+        })
+}
+/// `pid PPID PGID STAT COMMAND` of `root` and its descendants, from `ps`.
+fn process_states(root: u32) -> String {
+    let output = Command::new("/bin/ps")
+        .env_clear()
+        .args(["-A", "-o", "pid=,ppid=,pgid=,stat=,comm="])
+        .output();
+    let Ok(output) = output else {
+        return "ps unavailable".into();
+    };
+    let rows: Vec<(u32, u32, String)> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let pid = fields.next()?.parse().ok()?;
+            let ppid = fields.next()?.parse().ok()?;
+            Some((pid, ppid, line.trim().to_owned()))
+        })
+        .collect();
+    let mut tree = vec![root];
+    let mut index = 0;
+    while index < tree.len() {
+        let parent = tree[index];
+        tree.extend(rows.iter().filter(|r| r.1 == parent).map(|r| r.0));
+        index += 1;
+    }
+    rows.iter()
+        .filter(|r| tree.contains(&r.0))
+        .map(|r| r.2.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 fn cleanup_watchdog_workload(workload: &mut Option<Workload>) {
     drop(workload.take());

@@ -135,7 +135,9 @@ impl Tree {
     }
 
     /// Forward `signal` to live owned descendants, newest first, then to the
-    /// unreaped root, whose PID therefore cannot have been recycled.
+    /// unreaped root, whose PID therefore cannot have been recycled. A
+    /// `SIGSTOP` instead reaches the root first and then the descendants,
+    /// oldest first (see [`Tree::order`]).
     pub(super) fn forward(&mut self, signal: i32) {
         self.forward_selected(signal, None);
     }
@@ -148,18 +150,57 @@ impl Tree {
     }
 
     fn forward_selected(&mut self, signal: i32, delivered: Option<libc::pid_t>) {
+        self.forward_with(signal, delivered, &mut |pid, signal| unsafe {
+            libc::kill(pid, signal);
+        });
+    }
+
+    /// Whether a forwarded `signal` reaches parents before their children.
+    ///
+    /// A stop goes top-down and a continue bottom-up, so no parent is running
+    /// while a child it supervises is stopped by us. ARC's wrapper mirrors a
+    /// stopped child by stopping itself when no `SIGCONT` is pending. Stopped
+    /// by us between that check and its own `SIGSTOP`, it would take the
+    /// continue as already consumed and then stop for good while its child
+    /// ran to exit, so the observer waited forever. Stopping the wrapper
+    /// first means it only sees its child's stop after both are continued,
+    /// child first, when the child is running again.
+    fn order(signal: i32) -> bool {
+        signal == libc::SIGSTOP
+    }
+
+    fn forward_with(
+        &mut self,
+        signal: i32,
+        delivered: Option<libc::pid_t>,
+        kill: &mut dyn FnMut(i32, i32),
+    ) {
         self.refresh(true);
-        for member in self.members.iter().rev() {
+        let top_down = Self::order(signal);
+        let root = delivered.is_none().then_some(self.root.pid as i32);
+        if top_down {
+            if let Some(root) = root {
+                kill(root, signal);
+            }
+        }
+        let members: Vec<&Member> = if top_down {
+            self.members.iter().collect()
+        } else {
+            self.members.iter().rev().collect()
+        };
+        for member in members {
             let pid = member.identity.pid as i32;
             if delivered.is_some_and(|group| unsafe { libc::getpgid(pid) } == group) {
                 continue;
             }
             if Self::live(member) {
-                unsafe { libc::kill(pid, signal) };
+                kill(pid, signal);
             }
         }
-        if delivered.is_none() {
-            unsafe { libc::kill(self.root.pid as i32, signal) };
+        if !top_down {
+            if let Some(root) = root {
+                kill(root, signal);
+            }
         }
     }
 

@@ -183,7 +183,7 @@ impl<T> Case<T> {
             "ARC_TRAFFIC_CPU_BUDGET_MILLIS",
             tools.cpu_budget_millis().to_string(),
         );
-        cmd.env("ARC_PRESSURE_CONTROL", fixture.root.join("pressure"));
+        observe::admission_inputs(&mut cmd, &fixture.root);
         let mut daemon = native::OwnedChild::new(cmd.spawn().unwrap());
         fixture.wait_for(&mut daemon, "arc-daemon ready.");
         let case = Self {

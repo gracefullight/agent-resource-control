@@ -57,7 +57,12 @@ fn git_system_configuration_is_consistent_across_both_cli_routes() {
     let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
-    let mut daemon = f.spawn("test");
+    // About 50 sequential managed runs: the default limits (1.5 s DB reply,
+    // queue 8) keep a slow host from failing the wrapper open
+    // (TRACKING_UNCERTAIN) or refusing the fixture's own `job.status` read,
+    // as the small `test` profile (0.5 s, queue 2) did under workspace load.
+    // Nothing here is about the limits; routes and reasons are unchanged.
+    let mut daemon = f.spawn("");
     let system_path = s.home.join("system");
     #[rustfmt::skip]
     let cases = [

@@ -33,6 +33,17 @@ pub const BURNER: &str = r#"( trap 'echo TERM >> "$D/burner.log"; [ "$MODE" = gr
 echo $! > "$D/burner.tmp"; mv "$D/burner.tmp" "$D/burner.pid"
 exit 0"#;
 
+/// The shell of an agent whose Reaper registration a test waits for. On
+/// macOS the /bin/sh shim re-execs bash under the same PID; the wrapper may
+/// capture the child before or after that exec, and the daemon refuses a
+/// registration whose executable has changed since, so the agent would stay
+/// unregistered. bash itself never changes its executable.
+pub const AGENT_SHELL: &str = if cfg!(target_os = "macos") {
+    "/bin/bash"
+} else {
+    "/bin/sh"
+};
+
 pub fn until<T>(label: &str, mut observe: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + child_watchdog::WATCHDOG;
     loop {
@@ -129,6 +140,12 @@ impl Launcher {
             child: command.spawn().unwrap(),
             reaped: false,
         }
+    }
+    /// The launcher's exit, once it has exited (reaped here).
+    pub fn exited(&mut self) -> Option<ExitStatus> {
+        let status = self.child.try_wait().ok().flatten();
+        self.reaped |= status.is_some();
+        status
     }
     pub fn wait(&mut self) -> ExitStatus {
         let status = child_watchdog::wait_child(&mut self.child, "arcctl launch").unwrap();
@@ -261,18 +278,11 @@ impl Lab {
 echo $$ > "$D/burner.tmp"; mv "$D/burner.tmp" "$D/burner.pid"
 trap 'echo TERM >> "$D/burner.log"' TERM
 while :; do :; done"#;
-        // On macOS the /bin/sh shim re-execs bash under the same PID.
-        // Reaper registration compares the executable identity at both ends.
-        let shell = if cfg!(target_os = "macos") {
-            "/bin/bash"
-        } else {
-            "/bin/sh"
-        };
         let launcher = self.launch(
             &dir,
             "graceful",
             &program,
-            &["exec", "--", shell, "-c", inner],
+            &["exec", "--", AGENT_SHELL, "-c", inner],
         );
         let err = || read(&dir.join("launch.err"));
         let burner = Held::new(until_or(

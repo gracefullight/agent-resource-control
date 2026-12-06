@@ -85,60 +85,76 @@ fn observe(
 fn compare_complete_environment(expected: &[u8], actual: &[u8]) {
     assert_eq!(expected, actual, "complete native environment changed");
 }
+/// One mode against the shared daemon through its own fault proxy socket:
+/// the direct and the wrapped run see the same complete environment.
+fn outage(f: &Fixture, index: usize, mode: &str) -> serde_json::Value {
+    let fault = Fault::at(f, mode, &format!("env-{index}.sock"));
+    let input = synthetic_environment(&fault.path);
+    let mut results = Vec::new();
+    for wrapped in [false, true] {
+        let marker = f.root.join(format!("env-{index}-{wrapped}.calls"));
+        let c = if wrapped {
+            let mut c = command(f);
+            c.args(["exec", "--", "/usr/bin/python3"]);
+            c
+        } else {
+            Command::new("/usr/bin/python3")
+        };
+        results.push(observe(c, &input, &marker, &f.root, wrapped));
+    }
+    compare_complete_environment(&results[0], &results[1]);
+    fault.finish();
+    serde_json::json!({
+        "mode":mode,
+        "inputBytes":input.iter().map(|(k,v)| (k.as_bytes(),v.as_bytes())).collect::<Vec<_>>(),
+        "directExpectedBytes":serde_json::from_slice::<serde_json::Value>(&results[0]).unwrap(),
+        "wrappedObservedBytes":serde_json::from_slice::<serde_json::Value>(&results[1]).unwrap(),
+        "exit":17,"invocationsPerCommand":1,
+    })
+}
+
+/// Every outage mode, each through its own fault proxy in front of one real
+/// daemon, preserves the complete native environment byte for byte. The
+/// modes run in concurrent lanes ([`super::outage_lanes`]), so the modes'
+/// deadline waits overlap instead of adding up. After every mode the
+/// daemon stops and restarts: recovery serves `job status` and no command of
+/// any mode runs a second time.
 #[test]
 fn every_outage_preserves_the_complete_native_environment_byte_for_byte() {
     let _serial = support::serial();
-    let mut observations = Vec::new();
-    for mode in MODES {
-        let f = Fixture::new();
-        let mut daemon = f.spawn("test");
-        let fault = Fault::new(&f, mode);
-        let input = synthetic_environment(&fault.path);
-        let mut results = Vec::new();
-        for wrapped in [false, true] {
-            let marker = f.root.join(format!("env-{wrapped}.calls"));
-            let c = if wrapped {
-                let mut c = command(&f);
-                c.args(["exec", "--", "/usr/bin/python3"]);
-                c
-            } else {
-                Command::new("/usr/bin/python3")
-            };
-            results.push(observe(c, &input, &marker, &f.root, wrapped));
-        }
-        compare_complete_environment(&results[0], &results[1]);
-        observations.push(serde_json::json!({
-            "mode":mode,
-            "inputBytes":input.iter().map(|(k,v)| (k.as_bytes(),v.as_bytes())).collect::<Vec<_>>(),
-            "directExpectedBytes":serde_json::from_slice::<serde_json::Value>(&results[0]).unwrap(),
-            "wrappedObservedBytes":serde_json::from_slice::<serde_json::Value>(&results[1]).unwrap(),
-            "exit":17,"invocationsPerCommand":1,
-        }));
-        fault.finish();
-        daemon.stop(libc::SIGTERM);
-        f.report();
-        let mut recovered = restart(&f);
-        for _ in 0..2 {
-            assert!(command(&f)
-                .args(["job", "status"])
-                .output()
-                .unwrap()
-                .status
-                .success());
-        }
-        for wrapped in [false, true] {
-            let marker = f.root.join(format!("env-{wrapped}.calls"));
-            assert_eq!(fs::read_to_string(marker).unwrap().lines().count(), 1);
-        }
-        recovered.stop(libc::SIGTERM);
-        f.report();
+    let f = Fixture::new();
+    let mut daemon = f.spawn("test");
+    let observations = super::outage_lanes::run(&MODES, |index, mode| outage(&f, index, mode));
+    daemon.stop(libc::SIGTERM);
+    f.report();
+    let mut recovered = restart(&f);
+    for _ in 0..2 {
+        assert!(command(&f)
+            .args(["job", "status"])
+            .output()
+            .unwrap()
+            .status
+            .success());
     }
+    for (index, mode) in MODES.into_iter().enumerate() {
+        for wrapped in [false, true] {
+            let marker = f.root.join(format!("env-{index}-{wrapped}.calls"));
+            assert_eq!(
+                fs::read_to_string(marker).unwrap().lines().count(),
+                1,
+                "{mode} wrapped={wrapped}"
+            );
+        }
+    }
+    recovered.stop(libc::SIGTERM);
+    f.report();
     receipt(
         "environment",
         serde_json::json!({"scenario":"environment","passed":true,"invocationsPerCommand":1,
             "completeSyntheticEnvironment":true,"hostEnvironmentRead":false,
             "runtimeMarkerInput":std::env::var_os(RUNTIME_MARKER).is_some(),
-            "recoveryInvocationsPerCommand":1,"observations":observations}),
+            "recoveryInvocationsPerCommand":1,
+            "observations":observations}),
     );
 }
 #[test]

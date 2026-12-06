@@ -289,6 +289,8 @@ mod phase4_learning_effect;
 mod phase4_live_trend;
 #[path = "registered_commands_support/phase4_pressure_alerts.rs"]
 mod phase4_pressure_alerts;
+#[path = "registered_commands_support/phase4_sample_delay.rs"]
+mod phase4_sample_delay;
 #[path = "registered_commands_support/phase4_settings.rs"]
 mod phase4_settings;
 #[path = "registered_commands_support/sweep.rs"]

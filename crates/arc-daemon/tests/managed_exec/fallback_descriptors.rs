@@ -34,26 +34,30 @@ with open(sys.argv[1],'w') as report:
     json.dump({'standard':state,'extra':list(extra)},report)
 sys.exit(17)
 "#;
-    for mode in MODES {
-        let f = Fixture::new();
-        let mut daemon = f.spawn("test");
-        let inherited = f.root.join("input");
-        fs::write(&inherited, b"inherited\0descriptor").unwrap();
-        // Each mask has private files and a private proxy with its own counters.
-        // Committed-register and shared-budget both send REGISTER to the
-        // backend late in preparation. Limit them to two live wrappers so
-        // callbacks do not queue past the wrapper's request proof scope.
-        let late_relays = [Mutex::new(()), Mutex::new(())];
+    let f = Fixture::new();
+    let mut daemon = f.spawn("test");
+    let inherited = f.root.join("input");
+    fs::write(&inherited, b"inherited\0descriptor").unwrap();
+    // Committed-register and shared-budget both send REGISTER to the backend
+    // late in preparation. Limit them to two live wrappers across every lane
+    // so callbacks do not queue past the wrapper's request proof scope.
+    let late_relays = [Mutex::new(()), Mutex::new(())];
+    super::outage_lanes::run(&MODES, |index, mode| {
+        let f = &f;
+        let inherited = &inherited;
+        let late_relays = &late_relays;
+        // Each mode and mask has private files and a private proxy with its
+        // own counters in front of the one daemon.
         thread::scope(|scope| {
             let mut workers = Vec::new();
-            for (index, mask) in [0u8, 1, 2, 4, 7].into_iter().enumerate() {
+            for (slot, mask) in [0u8, 1, 2, 4, 7].into_iter().enumerate() {
                 let f = &f;
                 let inherited = &inherited;
                 let python = &python;
-                let late_relay = &late_relays[index % late_relays.len()];
+                let late_relay = &late_relays[slot % late_relays.len()];
                 workers.push(scope.spawn(move || {
                     let mut relay_client = None;
-                    let fault = Fault::at(f, mode, &format!("fds-{mask}.sock"));
+                    let fault = Fault::at(f, mode, &format!("fds-{index}-{mask}.sock"));
                     let mut observations = Vec::new();
                     for wrapped in [false, true] {
                         if wrapped && matches!(mode, "committed-register" | "shared-budget") {
@@ -62,7 +66,7 @@ sys.exit(17)
                         }
                         let file = fs::File::open(inherited).unwrap();
                         let fd = file.as_raw_fd();
-                        let report = f.root.join(format!("fds-{mask}-{wrapped}.json"));
+                        let report = f.root.join(format!("fds-{index}-{mask}-{wrapped}.json"));
                         let mut c = if wrapped {
                             let mut c = command(f);
                             c.args(["exec", "--"]).arg(python);
@@ -70,7 +74,7 @@ sys.exit(17)
                         } else {
                             Command::new(python)
                         };
-                        let marker = f.root.join(format!("calls-{mask}-{wrapped}"));
+                        let marker = f.root.join(format!("calls-{index}-{mask}-{wrapped}"));
                         c.args(["-c", source])
                             .arg(&report)
                             .arg(&marker)
@@ -152,9 +156,9 @@ sys.exit(17)
                 worker.join().unwrap();
             }
         });
-        daemon.stop(libc::SIGTERM);
-        f.report();
-    }
+    });
+    daemon.stop(libc::SIGTERM);
+    f.report();
     receipt(
         "descriptors",
         serde_json::json!({"scenario":"descriptors","passed":true,"invocations":1,"masks":[0,1,2,4,7],"inheritedFd":9,"outageClasses":MODES,"invocationsPerCommand":1}),

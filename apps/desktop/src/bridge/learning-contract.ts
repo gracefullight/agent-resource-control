@@ -1,4 +1,6 @@
 // Phase 4 self-tuning reply validation (contract, wave 1).
+
+import { isDiagnosticsSwitchKey } from "@/bridge/diagnostics-contract";
 import type {
   DecisionHistory,
   PolicySwitchKey,
@@ -37,11 +39,13 @@ export const POLICY_SWITCH_KEYS: readonly PolicySwitchKey[] = [
   "learning.enabled",
 ];
 // policy_switch_get/policy_switch_set also serve notifications.critical_pressure
-// (default ON like every POLICY key); it is not one of the POLICY keys itself.
+// and diagnostics.local (default ON like every POLICY key); neither is one of
+// the POLICY keys itself.
 export function isPolicySwitchKey(v: unknown): v is PolicySwitchKey {
   return (
     (typeof v === "string" && (POLICY_SWITCH_KEYS as string[]).includes(v)) ||
-    isNotificationSwitchKey(v)
+    isNotificationSwitchKey(v) ||
+    isDiagnosticsSwitchKey(v)
   );
 }
 // Every POLICY key defaults ON (SRS 15.5).

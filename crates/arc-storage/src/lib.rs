@@ -31,6 +31,8 @@ pub mod pressure_alerts;
 pub mod project_roots;
 pub mod reaper;
 pub mod request;
+/// Phase 4 closeout: responsiveness probe samples (Lane A).
+pub mod responsiveness;
 pub mod rollup;
 /// Phase 4 Lane C (task-2c).
 pub mod rollup_trend;

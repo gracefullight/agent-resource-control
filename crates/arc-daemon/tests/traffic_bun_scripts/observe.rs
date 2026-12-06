@@ -1,4 +1,5 @@
-//! In-process reads of the fixture daemon's committed SQLite state.
+//! In-process reads of the fixture daemon's committed SQLite state, and
+//! the case daemon's admission inputs.
 use serde_json::{json, Value};
 use std::{path::Path, time::Duration};
 
@@ -41,4 +42,24 @@ pub fn rows(database: &Path, sql: &str) -> Vec<Value> {
         })
         .and_then(|rows| rows.collect::<Result<Vec<_>, _>>());
     rows.unwrap_or_else(|error| panic!("fixture read {sql}: {error}"))
+}
+
+/// The highest JSON-safe integer: a disk rate no host reaches.
+const UNREACHABLE: u64 = (1 << 53) - 1;
+
+/// The case daemon's admission inputs: the pinned memory-pressure control,
+/// and the explicit daemon tuning file (`ARC_POLICY_TUNING_FILE`, DEC-020)
+/// with the TRF-012 disk I/O threshold out of reach. Without it the
+/// production daemon queues a job for `disk_io_pressure` whenever the host
+/// writes faster than the default threshold (a loaded runner does), and a
+/// queued run adds ARC notices to the exact stderr a parity case compares.
+pub fn admission_inputs(cmd: &mut std::process::Command, root: &Path) {
+    let tuning = root.join("tuning.json");
+    let limit = json!({
+        "disk_io_high_bytes_per_sec": UNREACHABLE,
+        "disk_io_normal_bytes_per_sec": UNREACHABLE,
+    });
+    std::fs::write(&tuning, limit.to_string()).unwrap();
+    cmd.env("ARC_PRESSURE_CONTROL", root.join("pressure"))
+        .env("ARC_POLICY_TUNING_FILE", tuning);
 }

@@ -9,6 +9,10 @@ import {
   meterFieldStale,
   meterFields,
 } from "@/dashboard/meter-read-state";
+import {
+  type RenderClock,
+  useSampleToRenderDelay,
+} from "@/dashboard/sample-render-delay";
 import { SavingsPanel } from "@/dashboard/savings-panel";
 import { VendorResourcesPanel } from "@/dashboard/vendor-resources-panel";
 import {
@@ -121,6 +125,8 @@ interface DesktopMeterProps extends TimeFormat {
   learningEffect?: ReactNode;
   // The newest resource pressure alert, shown beside the pressure status.
   pressureAlert?: ReactNode;
+  // NFR-006: the clock of ui.sample_to_render_ms (default: the wall clock).
+  renderClock?: RenderClock;
 }
 export function DesktopMeter({
   section,
@@ -128,9 +134,11 @@ export function DesktopMeter({
   savings,
   learningEffect,
   pressureAlert,
+  renderClock,
   ...format
 }: DesktopMeterProps) {
   const s = section.value?.data;
+  const renderDelay = useSampleToRenderDelay(section.value, renderClock);
   const fields = s ? meterFields(s) : [];
   const partial = fields.some((f) => f.reading.availability !== "available");
   const fieldStale = fields.some(
@@ -239,6 +247,9 @@ export function DesktopMeter({
               </dd>
             </div>
           </dl>
+          {renderDelay !== null && (
+            <p>{message(mm.renderDelay, { ms: renderDelay })}</p>
+          )}
         </div>
       )}
       <section aria-labelledby="host-meter-heading" className="mt-5">

@@ -1187,8 +1187,8 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
     ]);
     const switches = settings.getAllByRole("switch");
     // governor.enabled + 4 policy keys + the writable sweeper keys + telemetry
-    // + the resource pressure alert switch.
-    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1 + 1);
+    // + the resource pressure alert switch + the local diagnostics switch.
+    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1 + 1 + 1);
     const names = switches.map((s) => s.getAttribute("aria-labelledby"));
     expect(new Set(names).size).toBe(switches.length);
     for (const label of [
@@ -1197,6 +1197,7 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
       ...SWEEPER_SWITCHES.map((s) => s.label),
       "Share Anonymous Usage Statistics",
       "Resource Pressure Alerts",
+      "Keep Local Diagnostics",
     ])
       expect(settings.getByRole("switch", { name: label })).toBeDefined();
     // Every policy key was read through policy_switch_get, never sweep.
@@ -1206,6 +1207,7 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
         .map((c) => (c.args as { key: string }).key)
         .sort(),
     ).toEqual([
+      "diagnostics.local",
       "learning.enabled",
       "notifications.critical_pressure",
       "traffic.adaptive",
@@ -1229,7 +1231,15 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
       ...UNAVAILABLE_SETTINGS.gc,
       ...UNAVAILABLE_SETTINGS.system,
     ];
-    expect(unavailable.some((u) => u.key === "diagnostics.local")).toBe(true);
+    // diagnostics.local is a working switch, no longer text.
+    expect(unavailable.map((u): string => u.key)).not.toContain(
+      "diagnostics.local",
+    );
+    expect(
+      settings.queryByText(
+        "Keep Local Diagnostics — Not available in this version",
+      ),
+    ).toBeNull();
     // notifications.critical_pressure is a working switch, no longer text.
     expect(unavailable.map((u): string => u.key)).not.toContain(
       "notifications.critical_pressure",
@@ -1555,6 +1565,132 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
     });
   });
 
+  // diagnostics.local (SRS 15.5 L2155, 15.7): a confirmed switch on
+  // policy_switch_get/set, label Keep Local Diagnostics, with the help text
+  // that says what ON and OFF do.
+  describe("Keep Local Diagnostics switch", () => {
+    const KEY = "diagnostics.local";
+    const NAME = "Keep Local Diagnostics";
+
+    test("renders ON from the daemon with its ON/OFF help, never as unavailable text", async () => {
+      const { settings, view } = await openSettings();
+      const control = settings.getByRole("switch", { name: NAME });
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(status(control)?.textContent).toBe("On");
+      expect(
+        settings.queryByText(`${NAME} — Not available in this version`),
+      ).toBeNull();
+      expect(
+        settings.getByText(
+          "Off: ARC writes no new diagnostics entry; entries already kept are not deleted. On: ARC keeps a small redacted log of errors and refused operations in the ARC data folder on this Mac. Nothing is sent.",
+        ),
+      ).toBeDefined();
+      expect(control.getAttribute("aria-describedby")).toContain(" ");
+      expect(
+        view.learning.calls.filter(
+          (c) =>
+            c.command === "policy_switch_get" &&
+            (c.args as { key: string }).key === KEY,
+        ),
+      ).toHaveLength(1);
+    });
+
+    test("ON to OFF is shown only after the daemon acknowledges it, with one compare-and-set write", async () => {
+      const learning = new LearningFixture();
+      const answer = deferred<unknown>();
+      learning.setReplies.push((request) =>
+        answer.promise.then(() => {
+          learning.switches.set(request.key, { enabled: false, revision: 1 });
+          return {
+            data: {
+              status: "COMMITTED",
+              mutation_id: request.mutation_id,
+              switch: learning.state(request.key),
+              changed: true,
+              replayed: false,
+            },
+            received_at_ms: T,
+          };
+        }),
+      );
+      const { settings, view } = await openSettings({ learning });
+      const control = settings.getByRole("switch", { name: NAME });
+      await view.user.click(control);
+      await settle();
+      expect(control.getAttribute("aria-busy")).toBe("true");
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(status(control)?.textContent).toBe("Applying…");
+      expect(learning.sets()).toEqual([
+        expect.objectContaining({
+          key: KEY,
+          enabled: false,
+          expected_revision: 0,
+        }),
+      ]);
+      await act(async () => answer.resolve(undefined));
+      await settle();
+      expect(control.getAttribute("aria-busy")).toBe("false");
+      expect(control.getAttribute("aria-checked")).toBe("false");
+      expect(status(control)?.textContent).toBe("Off");
+      expect(learning.sets()).toHaveLength(1);
+      expect(
+        settings
+          .getByRole("switch", { name: "Resource Pressure Alerts" })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+    });
+
+    test("a stale revision rolls back to the daemon's committed value with its cause", async () => {
+      const learning = new LearningFixture();
+      learning.setReplies.push((request) => ({
+        data: {
+          status: "CONFLICT",
+          mutation_id: request.mutation_id,
+          switch: { key: KEY, enabled: true, revision: 2, updated_at_ms: T },
+          reason: "REVISION_CONFLICT",
+        },
+        received_at_ms: T,
+      }));
+      const { settings, view } = await openSettings({ learning });
+      const control = settings.getByRole("switch", { name: NAME });
+      await view.user.click(control);
+      await settle();
+      expect(learning.sets()).toEqual([
+        expect.objectContaining({ key: KEY, enabled: false }),
+      ]);
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(status(control)?.getAttribute("role")).toBe("status");
+      expect(status(control)?.textContent).toBe(
+        "Not changed: this switch was changed elsewhere (for example arcctl). Showing the current setting.",
+      );
+    });
+
+    test("a refusal restores the confirmed value and offers no retry that cannot succeed", async () => {
+      const learning = new LearningFixture();
+      learning.setReplies.push((request) => ({
+        data: {
+          status: "REJECTED",
+          mutation_id: request.mutation_id,
+          switch: learning.state(request.key),
+          reason: "REVISION_EXHAUSTED",
+        },
+        received_at_ms: T,
+      }));
+      const { settings, view } = await openSettings({ learning });
+      const control = settings.getByRole("switch", { name: NAME });
+      await view.user.click(control);
+      await settle();
+      expect(control.getAttribute("aria-checked")).toBe("true");
+      expect(status(control)?.textContent).toBe(
+        "Not changed: ARC can no longer record changes to this switch. Nothing was changed.",
+      );
+      expect(control.getAttribute("aria-disabled")).toBe("true");
+      await view.user.click(control);
+      await settle();
+      expect(learning.sets()).toHaveLength(1);
+    });
+  });
+
   test("a refused acknowledgement restores the confirmed value and announces the cause", async () => {
     const learning = new LearningFixture();
     learning.setReplies.push((request) => ({
@@ -1834,7 +1970,8 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
     await settle();
     const settings = within(view.getByRole("region", { name: "Settings" }));
     const switches = settings.getAllByRole("switch");
-    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1 + 1);
+    // ... + telemetry + pressure alerts + local diagnostics.
+    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1 + 1 + 1);
     expect(
       switches.every(
         (control) => control.getAttribute("aria-disabled") !== "true",

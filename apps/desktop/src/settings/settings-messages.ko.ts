@@ -11,6 +11,7 @@ export const policySwitchLabelsKo: Widen<typeof policySwitchLabelsEn> = {
   "traffic.start_rate_control": "작업 폭주 완화",
   "learning.enabled": "로컬 워크로드 학습",
   "notifications.critical_pressure": "리소스 압력 알림",
+  "diagnostics.local": "로컬 진단 정보 보관",
 };
 
 export const unavailableSettingLabelsKo: Widen<
@@ -24,7 +25,6 @@ export const unavailableSettingLabelsKo: Widen<
   "notifications.cleanup": "정리 요약 알림",
   "startup.daemon": "로그인 시 Governor 시작",
   "startup.desktop": "메뉴 막대 / 트레이에 ARC 표시",
-  "diagnostics.local": "로컬 진단 정보 보관",
 };
 
 export const settingsMessagesKo: Widen<typeof settingsMessagesEn> = {
@@ -43,6 +43,8 @@ export const settingsMessagesKo: Widen<typeof settingsMessagesEn> = {
     "학습된 추정치는 이 Mac의 Build와 Test에서만 만들어지며 이 Mac 밖으로 나가지 않습니다.",
   criticalPressureHelp:
     "꺼짐: ARC가 리소스 압력 알림을 기록하지 않습니다. 켜짐: 메모리 또는 디스크 압력이 위험 수준이 되면 알림을 기록하고 대시보드에 표시합니다.",
+  diagnosticsHelp:
+    "꺼짐: ARC가 새 진단 항목을 기록하지 않으며, 이미 보관된 항목은 삭제되지 않습니다. 켜짐: 오류와 거부된 작업을 민감한 정보를 가린 작은 로그로 이 Mac의 ARC 데이터 폴더에 보관합니다. 아무것도 전송하지 않습니다.",
   notAvailableTitle: "{title}: 이 버전에서는 사용할 수 없음",
   unavailableEntry: "{label} — 이 버전에서는 사용할 수 없음",
   lockedTitle: "항상 켜짐 (잠김)",

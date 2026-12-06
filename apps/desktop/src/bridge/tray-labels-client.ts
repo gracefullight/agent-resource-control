@@ -1,8 +1,10 @@
-// NFR-020: sends the resolved catalog's tray labels to the native tray once at
-// startup through the registered `tray_set_labels` command. The tray keeps its
-// English labels when the call is skipped or fails, so every failure is
-// swallowed. client.ts is at its 500-line limit, so this lives in its own
-// module with an injectable invoke.
+// NFR-020: sends the resolved catalog's tray labels to the native tray each
+// time a dashboard window loads, through the registered `tray_set_labels`
+// command. The native side persists the last accepted labels and applies them
+// at startup, before any window exists (R-015). The tray keeps its current
+// labels when the call is skipped or fails, so every failure is swallowed.
+// client.ts is at its 500-line limit, so this lives in its own module with an
+// injectable invoke.
 import { invoke } from "@tauri-apps/api/core";
 import { trayMessages } from "@/shell/tray-messages";
 

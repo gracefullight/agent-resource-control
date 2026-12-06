@@ -187,6 +187,7 @@ export const meterMessagesEn = {
   peakObserved: "Peak last observed",
   sampled: "Meter sampled",
   received: "Meter received by desktop",
+  renderDelay: "Display delay (measured): {ms} ms",
   observed: "{field} observed",
   exactValue: "Exact value for {field}",
   interval: "Host capacity · {seconds} s interval · {cpus} logical CPUs",

@@ -2,6 +2,7 @@
 //!
 //! It dials the owner-only Unix socket and never opens SQLite itself.
 
+mod bench;
 mod classify;
 mod client_role;
 mod doctor;
@@ -83,6 +84,16 @@ enum Command {
     Policy {
         #[command(subcommand)]
         command: policy::PolicyCommand,
+    },
+    /// Proxy measurements of a workload without and with ARC (Phase 4)
+    Bench {
+        #[command(subcommand)]
+        command: bench::BenchCommand,
+    },
+    /// Read stored proxy measurements (Phase 4)
+    Metrics {
+        #[command(subcommand)]
+        command: bench::MetricsCommand,
     },
     /// Run a program and its arguments directly.
     #[command(override_usage = "arcctl exec -- <PROGRAM> [ARG...]")]
@@ -269,6 +280,7 @@ fn main() -> ExitCode {
         }
         Command::Hooks { command } => return hooks::run(command),
         Command::Plugins { command } => return plugins::run(command),
+        Command::Bench { command } => return bench::run(command),
         Command::Job {
             command: JobCommand::Status { job_id },
         } => return job::run(job_id),
@@ -298,11 +310,13 @@ fn run(command: Command) -> Result<(), String> {
         | Command::HookExec { .. }
         | Command::Hooks { .. }
         | Command::Plugins { .. }
+        | Command::Bench { .. }
         | Command::Job { .. } => unreachable!("handled before diagnostics"),
         Command::Daemon { command } => governor::run(&socket, command),
         Command::Sweep { command } => sweep::run(&socket, command),
         Command::Switch { command } => switch::run(&socket, command),
         Command::Policy { command } => policy::run(&socket, command),
+        Command::Metrics { command } => bench::metrics(&socket, command),
         Command::Status => status(&socket).map_err(str::to_owned),
         Command::Meter { command } => meter::dispatch(&socket, command),
         Command::Doctor => doctor::run(&socket),

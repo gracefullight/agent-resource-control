@@ -88,6 +88,11 @@ pub enum GovernorSwitchKey {
     #[serde(rename = "notifications.critical_pressure")]
     #[cfg_attr(test, ts(skip))]
     CriticalPressureAlerts,
+    /// Keep Local Diagnostics (SRS 15.5 L2155), default ON, on the same
+    /// compare-and-set route (Phase 4 closeout).
+    #[serde(rename = "diagnostics.local")]
+    #[cfg_attr(test, ts(skip))]
+    LocalDiagnostics,
 }
 
 impl GovernorSwitchKey {
@@ -121,6 +126,8 @@ impl GovernorSwitchKey {
     ];
     /// The notification keys, in SRS 15.5 order.
     pub const NOTIFICATIONS: [Self; 1] = [Self::CriticalPressureAlerts];
+    /// The local diagnostics keys, in SRS 15.5 order.
+    pub const DIAGNOSTICS: [Self; 1] = [Self::LocalDiagnostics];
     /// The SRS 15.5 initial value; a missing row reads as this at revision 0.
     pub const fn default_enabled(self) -> bool {
         !matches!(
@@ -141,6 +148,7 @@ impl GovernorSwitchKey {
                 | Self::TrafficAdaptive
                 | Self::ForegroundPriority
                 | Self::CriticalPressureAlerts
+                | Self::LocalDiagnostics
         )
     }
     /// `learning.enabled` or `traffic.adaptive` (Phase 4).
@@ -152,7 +160,7 @@ impl GovernorSwitchKey {
         self.is_learning()
             || matches!(
                 self,
-                Self::ForegroundPriority | Self::CriticalPressureAlerts
+                Self::ForegroundPriority | Self::CriticalPressureAlerts | Self::LocalDiagnostics
             )
     }
     /// The stored `policy_states.key`, equal to the wire name.
@@ -179,6 +187,7 @@ impl GovernorSwitchKey {
             Self::TrafficAdaptive => "traffic.adaptive",
             Self::ForegroundPriority => "traffic.foreground_priority",
             Self::CriticalPressureAlerts => "notifications.critical_pressure",
+            Self::LocalDiagnostics => "diagnostics.local",
         }
     }
 }

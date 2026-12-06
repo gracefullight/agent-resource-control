@@ -1,10 +1,10 @@
 // Phase 4 Lane C (AT-GUI-02, ADR-004, DEC-020, G-09): the switch-only
 // Settings destination, grouped Build/Test/Traffic, Learning and GC (then
-// Privacy and System). Every SRS 15.5 key the daemon implements is a
-// switch on its registered bridge commands with the SRS 15.7
-// acknowledgement and rollback: the Agent Resource Control switch is the
-// Dashboard's own (passed in, same state), the policy keys use
-// policy_switch_get/set, and the GC rows are the Sweeper view's rows (same
+// Privacy and System, where diagnostics.local is a switch). Every SRS 15.5
+// key the daemon implements is a switch on its registered bridge commands
+// with the SRS 15.7 acknowledgement and rollback: the Agent Resource
+// Control switch is the Dashboard's own (passed in, same state), the policy
+// keys use policy_switch_get/set, and the GC rows are the Sweeper view's rows (same
 // store, same one-time first-run acknowledgement). Unimplemented keys and
 // the locked safety policies are text without a switch role. No numeric,
 // range or text input exists here.
@@ -15,6 +15,7 @@ import type { SweepClient } from "@/bridge/sweep-client";
 import { message } from "@/desktop-messages";
 import { ConfirmedSwitchRow } from "@/settings/confirmed-switch-row";
 import {
+  DIAGNOSTICS_SWITCH_KEYS,
   LEARNING_SWITCH_KEYS,
   settingsMessages as m,
   POLICY_SWITCH_LABELS,
@@ -92,6 +93,11 @@ export function SettingsView({
   const telemetry = useConfirmedSwitches(TELEMETRY_SWITCH_KEYS, sweep, open);
   const alerts = useConfirmedSwitches(
     PRESSURE_ALERT_SWITCH_KEYS,
+    learning,
+    open,
+  );
+  const diagnostics = useConfirmedSwitches(
+    DIAGNOSTICS_SWITCH_KEYS,
     learning,
     open,
   );
@@ -178,6 +184,14 @@ export function SettingsView({
             help={m.criticalPressureHelp}
             onChange={(enabled) =>
               void alerts.write("notifications.critical_pressure", enabled)
+            }
+          />
+          <ConfirmedSwitchRow
+            label={POLICY_SWITCH_LABELS["diagnostics.local"]}
+            row={diagnostics.rows["diagnostics.local"]}
+            help={m.diagnosticsHelp}
+            onChange={(enabled) =>
+              void diagnostics.write("diagnostics.local", enabled)
             }
           />
         </ul>

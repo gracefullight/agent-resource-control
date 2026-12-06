@@ -83,9 +83,15 @@ pub fn child_command(f: &Fixture, managed: bool) -> Command {
 }
 pub fn recent(f: &Fixture) -> JobId {
     let r = protocol::call(f, OPERATION_JOB_STATUS, json!(StatusRequest::Recent {}));
-    let StatusResult::Recent { jobs, .. } = serde_json::from_value(r.result.unwrap()).unwrap()
-    else {
-        panic!()
+    // A refused read names the daemon's error code and message.
+    let Some(result) = r.result.clone() else {
+        panic!(
+            "job.status recent was refused: status {}, error {:?}",
+            r.status, r.error
+        );
+    };
+    let StatusResult::Recent { jobs, .. } = serde_json::from_value(result).unwrap() else {
+        panic!("job.status recent returned another result: {}", r.status)
     };
     jobs[0].job_id.clone()
 }

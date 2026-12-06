@@ -7,7 +7,8 @@
 //! [`super::codex_install`]), claude-code, qwen-code and antigravity (Lane
 //! A) and pi, opencode and deepseek-harness (Lane B). cursor, grok-build,
 //! kiro and command-code have no entry; their installable path is
-//! `arcctl hooks install <id>`. A trait default is the not-yet-supported
+//! `arcctl hooks install <id>`, which `arcctl plugins install <id>` runs
+//! for them (`super::hook_route`, Phase 5). A trait default is the not-yet-supported
 //! answer: the command prints `PACKAGE_NOT_YET_SUPPORTED`, exits 1 and
 //! writes nothing.
 use super::{

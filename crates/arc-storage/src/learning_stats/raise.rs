@@ -99,6 +99,12 @@ fn raise(
             permit.generation,
             sample.now_ms,
         )?;
+        // NFR-028: while learning is active this decision carries the power
+        // hold too; with learning OFF the power input stays frozen.
+        let hold = learning::power::current().primary();
+        if let (true, Some(hold)) = (sample.gate.learning_active(), hold) {
+            learning::power::stamp_decision(connection, sample.job.job_id.as_str(), hold)?;
+        }
     }
     Ok(())
 }

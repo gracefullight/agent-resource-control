@@ -10,15 +10,23 @@ pub mod client;
 pub mod coalescing;
 pub mod compute_location;
 pub mod governor;
+#[cfg(test)]
+mod install_release_typescript;
 pub mod jobs;
 pub mod learning;
 pub mod locality;
 pub mod meter;
 pub mod plugins;
 pub mod policy;
+/// Phase 5 seam: `power.state` (NFR-028).
+pub mod power;
 pub mod reaper;
 pub mod request;
+/// Phase 5 seam: `daemon.capabilities` (ADR-012).
+pub mod resource_control;
 mod schema;
+/// Phase 5 seam: `setup.status` (R-019, DEC-023).
+pub mod setup;
 pub mod sweep;
 pub mod traffic;
 pub mod workspace_cache;

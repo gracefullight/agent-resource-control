@@ -21,7 +21,9 @@
 //! is low confidence here, so it is never explored. The
 //! generator state is per signature, starting at `exploration_seed`, so a
 //! signature's sequence of choices replays from its rows. Nothing here
-//! changes the stored window, signals or stops a job.
+//! changes the stored window, signals or stops a job. A power hold (NFR-028,
+//! `learning::power`) pauses an otherwise eligible exploration: it is
+//! recorded as `refused` with the hold as `refused_reason`.
 use crate::adaptive_windows;
 use crate::jobs::JobResult;
 use crate::learning::admission::Context;
@@ -155,6 +157,7 @@ pub fn explore(
         now_ms: context.now_ms,
         last_change_at_ms: stored.last_change_at_ms,
         last_explored_at_ms,
+        power: super::power::current().primary(),
     };
     let choice = explore::decide(&region, tuning, state);
     let mut evidence = LearnedEvidence::new(&key);

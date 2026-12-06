@@ -9,6 +9,7 @@ pub mod explore;
 pub mod foreground;
 mod gate;
 pub mod host_profile;
+pub mod power;
 mod reason;
 pub mod rebuild_cost;
 mod signature;

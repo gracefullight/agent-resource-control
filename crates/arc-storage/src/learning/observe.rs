@@ -118,6 +118,9 @@ pub fn completion(
         super::host_profile::stamp_statistics(connection, &signature.key())?;
         if gate.adaptive_active() {
             crate::adaptive_windows::on_completion(connection, &completion)?;
+            // NFR-028: the window row names the power hold its growth waits on.
+            let hold = super::power::current().primary();
+            super::power::stamp_window(connection, &signature.key(), hold)?;
         }
         // Phase 4 learning-and-foreground hooks (wave-1 identity).
         super::foreground::on_completion(connection, &completion)?;

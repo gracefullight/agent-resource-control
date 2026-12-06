@@ -179,6 +179,9 @@ fn host(lane: &Lane, kind: Kind, request: &Value, files: &[&Path]) -> Output {
         .args(files)
         .env_clear()
         .env("HOME", lane.home())
+        // No Bun transpiler cache under the fixture HOME: its entries depend on
+        // source sizes, not on what the host did, and would break HOME snapshots.
+        .env("BUN_RUNTIME_TRANSPILER_CACHE_PATH", "0")
         .env("PATH", &lane.daemon.path)
         .env(arc_core::ARC_SOCKET_PATH, &lane.daemon.fixture.socket)
         .env(arc_core::ARC_DB_PATH, &lane.daemon.fixture.database)

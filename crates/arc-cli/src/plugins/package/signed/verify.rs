@@ -216,32 +216,13 @@ pub(crate) fn verify(
             ))
         }
     };
-    let signature: DetachedSignature = serde_json::from_slice(&signature_bytes)
-        .map_err(|error| bad_signature(&format!("is not a signature record ({error})")))?;
-    if signature.format_version != FORMAT_VERSION || signature.algorithm != ALGORITHM_ED25519 {
-        return Err(bad_signature("is not a format_version 1 ed25519 signature"));
-    }
-    let key = keys
-        .keys
-        .iter()
-        .find(|key| key.key_id == signature.key_id)
-        .and_then(|key| unhex::<32>(&key.public_key))
-        .and_then(|bytes| VerifyingKey::from_bytes(&bytes).ok())
-        .ok_or_else(|| {
-            refused(
-                UpdateCheck::KeyUnknown,
-                key_file.display().to_string(),
-                format!(
-                    "The package is signed by the key {:?}, which is not pinned in the trusted-key file {}.",
-                    signature.key_id,
-                    key_file.display()
-                ),
-            )
-        })?;
-    let bytes = unhex::<64>(&signature.signature)
-        .ok_or_else(|| bad_signature("does not hold a 64-byte hex signature"))?;
-    key.verify_strict(&manifest_bytes, &Signature::from_bytes(&bytes))
-        .map_err(|_| bad_signature("does not verify over the manifest bytes"))?;
+    let key_id = check_signature(
+        &signature_bytes,
+        &manifest_bytes,
+        keys,
+        key_file,
+        &sig_shown,
+    )?;
     let manifest_refused = |why: String| {
         refused(
             UpdateCheck::ChecksumMismatch,
@@ -331,8 +312,76 @@ pub(crate) fn verify(
         files.push((entry.path.clone(), bytes));
     }
     files.sort();
-    Ok(Verified {
-        files,
-        key_id: signature.key_id,
-    })
+    Ok(Verified { files, key_id })
+}
+
+/// The detached Ed25519 signature `signature_bytes` (shown as `sig_shown`)
+/// over `signed`, by a key pinned in `keys`; the signing key id.
+fn check_signature(
+    signature_bytes: &[u8],
+    signed: &[u8],
+    keys: &TrustedKeys,
+    key_file: &Path,
+    sig_shown: &str,
+) -> Result<String, Refused> {
+    let bad_signature = |why: &str| {
+        refused(
+            UpdateCheck::SignatureInvalid,
+            sig_shown,
+            format!("The detached signature {sig_shown} {why}."),
+        )
+    };
+    let signature: DetachedSignature = serde_json::from_slice(signature_bytes)
+        .map_err(|error| bad_signature(&format!("is not a signature record ({error})")))?;
+    if signature.format_version != FORMAT_VERSION || signature.algorithm != ALGORITHM_ED25519 {
+        return Err(bad_signature("is not a format_version 1 ed25519 signature"));
+    }
+    let key = keys
+        .keys
+        .iter()
+        .find(|key| key.key_id == signature.key_id)
+        .and_then(|key| unhex::<32>(&key.public_key))
+        .and_then(|bytes| VerifyingKey::from_bytes(&bytes).ok())
+        .ok_or_else(|| {
+            refused(
+                UpdateCheck::KeyUnknown,
+                key_file.display().to_string(),
+                format!(
+                    "The package is signed by the key {:?}, which is not pinned in the trusted-key file {}.",
+                    signature.key_id,
+                    key_file.display()
+                ),
+            )
+        })?;
+    let bytes = unhex::<64>(&signature.signature)
+        .ok_or_else(|| bad_signature("does not hold a 64-byte hex signature"))?;
+    key.verify_strict(signed, &Signature::from_bytes(&bytes))
+        .map_err(|_| bad_signature("does not verify over the manifest bytes"))?;
+    Ok(signature.key_id)
+}
+
+/// Phase 5 seam (contract, frozen; used by `crate::release`): the same
+/// detached-signature review as [`verify`] over any signed bytes. A
+/// missing `signature_file` is `signature_missing`; the signing key id on
+/// success.
+pub(crate) fn check_detached(
+    signature_file: &Path,
+    signed: &[u8],
+    keys: &TrustedKeys,
+    key_file: &Path,
+) -> Result<String, Refused> {
+    let sig_shown = signature_file.display().to_string();
+    match read_small(signature_file) {
+        Ok(Some(bytes)) => check_signature(&bytes, signed, keys, key_file, &sig_shown),
+        Ok(None) => Err(refused(
+            UpdateCheck::SignatureMissing,
+            sig_shown.clone(),
+            format!("There is no detached signature at {sig_shown}."),
+        )),
+        Err(error) => Err(refused(
+            UpdateCheck::SignatureInvalid,
+            sig_shown.clone(),
+            format!("The detached signature {sig_shown} cannot be read ({error})."),
+        )),
+    }
 }

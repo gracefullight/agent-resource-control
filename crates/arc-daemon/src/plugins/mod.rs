@@ -82,6 +82,8 @@ pub(crate) fn assemble(context: &Context) -> PluginCatalogueReport {
             let mut descriptor = descriptors::descriptor(*vendor);
             if context.include_info {
                 descriptor.info = descriptors::catalogue_info(*vendor);
+                // Phase 5 (G-10, R-017): routes travel with the negotiated info.
+                descriptor.install_routes = descriptors::install_routes(*vendor);
             }
             let detections = detection::detect(*vendor, context);
             let resolution = downgrade::resolve(&descriptor, &detections, context.enabled(*vendor));

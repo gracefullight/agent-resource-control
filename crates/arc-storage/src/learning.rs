@@ -26,6 +26,7 @@ pub mod exploration;
 pub mod foreground;
 pub mod host_profile;
 pub mod observe;
+pub mod power;
 pub mod rebuild_cost;
 mod switch;
 pub mod versions;

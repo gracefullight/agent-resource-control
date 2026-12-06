@@ -18,11 +18,13 @@
 //!   once per signature per `adaptive_interval_ms`; inside the interval the
 //!   choice is not eligible, so the window never moves twice in one interval.
 //!
-//! A spent `exploration_budget` refuses with `budget_exhausted`. Choices come
+//! A power hold (NFR-028: on battery, Low Power Mode, serious thermal
+//! pressure) pauses an otherwise eligible exploration: it is refused with
+//! the hold's name. A spent `exploration_budget` refuses with `budget_exhausted`. Choices come
 //! from an in-crate SplitMix64 generator seeded by `exploration_seed` (no
 //! `rand` crate); its state after each decision is stored, so a run replays.
 //! Nothing here signals or stops a job.
-use super::PolicyTuning;
+use super::{power::PowerHold, PolicyTuning};
 use arc_core::meter::MemoryPressure;
 
 /// SplitMix64 (Steele, Lea, Flood 2014): a 64-bit deterministic generator.
@@ -85,6 +87,8 @@ pub struct Region {
     pub now_ms: u64,
     pub last_change_at_ms: Option<u64>,
     pub last_explored_at_ms: Option<u64>,
+    /// The current power hold (NFR-028); `None` on AC with no other hold.
+    pub power: Option<PowerHold>,
 }
 
 impl Region {
@@ -103,6 +107,8 @@ impl Region {
 pub enum Refusal {
     /// Memory pressure was not Normal (Warning, Critical or unknown).
     Pressure(Option<MemoryPressure>),
+    /// Paused by a power hold (NFR-028).
+    Power(PowerHold),
     BudgetExhausted,
 }
 
@@ -113,6 +119,7 @@ impl Refusal {
             Self::Pressure(Some(MemoryPressure::Warning)) => "pressure_warning",
             Self::Pressure(Some(MemoryPressure::Critical)) => "pressure_critical",
             Self::Pressure(_) => "pressure_unknown",
+            Self::Power(hold) => hold.as_str(),
             Self::BudgetExhausted => "budget_exhausted",
         }
     }
@@ -147,6 +154,9 @@ pub fn decide(region: &Region, tuning: &PolicyTuning, state: u64) -> Choice {
     if region.pressure != Some(MemoryPressure::Normal) {
         return Choice::Refused(Refusal::Pressure(region.pressure));
     }
+    if let Some(hold) = region.power {
+        return Choice::Refused(Refusal::Power(hold));
+    }
     if region.budget_left == 0 {
         return Choice::Refused(Refusal::BudgetExhausted);
     }
@@ -174,6 +184,7 @@ mod tests {
             now_ms: 1_000_000,
             last_change_at_ms: None,
             last_explored_at_ms: None,
+            power: None,
         }
     }
 
@@ -334,5 +345,33 @@ mod tests {
             ..region()
         };
         assert_eq!(decide(&backwards, &tuning, seed), Choice::NotEligible);
+    }
+
+    #[test]
+    fn a_power_hold_pauses_an_eligible_exploration_with_its_reason() {
+        let tuning = PolicyTuning {
+            exploration_confidence_threshold: 0.5,
+            ..PolicyTuning::default()
+        };
+        let seed = tuning.exploration_seed;
+        for hold in PowerHold::ALL {
+            let held = Region {
+                power: Some(hold),
+                ..region()
+            };
+            let choice = decide(&held, &tuning, seed);
+            assert_eq!(choice, Choice::Refused(Refusal::Power(hold)));
+            assert_eq!(Refusal::Power(hold).as_str(), hold.as_str());
+            // Not eligible stays not eligible: nothing is recorded.
+            let low = Region {
+                confidence: 0.0,
+                ..held
+            };
+            assert_eq!(decide(&low, &tuning, seed), Choice::NotEligible);
+        }
+        assert!(matches!(
+            decide(&region(), &tuning, seed),
+            Choice::Explore { .. }
+        ));
     }
 }

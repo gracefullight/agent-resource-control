@@ -10,7 +10,10 @@
 //! earlier (only generated paths, and the format's own earlier-package
 //! marker); anything else is refused with zero bytes written. Install and
 //! uninstall run the shared [`install_core`]; update is Lane C's
-//! [`signed`]. Nothing is published or submitted.
+//! [`signed`]. Since Phase 5, install and uninstall of the four hook-only
+//! vendors take [`hook_route`], the existing `arcctl hooks install|uninstall`
+//! route; `package` and `update` still refuse them. Nothing is published or
+//! submitted.
 use arc_ipc::plugins::VendorId;
 use std::{
     collections::BTreeSet,
@@ -24,6 +27,7 @@ mod claude_code;
 mod codex;
 mod codex_install;
 mod deepseek_harness;
+mod hook_route;
 pub(crate) mod install_core;
 mod opencode;
 mod pi;
@@ -32,6 +36,8 @@ pub(crate) mod registry;
 // Seam (wave 1): Lane C implements and calls the rest of this interface.
 #[allow(dead_code)]
 mod signed;
+#[allow(unused_imports)] // Phase 5 seam: release verification (Lane B).
+pub(crate) use signed::release_seam;
 
 use crate::hooks::Scope;
 use registry::{PackageFile, PackageFormat};
@@ -103,6 +109,9 @@ pub(super) fn install(
     package: Option<&Path>,
     dry_run: bool,
 ) -> ExitCode {
+    if hook_route::is_hook_only(vendor) {
+        return hook_route::install(vendor, scope, workspace, package, dry_run);
+    }
     match registered(vendor) {
         Ok(format) => exit(install_core::install_format(
             format, scope, workspace, package, dry_run,
@@ -117,6 +126,9 @@ pub(super) fn uninstall(
     workspace: Option<&Path>,
     dry_run: bool,
 ) -> ExitCode {
+    if hook_route::is_hook_only(vendor) {
+        return hook_route::uninstall(vendor, scope, workspace, dry_run);
+    }
     match registered(vendor) {
         Ok(format) => exit(install_core::uninstall_format(
             format, scope, workspace, dry_run,

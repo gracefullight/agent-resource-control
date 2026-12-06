@@ -18,6 +18,22 @@ export type CapabilityDeclaration = { name: AdapterCapability, status: Capabilit
 export type EventPath = { event: string, enforcement: Enforcement, };
 export type VersionRange = { minimum: string, maximum: string, };
 export type MarketplaceLink = { url: string, source: string, };
+export type InstallRouteKind = "marketplace" | "catalogue" | "local";
+export type ListingStatus = "not_submitted" | "submitted" | "listed";
+export type InstallRoute = { kind: InstallRouteKind,
+/**
+ * Exactly one route of a descriptor is primary.
+ */
+primary: boolean,
+/**
+ * The command (`local`) or the https search/install URL.
+ */
+command_or_url: string,
+/**
+ * The official documentation of a marketplace or catalogue route;
+ * `null` for the local fallback.
+ */
+citation_url: string | null, listing_status: ListingStatus, };
 export type OsName = "macos" | "linux" | "windows";
 export type CallToActionKind = "install_command" | "no_adapter";
 export type CallToAction = { kind: CallToActionKind, text: string, };
@@ -31,7 +47,13 @@ adapter_version: string | null, supported_host_versions: VersionRange | null, ca
  * Served only when the request negotiates `plugins.catalogue.info.v1`;
  * absent from the default reply, which stays protocol-1 identical.
  */
-info?: CatalogueInfo | null, };
+info?: CatalogueInfo | null,
+/**
+ * Phase 5 (G-10, R-017): ordered install routes, served with `info`
+ * only when the request negotiates `plugins.catalogue.info.v1`; absent
+ * (empty) otherwise, so the default reply stays protocol-1 identical.
+ */
+install_routes?: Array<InstallRoute>, };
 export type ToolExecutionEnvelope = {
 /**
  * The community adapter id ([`is_community_adapter_id`]).

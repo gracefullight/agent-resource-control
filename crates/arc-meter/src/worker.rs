@@ -26,6 +26,8 @@ struct Shared {
     epoch: Instant,
     fence_clock: Box<dyn Fn() -> Instant + Send + Sync>,
     sample_hook: Mutex<Option<SampleHook>>,
+    /// NFR-028: the latest power sample, taken with the latest snapshot.
+    power: Mutex<Option<crate::power::PowerSample>>,
 }
 /// Called on the Meter thread after each publication, outside the cache lock
 /// (job process-tree metering, `arc_meter::job_tree`). Never on a request path.
@@ -65,6 +67,11 @@ impl SnapshotReader {
         snapshot.age_ms = monotonic_ms.checked_sub(snapshot.sampled_monotonic_ms)?;
         (monotonic_ms <= MAX_SAFE_INTEGER).then_some(snapshot)
     }
+    /// The latest power sample (NFR-028); `None` before the first sample.
+    /// No native work on the request path.
+    pub fn power(&self) -> Option<crate::power::PowerSample> {
+        *self.0.power.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 /// One dedicated native worker, zero work queue, one latest snapshot. A slow
@@ -101,6 +108,7 @@ impl MeterWorker {
             epoch,
             fence_clock: Box::new(fence_clock),
             sample_hook: Mutex::new(None),
+            power: Mutex::new(None),
         });
         let owned = Arc::clone(&shared);
         let thread = thread::Builder::new()
@@ -208,6 +216,8 @@ fn run<S: NativeSource>(
         let active = control.active;
         drop(control);
         let sample = source.sample();
+        // NFR-028: the power state on the same cadence, right after it.
+        let power = source.power();
         let snapshot = sampler
             .observe(sample, active, policy)
             .ok_or("invalid meter clock or sequence")?;
@@ -219,6 +229,8 @@ fn run<S: NativeSource>(
             Some(MemoryPressure::Warning | MemoryPressure::Critical)
         );
         let cadence = snapshot.cadence;
+        let power = crate::power::accept(power, snapshot.sampled_at_ms);
+        *shared.power.lock().unwrap_or_else(|e| e.into_inner()) = Some(power);
         // The hook runs unlocked; a hook installed meanwhile replaces it.
         let mut hook = shared.hook().take();
         let observed = hook.is_some().then(|| snapshot.clone());

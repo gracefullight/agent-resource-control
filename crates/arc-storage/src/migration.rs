@@ -109,6 +109,11 @@ pub const MIGRATIONS: &[Migration] = &[
         id: "0021_responsiveness",
         sql: include_str!("../migrations/0021_responsiveness.sql"),
     },
+    Migration {
+        version: 22,
+        id: "0022_power_reason",
+        sql: include_str!("../migrations/0022_power_reason.sql"),
+    },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

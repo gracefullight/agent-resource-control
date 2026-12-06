@@ -67,6 +67,22 @@
                 "windows"
               ]
             },
+            "install_routes": [
+              {
+                "citation_url": "https://code.claude.com/docs/en/discover-plugins",
+                "command_or_url": "https://claude.com/marketplace/plugins",
+                "kind": "marketplace",
+                "listing_status": "not_submitted",
+                "primary": true
+              },
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install claude-code",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": false
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": {
@@ -147,6 +163,22 @@
                 "linux"
               ]
             },
+            "install_routes": [
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install codex",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": true
+              },
+              {
+                "citation_url": "https://learn.chatgpt.com/docs/plugins",
+                "command_or_url": "https://learn.chatgpt.com/docs/plugins",
+                "kind": "marketplace",
+                "listing_status": "not_submitted",
+                "primary": false
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": null,
@@ -225,6 +257,22 @@
                 "windows"
               ]
             },
+            "install_routes": [
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install cursor",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": true
+              },
+              {
+                "citation_url": "https://cursor.com/docs/plugins",
+                "command_or_url": "https://cursor.com/marketplace",
+                "kind": "marketplace",
+                "listing_status": "not_submitted",
+                "primary": false
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": {
@@ -306,6 +354,22 @@
                 "linux"
               ]
             },
+            "install_routes": [
+              {
+                "citation_url": "https://antigravity.google/docs/marketplace",
+                "command_or_url": "https://antigravity.google/docs/marketplace",
+                "kind": "marketplace",
+                "listing_status": "not_submitted",
+                "primary": true
+              },
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install antigravity",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": false
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": null,
@@ -378,6 +442,15 @@
               "summary": "xAI's coding agent, run as `grok`. ARC's adapter handles PreToolUse run_terminal_command calls.",
               "vendor_os": []
             },
+            "install_routes": [
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install grok-build",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": true
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": null,
@@ -456,6 +529,22 @@
                 "windows"
               ]
             },
+            "install_routes": [
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install kiro",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": true
+              },
+              {
+                "citation_url": "https://kiro.dev/docs/powers/",
+                "command_or_url": "https://kiro.dev/registry/",
+                "kind": "marketplace",
+                "listing_status": "not_submitted",
+                "primary": false
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": null,
@@ -534,6 +623,22 @@
                 "windows"
               ]
             },
+            "install_routes": [
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install qwen-code",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": true
+              },
+              {
+                "citation_url": "https://qwenlm.github.io/qwen-code-docs/en/users/extension/introduction/",
+                "command_or_url": "https://geminicli.com/extensions/",
+                "kind": "catalogue",
+                "listing_status": "not_submitted",
+                "primary": false
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": null,
@@ -590,6 +695,22 @@
               "summary": "DeepSeek's agent harness, run as `dsh`. ARC's Cordis plugin blocks tools/pre-execute build and test commands and names the ARC command to run instead.",
               "vendor_os": []
             },
+            "install_routes": [
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install deepseek-harness",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": true
+              },
+              {
+                "citation_url": "https://github.com/deepseek-ai/deepseek-harness",
+                "command_or_url": "https://github.com/topics/dsh-plugin",
+                "kind": "catalogue",
+                "listing_status": "not_submitted",
+                "primary": false
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": null,
@@ -658,6 +779,22 @@
               "summary": "Pi's coding agent, run as `pi`. ARC's generated extension handles tool_call shell commands.",
               "vendor_os": []
             },
+            "install_routes": [
+              {
+                "citation_url": "https://docs.pi.dev/latest/packages",
+                "command_or_url": "https://pi.dev/packages",
+                "kind": "catalogue",
+                "listing_status": "not_submitted",
+                "primary": true
+              },
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install pi",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": false
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": null,
@@ -730,6 +867,15 @@
               "summary": "Command Code's agent, run as `cmd`. ARC's adapter blocks PreToolUse build and test commands and names the ARC command to run instead.",
               "vendor_os": []
             },
+            "install_routes": [
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install command-code",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": true
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": null,
@@ -796,6 +942,15 @@
                 "windows"
               ]
             },
+            "install_routes": [
+              {
+                "citation_url": null,
+                "command_or_url": "arcctl plugins install opencode",
+                "kind": "local",
+                "listing_status": "not_submitted",
+                "primary": true
+              }
+            ],
             "marketplace_link": null,
             "minimum_protocol_version": 1,
             "supported_host_versions": null,
@@ -821,5 +976,5 @@
       ]
     }
   },
-  "generatedFrom": "Lane C: Rust arc-daemon plugins::descriptors::info over the cited vendor fact table"
+  "generatedFrom": "Lane C: Rust arc-daemon plugins::descriptors::info over the cited vendor fact table; Phase 5 Lane B: plugins::descriptors::install_routes"
 }

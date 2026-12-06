@@ -28,6 +28,10 @@ impl NativeSource for SystemSource {
             unsupported(observed_at_ms, monotonic_ms)
         }
     }
+    /// The power state is read by the daemon's host source wrapper, not here.
+    fn power(&mut self) -> crate::power::PowerReading {
+        crate::power::PowerReading::UNSUPPORTED
+    }
 }
 
 fn wall_time(now: SystemTime) -> Option<u64> {

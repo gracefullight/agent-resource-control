@@ -55,7 +55,10 @@ fn without_project_scope(mut record: Value) -> Value {
 /// The record with each descriptor's negotiated `info` removed.
 fn without_info(mut record: Value) -> Value {
     for vendor in record["vendors"].as_array_mut().unwrap() {
-        vendor["descriptor"].as_object_mut().unwrap().remove("info");
+        let descriptor = vendor["descriptor"].as_object_mut().unwrap();
+        descriptor.remove("info");
+        // Phase 5 (G-10): install routes travel with the negotiated info.
+        descriptor.remove("install_routes");
     }
     record
 }

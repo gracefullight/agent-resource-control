@@ -20,6 +20,12 @@ pub(crate) enum DaemonCommand {
         #[arg(long)]
         mutation_id: Option<String>,
     },
+    /// Report daemon liveness; an alias of `arcctl status` (Phase 5)
+    Status {
+        /// Add the least-privilege and resource-control sections as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 #[derive(Debug, Args)]
 pub(crate) struct MutationOptions {
@@ -71,6 +77,7 @@ fn show_read(result: &GovernorSwitchReadResult, json_output: bool) {
 }
 pub(crate) fn run(socket: &Path, command: DaemonCommand) -> Result<(), String> {
     let (enabled, options) = match command {
+        DaemonCommand::Status { json } => return crate::status_report::run(socket, json),
         DaemonCommand::Governor { json, mutation_id } => {
             let query = GetGovernorSwitchRequest {
                 mutation_id,

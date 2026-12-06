@@ -293,6 +293,8 @@ mod phase4_pressure_alerts;
 mod phase4_sample_delay;
 #[path = "registered_commands_support/phase4_settings.rs"]
 mod phase4_settings;
+#[path = "registered_commands_support/phase5_install_release.rs"]
+mod phase5_install_release;
 #[path = "registered_commands_support/sweep.rs"]
 mod sweep;
 #[path = "registered_commands_support/sweep_daemon.rs"]

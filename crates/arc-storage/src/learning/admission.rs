@@ -20,6 +20,10 @@
 //!   window (POL-007) also uses both static values, and its `fallback_l0`
 //!   evidence keeps the rejected learned estimate.
 //!
+//! Phase 5 (NFR-028): while learning is active, a power hold
+//! (`learning::power`) caps a grown learned window at the static one and
+//! each decision recorded through [`Attempt`] carries its `power_reason`.
+//!
 //! The Critical hold runs before this hook, so no learned value admits a
 //! memory-intensive job under Critical pressure (SRS 11.6). Nothing here
 //! signals or stops a running job.
@@ -54,6 +58,8 @@ pub struct Learned {
     admit: Option<(LearningReason, LearnedEvidence)>,
     shrunk: Option<LearnedEvidence>,
     fallback: Option<LearnedEvidence>,
+    /// NFR-028: the power hold of this decision while learning is active.
+    power: Option<arc_policy::learning::power::PowerHold>,
 }
 
 impl Learned {
@@ -64,6 +70,7 @@ impl Learned {
             admit: None,
             shrunk: None,
             fallback: None,
+            power: None,
         }
     }
 
@@ -183,12 +190,21 @@ impl Attempt {
     pub fn record_wait(&self, connection: &Connection, reason: D) -> JobResult<()> {
         let (id, effective) = (&self.job_id, &self.effective);
         self.learned
-            .record_wait(connection, id, effective, reason, self.now_ms)
+            .record_wait(connection, id, effective, reason, self.now_ms)?;
+        self.stamp(connection)
     }
     pub fn record_admit(&self, connection: &Connection, generation: u64) -> JobResult<()> {
         let (id, effective) = (&self.job_id, &self.effective);
         self.learned
-            .record_admit(connection, id, effective, generation, self.now_ms)
+            .record_admit(connection, id, effective, generation, self.now_ms)?;
+        self.stamp(connection)
+    }
+    /// NFR-028: the decision just recorded carries the power hold.
+    fn stamp(&self, connection: &Connection) -> JobResult<()> {
+        match self.learned.power {
+            Some(hold) => super::power::stamp_decision(connection, self.job_id.as_str(), hold),
+            None => Ok(()),
+        }
     }
     /// The effective policy another queued job would be decided under now,
     /// for queue-head and backfill evaluation: each candidate is assessed
@@ -271,7 +287,15 @@ fn learn(
         Proposal::Static
     };
     let (estimate, window) = super::host_profile::apply(connection, &context, estimate, window)?;
-    Ok(compose(policy, &signature, effective, estimate, window))
+    // NFR-028: under a power hold no grown window is used.
+    let holds = super::power::current();
+    let window = super::power::cap(window, holds, policy.class(signature.class).window);
+    if gate.adaptive_active() {
+        super::power::stamp_window(connection, &signature.key(), holds.primary())?;
+    }
+    let mut learned = compose(policy, &signature, effective, estimate, window);
+    learned.power = holds.primary();
+    Ok(learned)
 }
 
 /// The frozen composition of the two proposals.

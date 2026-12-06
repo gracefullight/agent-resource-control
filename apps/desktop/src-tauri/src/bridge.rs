@@ -21,6 +21,7 @@ use std::{
 const READ_DEADLINE: Duration = Duration::from_secs(2);
 
 mod governor;
+mod install_release;
 mod job_meter;
 mod learning;
 #[cfg(test)]

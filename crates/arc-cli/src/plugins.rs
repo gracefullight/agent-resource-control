@@ -32,6 +32,38 @@ mod package;
 mod render;
 mod switch;
 
+/// NFR-024 item 10: the release manifest reads each adapter's permission
+/// disclosure from the same registered format its install notice prints.
+pub(crate) use package::registry::{format as package_format, PackageFormat};
+#[allow(unused_imports)] // Phase 5 seam: release verification (Lane B).
+pub(crate) use package::release_seam;
+
+/// Every vendor `arcctl plugins uninstall <vendor> --scope user` serves, in
+/// catalogue order: the seven package vendors and, since Phase 5, the four
+/// hook-only vendors through their hook route. An absent install prints a
+/// line starting `No ARC package for ` and succeeds.
+pub(crate) const fn user_scope_vendors() -> [VendorId; 11] {
+    VendorId::ALL
+}
+
+/// Phase 5 seam (contract, frozen; `arcctl setup`, Lane A): the existing
+/// transactional `arcctl plugins install <vendor> --scope user` route, with
+/// its permission notice, journal and rollback, for one vendor the user
+/// selected. No other install path exists. A hook-only vendor takes its
+/// `arcctl hooks install` route (`package::hook_route`).
+#[allow(dead_code)] // Called by Lane A's `arcctl setup install`.
+pub(crate) fn install_user_scope(vendor: VendorId, dry_run: bool) -> ExitCode {
+    package::install(vendor, Scope::User, None, None, dry_run)
+}
+
+/// Phase 5 seam (contract, frozen): the existing transactional
+/// `arcctl plugins uninstall <vendor> --scope user` route, which removes
+/// only ARC's own hook entries and package files for that vendor.
+#[allow(dead_code)] // Called by Lane A's `arcctl setup uninstall`.
+pub(crate) fn uninstall_user_scope(vendor: VendorId, dry_run: bool) -> ExitCode {
+    package::uninstall(vendor, Scope::User, None, dry_run)
+}
+
 /// The daemon bounds assembly at 20 s; allow it and the reply.
 const TIMEOUT: Duration = Duration::from_secs(25);
 const UNSUPPORTED: &str = "PLUGINS_UNSUPPORTED";
@@ -84,15 +116,15 @@ pub(crate) enum PluginsCommand {
         #[arg(long)]
         with_manifest: bool,
     },
-    /// Install the vendor's native package into its documented location
+    /// Install the vendor's native package, or for cursor, grok-build, kiro and command-code its ARC hook entry
     #[command(
-        after_help = "Prints the permission and risk notice before any write. Undo with arcctl plugins uninstall <vendor>."
+        after_help = "Prints the permission and risk notice before any write. The scope defaults to user. Undo with arcctl plugins uninstall <vendor>."
     )]
     Install {
         /// A vendor wire id (claude-code, codex, qwen-code, ...) or its alias
         #[arg(value_parser = parse_vendor)]
         vendor: VendorId,
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, default_value = "user")]
         scope: Scope,
         #[arg(long)]
         workspace: Option<PathBuf>,
@@ -103,12 +135,12 @@ pub(crate) enum PluginsCommand {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Remove the vendor's installed ARC package and its settings registration
+    /// Remove the vendor's installed ARC package and its settings registration, or its ARC hook entry
     Uninstall {
         /// A vendor wire id (claude-code, codex, qwen-code, ...) or its alias
         #[arg(value_parser = parse_vendor)]
         vendor: VendorId,
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, default_value = "user")]
         scope: Scope,
         #[arg(long)]
         workspace: Option<PathBuf>,
@@ -366,6 +398,34 @@ mod subcommand_tests {
                 workspace: Some(ref w), package: Some(ref p), dry_run: true })
                 if w == Path::new("/w") && p == Path::new("/p")
         ));
+        // The advertised local route `arcctl plugins install <vendor>`
+        // parses with the user scope by default; an explicit workspace
+        // scope still parses.
+        assert!(matches!(
+            parse(&["install", "cursor"]),
+            Ok(PluginsCommand::Install {
+                vendor: VendorId::Cursor,
+                scope: Scope::User,
+                workspace: None,
+                package: None,
+                dry_run: false
+            })
+        ));
+        assert!(matches!(
+            parse(&["uninstall", "kiro"]),
+            Ok(PluginsCommand::Uninstall {
+                vendor: VendorId::Kiro,
+                scope: Scope::User,
+                workspace: None,
+                dry_run: false
+            })
+        ));
+        assert!(matches!(
+            parse(&["uninstall", "grok-build", "--scope", "workspace", "--workspace", "/w"]),
+            Ok(PluginsCommand::Uninstall { vendor: VendorId::GrokBuild, scope: Scope::Workspace,
+                workspace: Some(ref w), dry_run: false }) if w == Path::new("/w")
+        ));
+        assert!(parse(&["install", "cursor", "--scope", "system"]).is_err());
         assert!(matches!(
             parse(&["uninstall", "claude", "--scope", "user"]),
             Ok(PluginsCommand::Uninstall {

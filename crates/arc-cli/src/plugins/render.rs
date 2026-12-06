@@ -173,6 +173,9 @@ pub(super) fn info_lines(info: &CatalogueInfo) -> [(&'static str, String); 5] {
     ]
 }
 
+mod install_routes;
+use install_routes::route_line;
+
 fn vendor(out: &mut String, record: &VendorRecord) {
     let d = &record.descriptor;
     let _ = writeln!(out, "  {} ({})", d.display_name, d.vendor_id.as_str());
@@ -228,6 +231,9 @@ fn vendor(out: &mut String, record: &VendorRecord) {
     for (label, value) in d.info.iter().flat_map(info_lines) {
         let _ = writeln!(out, "    {label}: {value}");
     }
+    for (label, value) in d.install_routes.iter().map(route_line) {
+        let _ = writeln!(out, "    {label}: {value}");
+    }
     for c in &d.capabilities {
         let (plain, raw) = status(c.status);
         let _ = writeln!(
@@ -274,7 +280,7 @@ mod tests {
         decode_report(&value["cases"][name]).unwrap()
     }
 
-    fn section(human: &str, record: &VendorRecord) -> String {
+    pub(super) fn section(human: &str, record: &VendorRecord) -> String {
         let d = &record.descriptor;
         let heading = format!("  {} ({})", d.display_name, d.vendor_id.as_str());
         let mut lines = human.lines().skip_while(|line| *line != heading);

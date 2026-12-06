@@ -137,7 +137,7 @@ fn served_catalogue_info_is_the_rust_info_for_all_eleven_vendors() {
 /// A protocol-1 peer, which never sends `catalogue_info`, still receives the
 /// old valid shape from a daemon that holds the info advertisement: exactly
 /// the protocol-1 descriptor keys, accepted by the protocol-1 decoder, and
-/// equal to the information reply with `info` removed.
+/// equal to the information reply with `info` and `install_routes` removed.
 #[test]
 fn protocol_1_peer_receives_the_old_catalogue_shape_while_info_is_advertised() {
     let _serial = support::serial();
@@ -167,6 +167,12 @@ fn protocol_1_peer_receives_the_old_catalogue_shape_while_info_is_advertised() {
     for vendor in new["vendors"].as_array_mut().unwrap() {
         let removed = vendor["descriptor"].as_object_mut().unwrap().remove("info");
         assert!(removed.is_some(), "{vendor}");
+        // Phase 5 (G-10): install routes travel with the negotiated info.
+        let routes = vendor["descriptor"]
+            .as_object_mut()
+            .unwrap()
+            .remove("install_routes");
+        assert!(routes.is_some(), "{vendor}");
     }
     assert_eq!(new, old);
     daemon.stop(libc::SIGTERM);

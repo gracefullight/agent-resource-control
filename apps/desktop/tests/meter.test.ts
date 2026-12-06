@@ -1146,3 +1146,128 @@ describe("Meter display delay (ui.sample_to_render_ms)", () => {
     expect(region(view).queryByText(/Display delay \(measured\)/)).toBeNull();
   });
 });
+
+const { createInstallReleaseClient } = await import(
+  "@/bridge/install-release-client"
+);
+const { ResourceCapabilityPanel } = await import(
+  "@/dashboard/resource-capability-panel"
+);
+const { initializeLocale } = await import("@/locale/active-locale");
+
+// ADR-012 and NFR-028 (Phase 5 Lane C): the daemon's resource controls and
+// the power hold, read through daemon_capabilities and power_state.
+describe("Resource controls and power hold (ADR-012, NFR-028)", () => {
+  afterEach(() => initializeLocale({ language: "en-US" }));
+  const MACOS = {
+    schema_version: 1,
+    platform: "macos",
+    resource_control: {
+      hard_ram_limit: "unsupported",
+      hard_process_group_limit: "unsupported",
+      process_group_control: "partial",
+      admission_priority_control: "supported",
+    },
+  };
+  const power = (fields: Record<string, unknown>) => ({
+    schema_version: 1,
+    source: "ac",
+    low_power_mode: "off",
+    thermal_pressure: "nominal",
+    sampled_at_ms: T,
+    ...fields,
+  });
+  async function mountPanel(state: Record<string, unknown>) {
+    const calls: string[] = [];
+    const client = createInstallReleaseClient(async (command) => {
+      calls.push(command);
+      return {
+        data: command === "daemon_capabilities" ? MACOS : state,
+        received_at_ms: T,
+      };
+    });
+    const view = render(
+      createElement(ResourceCapabilityPanel, {
+        client,
+        open: true,
+        refreshKey: T,
+      }),
+    );
+    await settle();
+    return { view, calls };
+  }
+  const value = (view: ReturnType<typeof render>, term: string) =>
+    view.getByText(term).parentElement?.querySelector("dd")?.textContent;
+
+  test("unsupported hard limits read Not supported, never 0% or a meter, beside the supported controls", async () => {
+    const { view, calls } = await mountPanel(power({ battery_percent: 100 }));
+    expect(calls.sort()).toEqual(["daemon_capabilities", "power_state"]);
+    const panel = within(
+      view.getByRole("region", { name: "Resource controls" }),
+    );
+    expect(value(view, "Hard memory limit")).toBe("Not supported");
+    expect(value(view, "Hard process-group limit")).toBe("Not supported");
+    expect(value(view, "Stopping a job's processes")).toBe(
+      "Partial: identity check, then an OS signal",
+    );
+    expect(value(view, "Admission and priority control")).toBe("Supported");
+    expect(panel.queryByRole("meter")).toBeNull();
+    expect(panel.queryByRole("progressbar")).toBeNull();
+    expect(panel.queryByText(/\b0%/)).toBeNull();
+    expect(panel.getByText("On power adapter")).toBeDefined();
+    expect(panel.getByText("Battery 100%")).toBeDefined();
+    expect(
+      panel.getByText("ARC can adjust parallel jobs as it learns."),
+    ).toBeDefined();
+  });
+
+  test("a power hold names its reason in English and Korean; no battery shows no level", async () => {
+    const battery = await mountPanel(
+      power({ source: "battery", battery_percent: 40 }),
+    );
+    expect(
+      battery.view.getByText(
+        "On battery: ARC is holding parallel jobs steady.",
+      ),
+    ).toBeDefined();
+    expect(battery.view.getByText("Battery 40%")).toBeDefined();
+    cleanup();
+    const hot = await mountPanel(power({ thermal_pressure: "serious" }));
+    expect(
+      hot.view.getByText(
+        "Running hot: ARC is holding parallel jobs steady until the Mac cools down.",
+      ),
+    ).toBeDefined();
+    // No battery: the level is absent, never 0%.
+    expect(hot.view.queryByText(/Battery/)).toBeNull();
+    expect(hot.view.queryByText(/%/)).toBeNull();
+    cleanup();
+    initializeLocale({ language: "ko-KR" });
+    const ko = await mountPanel(
+      power({ source: "battery", battery_percent: 40, low_power_mode: "on" }),
+    );
+    expect(
+      ko.view.getByText(
+        "배터리 사용 중: ARC가 병렬 작업 수를 늘리지 않고 유지합니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      ko.view.getByText(
+        "저전력 모드: ARC가 병렬 작업 수를 늘리지 않고 유지합니다.",
+      ),
+    ).toBeDefined();
+    expect(value(ko.view, "하드 메모리 제한")).toBe("지원되지 않음");
+    expect(value(ko.view, "승인 및 우선순위 제어")).toBe("지원됨");
+    cleanup();
+    initializeLocale({ language: "en-US" });
+    const unknown = await mountPanel(
+      power({
+        source: "unsupported",
+        low_power_mode: "unsupported",
+        thermal_pressure: "unsupported",
+      }),
+    );
+    expect(unknown.view.getByText("Power: Not supported")).toBeDefined();
+    expect(unknown.view.queryByText(/%/)).toBeNull();
+  });
+});

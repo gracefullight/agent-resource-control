@@ -7395,3 +7395,392 @@ Blocked. Remaining: 3 (EXTERNAL).
    `entry::diagnostics_log::redact::tests::json_members_argv_and_environment_are_masked`.
 
 Complete.
+
+## Phase 5 stable release
+
+Finite lists for the ten selected Phase 5 rows (SRS L3186-L3194), opened at
+workspace HEAD 59376024 by the contract task. Each list is derived only from
+the SRS lines it cites. `HOST` means a production-path test on this macOS
+host can prove it: built `arcctl`, a real daemon (`arc-daemon` or
+`arc-pressure-daemon-fixture`, whose only injected input here is the power
+sample), the registered desktop bridge commands, or the listed Bun files, in
+a temporary HOME with a launchctl stub, fixture vendor configuration and a
+test signing key. `EXTERNAL` means only: Windows or Linux, a real login, a
+real launchd bootstrap of the account, Developer ID signing and
+notarization, marketplace submission or publication (including the published
+license text, a live advisory-database audit and provenance attestation from
+a release pipeline), a real battery transition, and the live performance
+budget on another platform. The seam is frozen in
+`.arc-verify/phase-5-install-release/contract.md`. Planned named binaries:
+`arc-cli --test setup_lifecycle` (Lane A), `arc-cli --test
+release_integrity` (Lane B), `arc-cli --test power_capability` (Lane C),
+`arc-desktop --test registered_commands`, and the Bun files
+`lifecycle.test.ts` (A), `dashboard.test.ts` (B) and `meter.test.ts` (C).
+
+Status at the contract (wave 1): no row status changed. The integration
+task (wave 3) records each item's named passing test; a row whose only
+remaining items are EXTERNAL is Blocked and names them.
+
+#### §7.4 — complete uninstall (L628-L634; attached to NFR-016 and DEC-023)
+
+1. **HOST** — after the same consent as install, uninstall boots out and
+   removes only ARC's user LaunchAgent (through the configured launchctl
+   stub), the ARC IPC socket and anchor, ARC-only hook entries of every
+   installed adapter (through the existing transactional `plugins
+   uninstall`) and ARC files; no ARC file, plist, socket or hook entry
+   remains (L630). Lane A.
+2. **HOST** — fixture user project, browser-profile and chat/transcript
+   files are byte-identical after uninstall (L631). Lane A.
+3. **HOST** — a running `arcctl exec` child is not signalled and exits
+   normally after uninstall (L632). Lane A.
+4. **HOST** — another product's plugin settings (fixture other-vendor hooks
+   and unrelated settings) are byte-identical (L633). Lane A.
+5. **HOST** — the uninstall diagnostic exists only with `--keep-history`
+   and holds ARC history only: no home path, argv secret or conversation
+   text (L634). Lane A.
+6. **EXTERNAL** — `launchctl bootout` of the account's real `gui/<uid>`
+   domain.
+
+#### NFR-016 — install/uninstall damage 0 (L2440; AT-PLG-03 L3067-L3073)
+
+1. **HOST** — `arcctl setup install` then `arcctl setup uninstall` leaves
+   every non-ARC file in the temporary HOME byte-identical, including
+   unrelated user settings inside fixture vendor configuration (L2440,
+   "사용자 설정 손상 0"). Lane A.
+2. **HOST** — other vendors' hook entries are byte-identical after install
+   and after uninstall (L2440, "다른 Vendor Hook 손상 0"). Lane A.
+3. **HOST** — AT-PLG-03 (L3070-L3073): a vendor install cancelled midway
+   restores the previous hook settings and leaves other vendors unaffected —
+   existing `arc-cli --test binary`
+   `install_transaction::at_plg_03_sigint_and_sigterm_at_the_held_lock_leave_the_previous_bytes`
+   and
+   `install_transaction::at_plg_03_a_real_signal_in_the_masked_window_restores_the_previous_pair`.
+4. **HOST** — §7.4 items 1-5 above.
+5. **EXTERNAL** — §7.4 item 6; install/uninstall on Windows and Linux.
+
+#### NFR-017 — macOS and Windows core UI/Daemon/GC E2E (L2441)
+
+1. **HOST** — macOS core Daemon E2E: existing `arc-daemon --test resident`
+   `resident_contract_holds_until_sigterm`.
+2. **HOST** — macOS core UI E2E: existing `arc-desktop --test
+   daemon_bridge` `records_exit_zero` and `daemon_survives_desktop_exit`,
+   and `arc-desktop --test lifecycle` `close_request_hides_existing_window`
+   and `reopen_reuses_window`.
+3. **HOST** — macOS core GC E2E: existing `arc-cli --test sweep_headless`
+   `headless_sweeper_journey_and_candidate_count`.
+4. **EXTERNAL** — the same UI, Daemon and GC E2E on Windows.
+
+#### NFR-024 — packaging: signing, notarization, checksum verification (L2448; §20.1 L2531-L2541; §20.5 L2583-L2590)
+
+1. **HOST** — `arcctl release manifest <dir> --out <file>` lists every
+   release artifact (macOS `arcctl`/`arc-daemon` binaries, desktop bundle
+   files, adapter packages) with SHA-256, size, version and protocol major
+   (L2448, L2536, L2539 checksum, L2587). Lane B.
+2. **HOST** — `arcctl release verify` refuses a changed byte, a missing and
+   an extra file, naming the file and exiting non-zero (L2448). Lane B.
+3. **HOST** — a missing, malformed, unpinned or invalid detached Ed25519
+   signature over the manifest is refused, with a test key only (L2587
+   "서명"). Lane B.
+4. **HOST** — a file or manifest naming another release version is refused
+   (L2590, one release version); the manifest's protocol-major field is
+   checked the same way (mission requirement, no further SRS item). Lane B.
+5. **HOST** — the release-dir completeness gate requires LICENSE, CHANGELOG,
+   SBOM, the install/uninstall guide and the compatibility matrix (L2539,
+   L2540). Lane B.
+6. **HOST** — the SBOM is generated from `Cargo.lock` and `bun.lock`
+   (L2539). Lane B.
+7. **HOST** — a lockfile pin in the manifest refuses lockfile drift (L2586
+   "lockfile diff"). Lane B.
+8. **HOST** — the Cargo workspace version and `package.json` version are one
+   release version (L2590). Lane B.
+9. **HOST** — the manifest covers every adapter package `arcctl plugins
+   package` generates (L2537). Lane B.
+10. **HOST** — each adapter's permission disclosure is carried in the
+    release metadata (L2588). Lane B.
+11. **HOST** — `arcctl setup install --manifest` refuses a failing release
+    before its first write (L2448). Lanes A and B.
+12. **EXTERNAL** — Developer ID signing and notarization of the macOS app
+    and LaunchAgent helper (L2448, L2533, L2587).
+13. **EXTERNAL** — Windows signed installer/MSIX and Linux packages and
+    binaries (L2534-L2536).
+14. **EXTERNAL** — marketplace metadata, icons and screenshots, and the
+    published license text (L2538-L2539).
+15. **EXTERNAL** — a live crate/npm/Bun advisory-database audit in CI
+    (L2586).
+16. **EXTERNAL** — provenance attestation and reproducibility from a
+    release pipeline (L2589).
+17. **EXTERNAL** — npm/Bun publish and Cargo release tied to one tag
+    (L2590).
+
+#### NFR-028 — power/thermal as a learning input on supported OS (L2452)
+
+1. **HOST** — `arc-platform` reads AC/battery and the battery level through
+   IOKit `IOPSCopyPowerSources`; a unit test shows a valid state on this
+   host; no battery is absent, never 0. Lane C.
+2. **HOST** — Low Power Mode and thermal pressure are read through
+   documented OS APIs, `unsupported` when unreadable. Lane C.
+3. **HOST** — the daemon samples power on the existing sampler cadence,
+   serves `power.state` and `arcctl meter` JSON shows it. Lane C.
+4. **HOST** — an injected battery, Low Power Mode or serious/critical
+   thermal sample holds window growth, pauses exploration and records
+   `power_reason` on each decision row. Lane C.
+5. **HOST** — an injected AC/nominal sample leaves growth and exploration
+   unchanged. Lane C.
+6. **HOST** — Learning OFF freezes the power input like every learned
+   update. Lane C.
+7. **EXTERNAL** — a real battery or thermal transition; Windows and Linux
+   power input.
+
+#### DEC-023 — prior approval and least privilege (L107; §7.1 L598-L609)
+
+1. **HOST** — before its first write, install prints the notice stating the
+   OS residency (login service), process termination and deletion
+   (automatic cleanup) approvals, what ARC measures and the plugin hooks
+   (L107, L602). Lane A.
+2. **HOST** — install proceeds only with `--yes` or an interactive yes
+   (default No); without a TTY and `--yes` it writes nothing; `--dry-run`
+   prints the plan and writes nothing (L107). Lane A.
+3. **EXTERNAL** — §7.1 item 1: the OS installer's signature and
+   system-requirement check (L601).
+4. **HOST** — §7.1 item 3: `arc-daemon` and `arcctl` are copied into a
+   user-scope prefix under HOME; an `arc-desktop` bundle is copied when a
+   bundle path is supplied (L603). Lane A.
+5. **HOST** — §7.1 item 4: a user LaunchAgent plist is written and
+   registered by `launchctl bootstrap gui/<uid> <plist>` through the
+   configured launchctl stub, never sudo or a system domain (L604). Lane A.
+6. **EXTERNAL** — §7.1 item 4 against the account's real launchd and a
+   real login.
+7. **HOST** — §7.1 item 5: the ARC database and protocol version are
+   initialized (L605). Lane A.
+8. **HOST** — §7.1 item 6: vendor detection and per-vendor switches —
+   existing Phase 2 tests `arc-cli --test binary`
+   `plugin_switch::vnd_014_cursor_off_passes_through_unchanged_and_claude_code_and_codex_are_managed`
+   and `arc-daemon --test plugins_detection`; setup installs adapters only
+   through `plugins install` for vendors the user selects (L606). Lane A.
+9. **HOST** — §7.1 item 7: hook trust prompts stay the vendor's — the
+   existing Phase 2 hook tests that never set the vendor's permission
+   decision (`arc-cli --test agent_hooks_cursor`, case
+   `approval-decisions`), confirmed by the integration task (L607).
+10. **HOST** — §7.1 item 8: after install a real daemon reports meter
+    samples and the initial conservative policy (L608). Lane A or a named
+    existing test.
+11. **HOST** — §7.1 item 9: an initial owned-resource inventory (L609). Lane
+    A or a named existing test.
+12. **HOST** — §7.4 items 1-5. **EXTERNAL** — §7.4 item 6.
+
+#### G-08 — low self cost (L144; L3372: NFR-001~006, 028)
+
+1. **HOST** — idle CPU: existing `arc-daemon --test phase0_targets`
+   `nfr_001_idle_daemon_cpu_below_half_percent_of_one_core`.
+2. **HOST** — idle RSS on macOS: existing `arc-daemon --test bounded`
+   `native_probe_then_full_100000_attempt_workload`.
+3. **HOST** — hook latency: existing `phase0_targets`
+   `nfr_003_installed_hook_bypass_p95_overhead_within_50_ms`.
+4. **HOST** — IPC round trip: existing `bounded`
+   `native_probe_then_full_100000_attempt_workload`.
+5. **HOST** — classifier latency: existing `phase0_targets`
+   `nfr_005_cached_ordinary_classification_p95_within_50_ms`.
+6. **HOST** — UI update: existing `arc-desktop --test registered_commands`
+   `phase4_sample_delay::nfr_006_registered_meter_snapshot_records_a_finite_sample_to_bridge_delay`.
+7. **HOST** — power/thermal input: NFR-028 items 1-6.
+8. **EXTERNAL** — the same budgets on Windows and Linux; user-perceived UI
+   latency (NFR-006); a real battery transition.
+
+#### G-10 — marketplace visibility (L146; L3374: VND-003, 011~017; AT-PLG-01~04)
+
+1. **HOST** — each of the 11 catalogue vendors (`claude-code`, `codex`,
+   `cursor`, `antigravity`, `grok-build`, `kiro`, `qwen-code`,
+   `deepseek-harness`, `pi`, `command-code`, `opencode`) carries
+   `install_routes` in `arcctl plugins list --json` and text: a marketplace
+   or catalogue search/install route cited from official documentation
+   where the vendor offers one, and the local fallback `arcctl plugins
+   install <vendor>`, primary where no usable marketplace exists (L146).
+   Lane B.
+2. **HOST** — every route reports `listing_status` `not_submitted`; no
+   listing is claimed (L146). Lane B.
+3. **HOST** — the desktop Plugins view shows the routes (`dashboard.test.ts`).
+   Lane B.
+4. **HOST** — `docs/install.md` documents each vendor's route (L146
+   "문서"). Lane B.
+5. **HOST** — the local fallback installs and uninstalls offline for each
+   vendor — existing `arc-cli --test vendor_lane_a`, `vendor_lane_b`,
+   `vendor_lane_c` and `vendor_packages_a` tests (AT-PLG-03, VND-005,
+   VND-008 Complete), named by the integration task.
+6. **HOST** — the L3374 rows keep their recorded outcomes (VND-012, 014,
+   015, 017 and AT-PLG-01~04 Complete).
+7. **EXTERNAL** — marketplace submission and publication, and the EXTERNAL
+   items of VND-003, VND-011, VND-013 and VND-016.
+
+#### ADR-012 — hard limits advertised only where supported (L324; §6 L554, L582-L586; §18.2 L2468-L2472)
+
+1. **HOST** — `daemon.capabilities` on macOS: `hard_ram_limit`
+   `unsupported` (L554, L585), `hard_process_group_limit` `unsupported` (no
+   hard cap is advertised, L324, L584), `process_group_control` `partial`
+   (identity re-check plus OS signal, L584, L586) and
+   `admission_priority_control` `supported` (L2470). Lane C.
+2. **HOST** — `arcctl status --json` and `arcctl daemon status --json`
+   show those states, never a percent (L2472). Lane C.
+3. **HOST** — the desktop shows `unsupported`, never 0%
+   (`meter.test.ts`, L2472). Lane C.
+4. **HOST** — a reply advertising a partial hard limit is refused by the
+   shared decoder (L324): `arc-ipc` unit test
+   `resource_control::tests::the_reply_names_every_control_and_never_a_partial_hard_limit`.
+5. **EXTERNAL** — Windows Job Object and Linux cgroup v2 values and their
+   conservative hard-cap use (L584-L585, L2471). L582 (LaunchAgent) and
+   L583 (API-based measurement) are not resource controls; L582 is DEC-023
+   item 5.
+
+#### R-017 — marketplace policy change (L3398)
+
+1. **HOST** — every vendor keeps the maintained local install route
+   `arcctl plugins install <vendor>` in `install_routes` (G-10 item 1).
+   Lane B.
+2. **HOST** — that route installs and uninstalls offline for every vendor
+   (G-10 item 5).
+3. **HOST** — each official route cites official documentation (G-10 item
+   1). Lane B.
+4. **EXTERNAL** — an actual marketplace policy change or refusal.
+
+#### R-019 — insufficient install approval (L3400)
+
+1. **HOST** — `arcctl setup install --no-login-service` completes in
+   least-privilege mode (reason `flag`). Lane A.
+2. **HOST** — a refusing launchctl stub completes install in
+   least-privilege mode (reason `launchctl_refused`). Lane A.
+3. **HOST** — `arcctl setup status --json` and `arcctl status --json` report
+   `least_privilege`, the reduced `login_service` and the recovery command
+   `arcctl setup install --yes`. Lane A.
+4. **HOST** — the desktop shows the same warning as a banner with en and ko
+   strings (`lifecycle.test.ts`). Lane A.
+5. **EXTERNAL** — a real login and a real launchd refusal on the account.
+
+#### Phase 5 integration results (wave 3)
+
+The integration task (task-5) recorded each HOST item's named passing test
+on the merged contract, Lane A (task-2, repaired by task-8), Lane B
+(task-3, completed by task-7) and Lane C (task-4, repaired by task-9)
+deliveries. QA blockers B1-B4 in
+`.arc-verify/phase-5-install-release/qa.md` are repaired: B1 by task-8
+(`uninstall_consent`), B2 by task-9 (Low Power Mode assertions), B3 and B4
+by task-7 (permission disclosure; hook-only local route and default user
+scope). Binaries: `arc-cli --test setup_lifecycle` (7 tests),
+`arc-cli --test release_integrity` (8 tests), `arc-cli --test
+power_capability` (5 tests). Every row's remaining items are EXTERNAL, so
+all ten rows are **Blocked**; no row has an untested HOST item.
+
+- **§7.4** items 1-5: `setup_lifecycle::nfr_016_install_uninstall_round_trip_keeps_every_non_arc_byte_and_running_jobs`
+  (launchctl log exactly bootstrap then `bootout gui/<uid>/dev.arc.daemon`;
+  no plist, socket, anchor, setup state, database or hook entry left; the
+  `arcctl exec` child survives and exits 0; project, browser-profile,
+  transcript and other-product hooks byte-identical; the `--keep-history`
+  diagnostic carries no home path, argv secret or conversation text; a
+  second uninstall is a no-op). Item 1's "same consent as install":
+  `setup_lifecycle::uninstall_consent::nfr_016_dec_023_uninstall_after_install_refuses_without_consent_and_writes_nothing`
+  (after a real full install: no TTY without `--yes`, an interactive `n`
+  and `--dry-run` change nothing and call no launchctl; `--yes` then
+  removes everything). Remaining: 6 (EXTERNAL).
+- **NFR-016** items 1-2 and 4: the round trip above, the uninstall-consent
+  test and
+  `setup_lifecycle::hook_vendor::dec_023_setup_installs_and_removes_a_hook_only_vendor_through_plugins_install`;
+  item 3: `binary::install_transaction::at_plg_03_sigint_and_sigterm_at_the_held_lock_leave_the_previous_bytes`
+  and `binary::install_transaction::at_plg_03_a_real_signal_in_the_masked_window_restores_the_previous_pair`.
+  Remaining: 5 (EXTERNAL). **Blocked.**
+- **NFR-017** item 1: `arc-daemon --test resident`
+  `lifecycle::resident_contract_holds_until_sigterm`; item 2: `arc-desktop
+  --test daemon_bridge` `records_exit_zero` and
+  `daemon_survives_desktop_exit`, `arc-desktop --test lifecycle`
+  `close_request_hides_existing_window` and `reopen_reuses_window`; item 3:
+  `arc-cli --test sweep_headless`
+  `journey::headless_sweeper_journey_and_candidate_count`. Remaining: 4
+  (EXTERNAL). **Blocked.**
+- **NFR-024** items 1, 6, 8, 9:
+  `release_integrity::manifest_cases::release_manifest_round_trip_lists_every_artifact_and_verifies_signed`;
+  items 2, 3, 4, 5, 7:
+  `release_integrity::manifest_cases::release_verify_refuses_each_case_naming_the_file_and_exiting_non_zero`
+  (16 refusals, each naming the file and exiting non-zero), with items 5
+  and 8 at generation in
+  `release_integrity::manifest_cases::release_manifest_refuses_split_versions_and_incomplete_releases_writing_nothing`;
+  item 10:
+  `release_integrity::disclosure_cases::nfr_024_item_10_adapter_permission_disclosure_is_carried_and_verified`;
+  item 11: the refusal in
+  `setup_lifecycle::dec_023_consent_precedes_the_first_write_and_refusals_write_nothing`
+  and the success path in
+  `setup_lifecycle::manifest_install::nfr_024_setup_install_verifies_a_complete_signed_release_then_installs`
+  (a complete release built with `plugins package` and `release manifest
+  --source`, signed with a test key, verifies before the notice; a changed
+  byte is then refused naming the file). The lockfile and per-file
+  version/protocol-major refusals compare values recorded in the release
+  (manifest pins against the release `SBOM.json`), not a separately
+  supplied source workspace. Remaining: 12-17 (EXTERNAL). **Blocked.**
+- **NFR-028** item 1: `arc-platform` `power::tests::the_native_reader_returns_a_valid_state_on_this_host`
+  and `power::tests::unsupported_is_never_zero_and_holds_follow_the_reading`;
+  item 2: the same native-reader test (macOS asserts Low Power Mode is not
+  `unsupported`) and
+  `power_capability::adr_012_status_json_advertises_macos_resource_controls_and_the_native_power_sample`
+  (the daemon serves `low_power_mode` and `thermal_pressure`, not
+  `unsupported`); item 3: that test's `arcctl meter power` read; item 4:
+  `power_capability::nfr_028_battery_and_thermal_samples_hold_growth_pause_exploration_and_record_the_reason`,
+  with the Low Power Mode and critical mappings in `arc-daemon` bin
+  `connection::install_release_dispatch::power::tests::the_learning_holds_match_the_wire_reasons_for_every_reading`
+  and `arc-policy` `learning::power::tests::holds_name_the_stable_reasons_in_order`;
+  item 5: `power_capability::nfr_028_an_ac_sample_grows_and_explores_as_before`;
+  item 6: `power_capability::nfr_028_learning_off_freezes_the_power_input`.
+  Remaining: 7 (EXTERNAL). **Blocked.**
+- **DEC-023** items 1-2: `setup_lifecycle::dec_023_consent_precedes_the_first_write_and_refusals_write_nothing`;
+  items 4, 5, 7, 10, 11: the round trip (binaries byte-equal to the built
+  ones, bundle copied, exact plist and launchctl argv, database
+  initialized, meter samples, no learned window, an empty inventory);
+  item 8: `binary::plugin_switch::vnd_014_cursor_off_passes_through_unchanged_and_claude_code_and_codex_are_managed`,
+  `arc-daemon --test plugins_detection`, and the selected-vendor installs in
+  the round trip (`--vendor claude-code`) and
+  `setup_lifecycle::hook_vendor::dec_023_setup_installs_and_removes_a_hook_only_vendor_through_plugins_install`
+  (`--vendor cursor`); item 9: `arc-cli --test agent_hooks_cursor` case
+  `approval-decisions`; item 12: §7.4 items 1-5 above, including the
+  uninstall-consent test. Remaining: 3, 6 and item 12's §7.4 item 6
+  (EXTERNAL). **Blocked.**
+- **G-08** items 1, 3, 5: `arc-daemon --test phase0_targets`
+  `nfr_001_idle_daemon_cpu_below_half_percent_of_one_core`,
+  `nfr_003_installed_hook_bypass_p95_overhead_within_50_ms` and
+  `nfr_005_cached_ordinary_classification_p95_within_50_ms`; items 2 and 4:
+  `arc-daemon --test bounded`
+  `native_probe_then_full_100000_attempt_workload`; item 6: `arc-desktop
+  --test registered_commands`
+  `phase4_sample_delay::nfr_006_registered_meter_snapshot_records_a_finite_sample_to_bridge_delay`;
+  item 7: NFR-028 items 1-6 above, including task-9's Low Power Mode
+  assertions. Remaining: 8 (EXTERNAL). **Blocked.**
+- **G-10** items 1-2: `release_integrity::routes::plugins_list_serves_install_routes_for_all_eleven_vendors`
+  and `arc-daemon` bin
+  `connection::plugins_dispatch::assembly::descriptors::install_routes::tests::every_vendor_has_a_local_fallback_and_cited_official_routes_only`;
+  item 3: `dashboard.test.ts` "G-10 install routes in the Plugins view";
+  item 4: `docs/install.md` §7 (per-vendor route table); item 5:
+  `release_integrity::routes::local_fallback_installs_and_uninstalls_offline_with_a_byte_exact_undo`
+  (reads each route from a real daemon's `plugins list --json` and runs that
+  exact `arcctl plugins install <vendor>` for all 11 vendors, then
+  `plugins uninstall <vendor>` restores HOME byte for byte) and
+  `release_integrity::routes::hook_only_local_route_refuses_a_package_and_honours_dry_run_and_workspace_scope`;
+  item 6: the L3374 rows are unchanged by this cycle (VND-012, VND-014,
+  VND-015, VND-017, AT-PLG-01, AT-PLG-03 and AT-PLG-04 Complete; AT-PLG-02
+  stays Blocked on its own EXTERNAL item). The cited Cursor page
+  `cursor.com/docs/plugins` answered with the vendor's own redirect to
+  `docs.grok.com` on 2026-12-07; the Qwen Code route is the Gemini CLI
+  gallery that Qwen's own extension documentation names. Remaining: 7
+  (EXTERNAL). **Blocked.**
+- **ADR-012** items 1-2:
+  `power_capability::adr_012_status_json_advertises_macos_resource_controls_and_the_native_power_sample`
+  (exact macOS JSON; `status --json` equals `daemon status --json`), with
+  `arc-daemon` bin
+  `connection::install_release_dispatch::power::tests::no_platform_advertises_a_hard_limit_and_macos_is_partial_and_supported`;
+  the composed report (protocol, `least_privilege`, `resource_control`) is
+  also asserted after a real install in
+  `setup_lifecycle::manifest_install::nfr_024_setup_install_verifies_a_complete_signed_release_then_installs`;
+  item 3: `meter.test.ts` "Resource controls and power hold (ADR-012,
+  NFR-028)"; item 4: `arc-ipc`
+  `resource_control::tests::the_reply_names_every_control_and_never_a_partial_hard_limit`.
+  Remaining: 5 (EXTERNAL). **Blocked.**
+- **R-017** items 1 and 3: G-10 items 1-2 above; item 2: G-10 item 5
+  above (`release_integrity::routes::local_fallback_installs_and_uninstalls_offline_with_a_byte_exact_undo`).
+  Remaining: 4 (EXTERNAL). **Blocked.**
+- **R-019** items 1-3:
+  `setup_lifecycle::r_019_least_privilege_for_the_flag_and_a_refusing_launchctl_and_a_failed_bootout_rerun`;
+  item 4: `lifecycle.test.ts` "least-privilege banner (R-019)". Remaining:
+  5 (EXTERNAL). **Blocked.**

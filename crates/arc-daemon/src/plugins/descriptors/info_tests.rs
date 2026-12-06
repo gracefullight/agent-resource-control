@@ -71,11 +71,13 @@ fn every_vendor_has_valid_info_and_only_adapters_name_an_install_command() {
     }
 }
 
-/// The `not_discovered` catalogue case with each descriptor's information.
+/// The `not_discovered` catalogue case with each descriptor's information
+/// and, served with it (Phase 5, G-10), its install routes.
 pub(crate) fn info_report() -> arc_ipc::plugins::PluginCatalogueReport {
     let mut report = cases::not_discovered();
     for record in &mut report.vendors {
         record.descriptor.info = catalogue_info(record.vendor_id());
+        record.descriptor.install_routes = super::super::install_routes(record.vendor_id());
     }
     assert!(report.is_valid());
     report
@@ -83,7 +85,7 @@ pub(crate) fn info_report() -> arc_ipc::plugins::PluginCatalogueReport {
 
 fn values() -> Value {
     json!({
-        "generatedFrom": "Lane C: Rust arc-daemon plugins::descriptors::info over the cited vendor fact table",
+        "generatedFrom": "Lane C: Rust arc-daemon plugins::descriptors::info over the cited vendor fact table; Phase 5 Lane B: plugins::descriptors::install_routes",
         "cases": { "not_discovered": info_report() },
     })
 }

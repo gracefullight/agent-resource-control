@@ -28,6 +28,10 @@ const { TelemetryFirstRunPanel } = await import(
 const { SweeperSwitchesPanel } = await import(
   "@/sweeper/sweeper-switches-panel"
 );
+const { LeastPrivilegeNotice } = await import(
+  "@/settings/least-privilege-banner"
+);
+const { initializeLocale } = await import("@/locale/active-locale");
 
 afterEach(cleanup);
 
@@ -751,5 +755,118 @@ describe("Sweeper switch panel rollback (AT-GUI-03)", () => {
     );
     await settle();
     expect(calls).toBe(0);
+  });
+});
+
+// Phase 5 Lane A (R-019, SRS L3400): the least-privilege warning is a
+// role=status banner (not a modal) naming why ARC is reduced, each reduced
+// capability and the recovery command, in English and Korean, read from the
+// daemon's setup.status reply; full mode and a failed read show nothing.
+describe("least-privilege banner (R-019)", () => {
+  const RECOVERY = "arcctl setup install --yes";
+  const reply = (data: unknown) => ({ data, received_at_ms: T });
+  const reduced = (reason: "flag" | "launchctl_refused") => ({
+    schema_version: 1,
+    mode: "least_privilege",
+    reduced: ["login_service"],
+    reason,
+    recovery_command: RECOVERY,
+  });
+  const client = (data: unknown) => {
+    const calls: string[] = [];
+    return {
+      calls,
+      setupStatus: async () => {
+        calls.push("setup_status");
+        return reply(data) as never;
+      },
+    };
+  };
+  async function banner(data: unknown, open = true) {
+    const fake = client(data);
+    const view = render(
+      createElement(LeastPrivilegeNotice, { client: fake, open }),
+    );
+    await settle();
+    return { view, fake };
+  }
+
+  const CASES = {
+    en: {
+      title: "ARC is running with reduced privileges",
+      flag: "ARC was installed without the login service (--no-login-service).",
+      launchctl_refused: "macOS refused to register ARC's login service.",
+      reduced:
+        "No login service: ARC starts only when you open it, not when you log in.",
+      recovery: "To restore full mode, run:",
+    },
+    ko: {
+      title: "ARC가 축소된 권한으로 실행 중입니다",
+      flag: "로그인 서비스 없이(--no-login-service) ARC를 설치했습니다.",
+      launchctl_refused: "macOS가 ARC 로그인 서비스 등록을 거부했습니다.",
+      reduced:
+        "로그인 서비스 없음: 로그인할 때가 아니라 ARC를 열 때만 시작됩니다.",
+      recovery: "전체 모드로 되돌리려면 다음을 실행하세요:",
+    },
+  } as const;
+
+  for (const locale of ["en", "ko"] as const) {
+    for (const reason of ["flag", "launchctl_refused"] as const) {
+      test(`${locale}: ${reason} names the cause, the reduced login service and the recovery command`, async () => {
+        initializeLocale({ language: locale === "ko" ? "ko-KR" : "en-US" });
+        try {
+          const text = CASES[locale];
+          const { view, fake } = await banner(reduced(reason));
+          const status = view.getByRole("status");
+          expect(status.tagName).toBe("SECTION");
+          expect(view.queryByRole("dialog")).toBeNull();
+          expect(within(status).getByRole("heading").textContent).toBe(
+            text.title,
+          );
+          expect(status.textContent).toContain(text[reason]);
+          const other = reason === "flag" ? "launchctl_refused" : "flag";
+          expect(status.textContent).not.toContain(text[other]);
+          const items = within(status).getAllByRole("listitem");
+          expect(items.map((item) => item.textContent)).toEqual([text.reduced]);
+          expect(status.textContent).toContain(`${text.recovery} ${RECOVERY}`);
+          expect(status.querySelector("code")?.textContent).toBe(RECOVERY);
+          expect(view.queryByRole("button")).toBeNull();
+          expect(fake.calls).toEqual(["setup_status"]);
+        } finally {
+          initializeLocale({ language: "en-US" });
+        }
+      });
+    }
+  }
+
+  test("full mode, not installed, a failed read and a closed view show no banner", async () => {
+    for (const mode of ["full", "not_installed"]) {
+      const { view } = await banner({
+        schema_version: 1,
+        mode,
+        reduced: [],
+        reason: null,
+        recovery_command: null,
+      });
+      expect(view.queryByRole("status")).toBeNull();
+      expect(view.container.textContent).toBe("");
+      cleanup();
+    }
+    const failing = render(
+      createElement(LeastPrivilegeNotice, {
+        client: {
+          setupStatus: async () => {
+            throw { code: "unsupported", retryable: false };
+          },
+        },
+        open: true,
+      }),
+    );
+    await settle();
+    expect(failing.queryByRole("status")).toBeNull();
+    cleanup();
+    const { view, fake } = await banner(reduced("flag"), false);
+    expect(view.queryByRole("status")).toBeNull();
+    expect(fake.calls).toEqual([]);
   });
 });

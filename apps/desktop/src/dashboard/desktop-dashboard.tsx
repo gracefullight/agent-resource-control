@@ -10,6 +10,7 @@ import { DesktopMeter } from "@/dashboard/desktop-meter";
 import type { DashboardSnapshot } from "@/dashboard/desktop-refresh-controller";
 import { GovernorMasterSwitch } from "@/dashboard/governor-master-switch";
 import { RecentJobsList } from "@/dashboard/recent-jobs-list";
+import { ResourceCapabilityPanel } from "@/dashboard/resource-capability-panel";
 import { SelectedJobPanel } from "@/dashboard/selected-job-panel";
 import {
   desktopErrorMessages,
@@ -138,6 +139,11 @@ export function DesktopDashboard({
         learningEffect={learningEffect}
         pressureAlert={pressureAlert}
         {...format}
+      />
+      {/* ADR-012 and NFR-028: resource controls and the power hold. */}
+      <ResourceCapabilityPanel
+        open={visible}
+        refreshKey={snapshot.meter.value?.received_at_ms ?? null}
       />
       {trend}
       <p className="text-sm text-muted-foreground">{m.inspectionHelp}</p>

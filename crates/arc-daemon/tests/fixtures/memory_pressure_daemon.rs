@@ -6,6 +6,11 @@
 //! cumulative `disk_io` counters by that rate over each sample interval, so
 //! the production sampler and classifier measure it. Unset, `disk_io` is
 //! `Unsupported` (never a hold), so no target depends on host disk activity.
+//! `ARC_POWER_CONTROL` (Phase 5 Lane C, NFR-028) injects the power sample:
+//! `<ac|battery|unsupported> <percent|-> <on|off|unsupported>
+//! <nominal|moderate|serious|critical|unsupported>`, for example
+//! `battery 40 off nominal`. Unset or unreadable, the power sample is
+//! unsupported (never a hold), so no target depends on the host's power.
 #![allow(dead_code)]
 #[path = "../../src/accept_recovery.rs"]
 mod accept_recovery;
@@ -52,7 +57,10 @@ use arc_core::{
     process_identity::ProcessIdentity,
 };
 use arc_meter::{MeterWorker, NativeSource, SamplingPolicy, SystemSource};
-use arc_platform::DiskIoCounters;
+use arc_platform::{
+    power::{LowPowerMode, PowerReading, Source, Thermal},
+    DiskIoCounters,
+};
 use std::{io::Read, path::PathBuf, sync::OnceLock, time::Instant};
 
 static CLOCK_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -71,6 +79,48 @@ struct Controlled {
     /// Phase 4 traffic polish: the optional `ARC_DISK_IO_CONTROL` file and
     /// the injected cumulative counters at the previous sample.
     disk: Option<(PathBuf, DiskIoCounters, Option<u64>)>,
+    /// Phase 5 Lane C: the optional `ARC_POWER_CONTROL` file.
+    power: Option<PathBuf>,
+}
+
+/// The injected power sample of `ARC_POWER_CONTROL` (see the module docs).
+fn power_sample(path: &std::path::Path) -> Option<PowerReading> {
+    let mut bytes = Vec::with_capacity(64);
+    std::fs::File::open(path)
+        .and_then(|file| file.take(64).read_to_end(&mut bytes))
+        .ok()?;
+    let text = std::str::from_utf8(&bytes).ok()?;
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let [source, percent, low_power, thermal] = words.as_slice() else {
+        return None;
+    };
+    let reading = PowerReading {
+        source: match *source {
+            "ac" => Source::Ac,
+            "battery" => Source::Battery,
+            "unsupported" => Source::Unsupported,
+            _ => return None,
+        },
+        battery_percent: match *percent {
+            "-" => None,
+            value => Some(value.parse().ok()?),
+        },
+        low_power_mode: match *low_power {
+            "on" => LowPowerMode::On,
+            "off" => LowPowerMode::Off,
+            "unsupported" => LowPowerMode::Unsupported,
+            _ => return None,
+        },
+        thermal: match *thermal {
+            "nominal" => Thermal::Nominal,
+            "moderate" => Thermal::Moderate,
+            "serious" => Thermal::Serious,
+            "critical" => Thermal::Critical,
+            "unsupported" => Thermal::Unsupported,
+            _ => return None,
+        },
+    };
+    reading.is_valid().then_some(reading)
 }
 
 /// A decimal file of at most 24 bytes, else `None`.
@@ -140,6 +190,14 @@ impl NativeSource for Controlled {
         };
         sample
     }
+    /// Only this field is injected; the production worker samples it on its
+    /// cadence and publishes it to the learning hooks.
+    fn power(&mut self) -> PowerReading {
+        self.power
+            .as_deref()
+            .and_then(power_sample)
+            .unwrap_or(PowerReading::UNSUPPORTED)
+    }
 }
 #[tokio::main(worker_threads = 2)]
 async fn main() -> std::process::ExitCode {
@@ -169,6 +227,7 @@ async fn main() -> std::process::ExitCode {
                 };
                 (PathBuf::from(path), zero, None)
             }),
+            power: std::env::var_os("ARC_POWER_CONTROL").map(PathBuf::from),
         },
         ProcessIdentity::capture(std::process::id()).unwrap(),
         epoch,

@@ -13,6 +13,7 @@ import { initializeLocale } from "@/locale/active-locale";
 import { catalogLeaves } from "@/locale/localized-catalog";
 import { UNAVAILABLE_SETTINGS } from "@/settings/settings-messages";
 import { SWEEPER_SWITCHES } from "@/sweeper/sweeper-switch-messages";
+import infoCases from "../../../crates/arc-daemon/tests/plugins_descriptors/catalogue-info-cases.json";
 import {
   A,
   act,
@@ -2799,6 +2800,103 @@ describe("NFR-020 localization of the production Dashboard", () => {
         'button, [role="switch"], h2, h3',
       ))
         expect(control.textContent ?? "").not.toMatch(naming);
+    },
+  );
+});
+
+// Phase 5 Lane B (G-10, R-017): the Plugins view shows each vendor's install
+// routes as the daemon serves them (the Rust-generated info case), primary
+// first, with commands and URLs as copyable text and no install action. A
+// vendor without a usable marketplace shows ARC's local fallback as primary,
+// and its Marketplace field names that fallback instead of "not observed".
+describe("G-10 install routes in the Plugins view", () => {
+  afterEach(() =>
+    initializeLocale({ language: "en-US", languages: ["en-US"] }),
+  );
+  const CLAUDE_MARKET = "https://claude.com/marketplace/plugins";
+  const CLAUDE_DOCS = "https://code.claude.com/docs/en/discover-plugins";
+  const EXPECT = {
+    "en-US": {
+      nav: "Plugins",
+      heading: "Install routes",
+      marketplaceField: "Marketplace link",
+      claude: [
+        `Marketplace (primary): ${CLAUDE_MARKET} · Docs ${CLAUDE_DOCS} · ARC listing not submitted`,
+        "Local fallback: arcctl plugins install claude-code · ARC listing not submitted",
+      ],
+      claudeField: `ARC is not listed yet · ${CLAUDE_MARKET}`,
+      commandCode: [
+        "Local fallback (primary): arcctl plugins install command-code · ARC listing not submitted",
+      ],
+      commandCodeField: "No marketplace · arcctl plugins install command-code",
+    },
+    "ko-KR": {
+      nav: "플러그인",
+      heading: "설치 경로",
+      marketplaceField: "마켓플레이스 링크",
+      claude: [
+        `마켓플레이스 (기본): ${CLAUDE_MARKET} · 문서 ${CLAUDE_DOCS} · ARC 등록 미제출`,
+        "로컬 대체 설치: arcctl plugins install claude-code · ARC 등록 미제출",
+      ],
+      claudeField: `ARC가 아직 등록되지 않음 · ${CLAUDE_MARKET}`,
+      commandCode: [
+        "로컬 대체 설치 (기본): arcctl plugins install command-code · ARC 등록 미제출",
+      ],
+      commandCodeField:
+        "마켓플레이스 없음 · arcctl plugins install command-code",
+    },
+  } as const;
+
+  test.each(["en-US", "ko-KR"] as const)(
+    "%s: marketplace-primary and fallback-primary vendors render their routes in order, copyable, with no install action",
+    async (tag) => {
+      const expected = EXPECT[tag];
+      initializeLocale({ language: tag, languages: [tag] });
+      const report: unknown = structuredClone(infoCases.cases.not_discovered);
+      const native = new NativeFixture();
+      native.enqueue("plugins_list", { data: report, received_at_ms: T });
+      const view = mountDesktop(native);
+      await settle();
+      await view.user.click(view.getByRole("button", { name: expected.nav }));
+      await settle();
+      const plugins = within(view.getByRole("region", { name: expected.nav }));
+      const routes = (vendor: string) => {
+        const card = within(plugins.getByRole("article", { name: vendor }));
+        const list = card.getByRole("list", { name: expected.heading });
+        return {
+          card,
+          items: within(list)
+            .getAllByRole("listitem")
+            .map((item) => item.textContent),
+          field: card.getByText(expected.marketplaceField).nextElementSibling
+            ?.textContent,
+        };
+      };
+      const claude = routes("Claude Code");
+      expect(claude.items).toEqual([...expected.claude]);
+      expect(claude.field).toBe(expected.claudeField);
+      const commandCode = routes("Command Code");
+      expect(commandCode.items).toEqual([...expected.commandCode]);
+      expect(commandCode.field).toBe(expected.commandCodeField);
+      // The commands are copyable code text, never a control.
+      const command = commandCode.card.getByText(
+        "arcctl plugins install command-code",
+      );
+      expect(command.tagName).toBe("CODE");
+      expect(command.className).toContain("select-all");
+      // Every one of the 11 cards lists its routes, the primary first.
+      for (const article of plugins.getAllByRole("article")) {
+        const items = within(
+          within(article).getByRole("list", { name: expected.heading }),
+        ).getAllByRole("listitem");
+        expect(items.length).toBeGreaterThan(0);
+        expect(items[0]?.textContent).toMatch(/\((primary|기본)\):/);
+      }
+      expect(plugins.getAllByRole("article")).toHaveLength(11);
+      // The view installs nothing: Refresh stays the only action, and no
+      // route is a link.
+      expect(plugins.getAllByRole("button")).toHaveLength(1);
+      expect(plugins.queryAllByRole("link")).toHaveLength(0);
     },
   );
 });

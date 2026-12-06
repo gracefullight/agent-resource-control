@@ -9,11 +9,13 @@
 // the locked safety policies are text without a switch role. No numeric,
 // range or text input exists here.
 import { type ReactNode, useId } from "react";
+import type { InstallReleaseClient } from "@/bridge/install-release-client";
 import type { PolicySwitchKey } from "@/bridge/learning.types";
 import type { LearningClient } from "@/bridge/learning-client";
 import type { SweepClient } from "@/bridge/sweep-client";
 import { message } from "@/desktop-messages";
 import { ConfirmedSwitchRow } from "@/settings/confirmed-switch-row";
+import { LeastPrivilegeNotice } from "@/settings/least-privilege-banner";
 import {
   DIAGNOSTICS_SWITCH_KEYS,
   LEARNING_SWITCH_KEYS,
@@ -46,6 +48,9 @@ export interface SettingsViewProps {
   firstRunStorage: FirstRunStorage | null;
   // The Dashboard's Agent Resource Control switch, rendered by its owner.
   governorSwitch?: ReactNode;
+  // Phase 5 (R-019): the setup.status read behind the least-privilege
+  // banner; defaults to the registered setup_status bridge command.
+  setup?: Pick<InstallReleaseClient, "setupStatus">;
 }
 
 function SettingsGroup({
@@ -87,6 +92,7 @@ export function SettingsView({
   open,
   firstRunStorage,
   governorSwitch,
+  setup,
 }: SettingsViewProps) {
   const traffic = useConfirmedSwitches(TRAFFIC_SWITCH_KEYS, learning, open);
   const learn = useConfirmedSwitches(LEARNING_SWITCH_KEYS, learning, open);
@@ -111,6 +117,7 @@ export function SettingsView({
         </h2>
         <p className="text-sm text-muted-foreground">{m.intro}</p>
       </div>
+      <LeastPrivilegeNotice client={setup} open={open} />
       <SettingsGroup
         title={m.trafficGroup}
         unavailable={UNAVAILABLE_SETTINGS.traffic}

@@ -10,6 +10,7 @@ pub mod host_profile;
 pub mod job_lineage;
 #[cfg(unix)]
 pub mod open_files;
+pub mod power;
 #[cfg(unix)]
 pub mod process_scan;
 #[cfg(unix)]
@@ -83,4 +84,9 @@ pub struct NativeSample {
 /// Partial native failures are per-field readings, never a failed whole sample.
 pub trait NativeSource: Send + 'static {
     fn sample(&mut self) -> NativeSample;
+    /// The host power state on the same cadence (NFR-028). Every source
+    /// declares it explicitly: the daemon's host source calls
+    /// [`power::read`], a test source injects its sample, and a source with
+    /// no power input returns `PowerReading::UNSUPPORTED`, never a level.
+    fn power(&mut self) -> power::PowerReading;
 }

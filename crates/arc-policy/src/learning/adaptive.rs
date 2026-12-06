@@ -21,9 +21,13 @@
 //!   with the previous version's. A regression returns to the static L0
 //!   window immediately with its `fallback_reason`.
 //!
+//! - **Power** (NFR-028, Phase 5): on battery, in Low Power Mode or under
+//!   serious thermal pressure (`super::power`) a window is not grown; a
+//!   shrink and the regression guard still apply.
+//!
 //! Nothing here signals or stops a job: a smaller window only makes new
 //! admissions wait.
-use super::{FallbackReason, LearningReason, PolicyTuning};
+use super::{power::PowerHolds, FallbackReason, LearningReason, PolicyTuning};
 use arc_core::meter::MemoryPressure;
 
 /// The recorded facts of one completed run of a signature.
@@ -176,6 +180,29 @@ pub fn assess(
     tuning: &PolicyTuning,
     now_ms: u64,
 ) -> Assessment {
+    let holds = super::power::current();
+    assess_under(
+        window,
+        recent,
+        solo_baseline_ms,
+        sample_count,
+        tuning,
+        now_ms,
+        holds,
+    )
+}
+
+/// [`assess`] under the given power holds: with any hold a `Grow` step is
+/// `Keep` (the streak stays pending).
+pub fn assess_under(
+    window: &Window,
+    recent: &[Run],
+    solo_baseline_ms: Option<u64>,
+    sample_count: u64,
+    tuning: &PolicyTuning,
+    now_ms: u64,
+    holds: PowerHolds,
+) -> Assessment {
     let confidence = confidence(sample_count, tuning);
     let guarded = &recent[..recent.len().min(tuning.regression_window_jobs as usize)];
     let (failure_rate, swap_growth) = regression_stats(guarded);
@@ -230,7 +257,11 @@ pub fn assess(
     }
     let size = window.size.clamp(1, window.l0_bound.max(1));
     assessment.step = match direction {
-        Direction::Grow if confidence >= tuning.confidence_threshold && size < window.l0_bound => {
+        Direction::Grow
+            if holds.is_empty()
+                && confidence >= tuning.confidence_threshold
+                && size < window.l0_bound =>
+        {
             Step::Grow(size + 1)
         }
         Direction::Shrink if size > 1 => Step::Shrink(size - 1),

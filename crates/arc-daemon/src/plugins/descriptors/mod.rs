@@ -20,9 +20,11 @@ mod adapters;
 #[cfg(test)]
 pub(crate) mod cases;
 mod info;
+mod install_routes;
 mod vendors;
 
 pub(crate) use info::catalogue_info;
+pub(crate) use install_routes::install_routes;
 
 /// The version of ARC's own hook adapter wire for a vendor it supports.
 pub(crate) const ADAPTER_VERSION: &str = "1";
@@ -79,6 +81,7 @@ fn build(
         marketplace_link: None,
         minimum_protocol_version: arc_ipc::PROTOCOL_VERSION,
         info: None,
+        install_routes: Vec::new(),
     }
 }
 

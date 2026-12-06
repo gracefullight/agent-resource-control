@@ -102,6 +102,12 @@ impl Rig {
                 // A wrapper that exits without a job row is a test failure
                 // to report with its output, not a 60 s watchdog.
                 if let Some(status) = owned.child.try_wait().unwrap() {
+                    // A no-hold stub may record its row and exit within one
+                    // poll interval: re-read once before reporting it.
+                    let count = self.scalar("SELECT count(*) FROM jobs").as_u64().unwrap();
+                    if count > before {
+                        return count;
+                    }
                     panic!(
                         "arcctl exec {name} exited {status} without a job: {}{}",
                         fs::read_to_string(&stdout).unwrap_or_default(),

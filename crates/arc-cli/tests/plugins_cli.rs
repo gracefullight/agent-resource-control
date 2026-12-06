@@ -158,6 +158,8 @@ fn at_plg_04_every_downgraded_vendor_is_observe_on_the_cli_and_never_rewrite_or_
         // Catalogue information (VND-011) is asserted by `catalogue_info_cli`.
         let mut served = served.clone();
         served.descriptor.info = None;
+        // Phase 5 install routes travel with `info` (`release_integrity`).
+        served.descriptor.install_routes.clear();
         assert_eq!(served.descriptor, expected.descriptor);
         if adapterless(&served) {
             served.detections.clear();

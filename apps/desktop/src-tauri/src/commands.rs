@@ -10,6 +10,7 @@ use arc_ipc::governor::{
 };
 use tauri::State;
 
+pub mod install_release;
 pub mod learning;
 pub mod plugins;
 pub mod pressure_alerts;

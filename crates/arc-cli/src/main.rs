@@ -3,6 +3,7 @@
 //! It dials the owner-only Unix socket and never opens SQLite itself.
 
 mod bench;
+mod capability;
 mod classify;
 mod client_role;
 mod doctor;
@@ -15,6 +16,9 @@ mod launcher;
 mod meter;
 mod plugins;
 mod policy;
+mod release;
+mod setup;
+mod status_report;
 mod sweep;
 mod switch;
 
@@ -23,9 +27,7 @@ mod switch;
 #[path = "../../arc-daemon/tests/support/native_fixture.rs"]
 mod native_fixture;
 
-use arc_ipc::{
-    self, Request, Response, OPERATION_DOCTOR, OPERATION_HELLO, PROTOCOL_VERSION, STATUS_OK,
-};
+use arc_ipc::{self, Request, Response, OPERATION_DOCTOR, PROTOCOL_VERSION};
 use clap::{Parser, Subcommand};
 use std::{
     os::unix::net::UnixStream,
@@ -94,6 +96,16 @@ enum Command {
     Metrics {
         #[command(subcommand)]
         command: bench::MetricsCommand,
+    },
+    /// Install or completely uninstall ARC for this account (Phase 5)
+    Setup {
+        #[command(subcommand)]
+        command: setup::SetupCommand,
+    },
+    /// Write or verify a release manifest (Phase 5)
+    Release {
+        #[command(subcommand)]
+        command: release::ReleaseCommand,
     },
     /// Run a program and its arguments directly.
     #[command(override_usage = "arcctl exec -- <PROGRAM> [ARG...]")]
@@ -172,7 +184,11 @@ Desktop integration, native Windows acceptance, vendor hooks and other schedulin
         command: JobCommand,
     },
     /// Report daemon liveness and protocol
-    Status,
+    Status {
+        /// Add the least-privilege and resource-control sections as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Check database integrity and schema compatibility through the daemon
     #[command(
         after_help = "If the daemon failed before startup, inspect its stderr for the cause."
@@ -281,6 +297,8 @@ fn main() -> ExitCode {
         Command::Hooks { command } => return hooks::run(command),
         Command::Plugins { command } => return plugins::run(command),
         Command::Bench { command } => return bench::run(command),
+        Command::Setup { command } => return setup::run(command),
+        Command::Release { command } => return release::run(command),
         Command::Job {
             command: JobCommand::Status { job_id },
         } => return job::run(job_id),
@@ -311,13 +329,15 @@ fn run(command: Command) -> Result<(), String> {
         | Command::Hooks { .. }
         | Command::Plugins { .. }
         | Command::Bench { .. }
+        | Command::Setup { .. }
+        | Command::Release { .. }
         | Command::Job { .. } => unreachable!("handled before diagnostics"),
         Command::Daemon { command } => governor::run(&socket, command),
         Command::Sweep { command } => sweep::run(&socket, command),
         Command::Switch { command } => switch::run(&socket, command),
         Command::Policy { command } => policy::run(&socket, command),
         Command::Metrics { command } => bench::metrics(&socket, command),
-        Command::Status => status(&socket).map_err(str::to_owned),
+        Command::Status { json } => status_report::run(&socket, json),
         Command::Meter { command } => meter::dispatch(&socket, command),
         Command::Doctor => doctor::run(&socket),
         Command::Classify {
@@ -327,23 +347,6 @@ fn run(command: Command) -> Result<(), String> {
             diagnostics,
         } => classify::run(&socket, command, shell, json, diagnostics).map_err(str::to_owned),
     }
-}
-
-fn status(socket: &std::path::Path) -> Result<(), &'static str> {
-    let response = request(socket, OPERATION_HELLO)?;
-    if response.status != STATUS_OK || response.protocol_version != PROTOCOL_VERSION {
-        return Err(PROTOCOL_INCOMPATIBLE);
-    }
-    let result = response.result.ok_or(PROTOCOL_INCOMPATIBLE)?;
-    if result["protocol_version"].as_u64() != Some(u64::from(PROTOCOL_VERSION)) {
-        return Err(PROTOCOL_INCOMPATIBLE);
-    }
-    println!(
-        "running. Socket: {}. Protocol: 1. {}",
-        socket.display(),
-        doctor::sweeper(Some(&result))
-    );
-    Ok(())
 }
 
 fn request(socket: &std::path::Path, operation: &str) -> Result<Response, &'static str> {

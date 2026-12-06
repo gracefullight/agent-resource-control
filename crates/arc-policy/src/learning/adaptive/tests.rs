@@ -274,3 +274,33 @@ fn a_rollback_inside_the_rate_limit_interval_keeps_the_window() {
     assert_eq!(restore(&changed, 3, 1.0, true, &t, 6_000), 3);
     assert_eq!(restore(&changed, 1, 1.0, true, &t, 6_000), 1);
 }
+
+/// NFR-028: every power hold keeps a growth step pending, while a shrink
+/// and the regression guard still apply; no hold grows as before.
+#[test]
+fn a_power_hold_keeps_growth_pending_and_still_shrinks() {
+    use crate::learning::power::PowerHolds;
+    let t = tuning();
+    let grow = [clean(), clean()];
+    for holds in [
+        PowerHolds::new(true, false, false),
+        PowerHolds::new(false, true, false),
+        PowerHolds::new(false, false, true),
+    ] {
+        let a = assess_under(&window(1), &grow, None, 4, &t, 0, holds);
+        assert_eq!(
+            (a.step, a.pending),
+            (Step::Keep, Some((Direction::Grow, 2))),
+            "{holds:?}"
+        );
+        let mut wide = window(3);
+        wide.l0_bound = 5;
+        let shrink = [stressed(), stressed()];
+        assert_eq!(
+            assess_under(&wide, &shrink, None, 0, &t, 0, holds).step,
+            Step::Shrink(2)
+        );
+    }
+    let free = assess_under(&window(1), &grow, None, 4, &t, 0, PowerHolds::NONE);
+    assert_eq!(free.step, Step::Grow(2));
+}

@@ -34,6 +34,9 @@ impl arc_meter::NativeSource for InjectedSource {
         };
         sample
     }
+    fn power(&mut self) -> arc_platform::power::PowerReading {
+        arc_platform::power::PowerReading::UNSUPPORTED
+    }
 }
 pub(crate) struct Fixture {
     pub worker: DbWorker,

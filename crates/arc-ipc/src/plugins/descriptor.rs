@@ -109,6 +109,66 @@ pub struct MarketplaceLink {
     pub source: String,
 }
 
+/// Phase 5 (G-10, R-017; contract, frozen): the kind of one install route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum InstallRouteKind {
+    /// The vendor's marketplace search and install.
+    Marketplace,
+    /// The vendor's public catalogue or registry.
+    Catalogue,
+    /// ARC's maintained local fallback, `arcctl plugins install <vendor>`.
+    Local,
+}
+
+/// Whether ARC's entry is submitted to or listed on a marketplace or
+/// catalogue route; `not_submitted` claims no listing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ListingStatus {
+    NotSubmitted,
+    Submitted,
+    Listed,
+}
+
+/// One way to install ARC's adapter for a vendor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct InstallRoute {
+    pub kind: InstallRouteKind,
+    /// Exactly one route of a descriptor is primary.
+    pub primary: bool,
+    /// The command (`local`) or the https search/install URL.
+    pub command_or_url: String,
+    /// The official documentation of a marketplace or catalogue route;
+    /// `null` for the local fallback.
+    pub citation_url: Option<String>,
+    pub listing_status: ListingStatus,
+}
+
+/// The local fallback every vendor descriptor carries: this prefix, then
+/// the vendor's wire id.
+pub const LOCAL_INSTALL_PREFIX: &str = "arcctl plugins install ";
+pub const MAX_INSTALL_ROUTES: usize = 4;
+
+impl InstallRoute {
+    pub fn is_valid_for(&self, vendor: VendorId) -> bool {
+        match self.kind {
+            InstallRouteKind::Local => {
+                self.command_or_url == format!("{LOCAL_INSTALL_PREFIX}{}", vendor.as_str())
+                    && self.citation_url.is_none()
+                    && self.listing_status == ListingStatus::NotSubmitted
+            }
+            InstallRouteKind::Marketplace | InstallRouteKind::Catalogue => {
+                url(&self.command_or_url) && self.citation_url.as_deref().is_some_and(url)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
@@ -130,6 +190,11 @@ pub struct AdapterDescriptor {
     /// absent from the default reply, which stays protocol-1 identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub info: Option<super::CatalogueInfo>,
+    /// Phase 5 (G-10, R-017): ordered install routes, served with `info`
+    /// only when the request negotiates `plugins.catalogue.info.v1`; absent
+    /// (empty) otherwise, so the default reply stays protocol-1 identical.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub install_routes: Vec<InstallRoute>,
 }
 
 pub const MAX_TEXT_BYTES: usize = 128;
@@ -192,5 +257,87 @@ impl AdapterDescriptor {
                 .info
                 .as_ref()
                 .is_none_or(|info| info.is_valid(self.adapter_version.is_some()))
+            && (self.install_routes.is_empty()
+                || (self.install_routes.len() <= MAX_INSTALL_ROUTES
+                    && self.install_routes.iter().filter(|r| r.primary).count() == 1
+                    && self
+                        .install_routes
+                        .iter()
+                        .filter(|r| r.kind == InstallRouteKind::Local)
+                        .count()
+                        == 1
+                    && self
+                        .install_routes
+                        .iter()
+                        .all(|r| r.is_valid_for(self.vendor_id))))
+    }
+}
+
+#[cfg(test)]
+mod install_route_tests {
+    use super::*;
+
+    fn local(vendor: VendorId, primary: bool) -> InstallRoute {
+        InstallRoute {
+            kind: InstallRouteKind::Local,
+            primary,
+            command_or_url: format!("{LOCAL_INSTALL_PREFIX}{}", vendor.as_str()),
+            citation_url: None,
+            listing_status: ListingStatus::NotSubmitted,
+        }
+    }
+
+    /// Frozen Phase 5 rules: one local fallback naming the vendor, exactly
+    /// one primary route, https marketplace routes with a citation, and an
+    /// empty list that is omitted from the wire (protocol-1 identical).
+    #[test]
+    fn install_routes_need_one_local_fallback_one_primary_and_cited_https() {
+        let vendor = VendorId::Codex;
+        let mut descriptor = crate::plugins::typescript::sample_report().vendors[1]
+            .descriptor
+            .clone();
+        assert_eq!(descriptor.vendor_id, vendor);
+        assert!(descriptor.is_valid());
+        assert!(serde_json::to_value(&descriptor)
+            .unwrap()
+            .get("install_routes")
+            .is_none());
+        descriptor.install_routes = vec![local(vendor, true)];
+        assert!(descriptor.is_valid());
+        let marketplace = InstallRoute {
+            kind: InstallRouteKind::Marketplace,
+            primary: false,
+            command_or_url: "https://example.invalid/search?q=arc".into(),
+            citation_url: Some("https://example.invalid/docs".into()),
+            listing_status: ListingStatus::NotSubmitted,
+        };
+        descriptor.install_routes = vec![marketplace.clone(), local(vendor, true)];
+        assert!(descriptor.is_valid());
+        let round: AdapterDescriptor =
+            serde_json::from_value(serde_json::to_value(&descriptor).unwrap()).unwrap();
+        assert_eq!(round, descriptor);
+        for routes in [
+            vec![marketplace.clone()],
+            vec![local(vendor, false)],
+            vec![local(VendorId::Pi, true)],
+            vec![local(vendor, true), local(vendor, false)],
+            vec![
+                InstallRoute {
+                    citation_url: None,
+                    ..marketplace.clone()
+                },
+                local(vendor, true),
+            ],
+            vec![
+                InstallRoute {
+                    command_or_url: "http://example.invalid".into(),
+                    ..marketplace
+                },
+                local(vendor, true),
+            ],
+        ] {
+            descriptor.install_routes = routes;
+            assert!(!descriptor.is_valid(), "{:?}", descriptor.install_routes);
+        }
     }
 }

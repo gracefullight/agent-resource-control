@@ -5,6 +5,7 @@ pub mod attribution;
 mod cpu;
 pub mod disk_io;
 pub mod job_tree;
+pub mod power;
 mod snapshot;
 mod worker;
 pub use arc_platform::{NativeSource, SystemSource};

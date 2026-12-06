@@ -65,6 +65,9 @@ fn host(lane: &Lane, call: &Value, socket: Option<&Path>) -> (Value, String) {
         .args([HOST, input.to_str().unwrap()])
         .env_clear()
         .env("HOME", lane.home())
+        // No Bun transpiler cache under the fixture HOME: its entries depend on
+        // source sizes, not on what the host did, and would break HOME snapshots.
+        .env("BUN_RUNTIME_TRANSPILER_CACHE_PATH", "0")
         .env("PATH", path)
         .env(
             arc_core::ARC_SOCKET_PATH,

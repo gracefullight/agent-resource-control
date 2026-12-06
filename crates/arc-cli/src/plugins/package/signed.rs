@@ -36,6 +36,16 @@ mod apply;
 mod refusal;
 mod verify;
 
+/// Phase 5 seam (contract, frozen): the VND-016 helpers release
+/// verification (`crate::release::verify_api`, Lane B) reuses: the pinned
+/// key file, the detached Ed25519 review over any signed bytes and the
+/// SHA-256 digest. No behaviour of `plugins update` changes.
+#[allow(unused_imports)] // Called by Lane B's release verification.
+pub(crate) mod release_seam {
+    pub(crate) use super::verify::{check_detached, load_keys};
+    pub(crate) use super::{sha256, Refused};
+}
+
 /// One `arcctl plugins update` invocation.
 pub(crate) struct UpdateRequest<'a> {
     pub(crate) vendor: VendorId,

@@ -62,6 +62,8 @@ pub(crate) use arc_ipc::ERROR_DB_BUSY;
 pub(crate) mod governor_dispatch;
 #[path = "install_record_dispatch.rs"]
 pub(crate) mod install_record_dispatch;
+#[path = "install_release_dispatch.rs"]
+pub(crate) mod install_release_dispatch;
 #[path = "operations_capability.rs"]
 pub(crate) mod operations_capability;
 #[path = "package_update_dispatch.rs"]
@@ -199,15 +201,23 @@ async fn handle_inner<D, F, J, G, T, H>(
             Some(false) => return,
             None => {}
         }
-        if sweep_dispatch::dispatch(
+        if install_release_dispatch::dispatch(
             &stream,
             &request,
-            role,
             &limits,
-            traffic.policy.as_ref(),
+            traffic.meter.as_ref(),
             &metrics,
         )
         .await
+            || sweep_dispatch::dispatch(
+                &stream,
+                &request,
+                role,
+                &limits,
+                traffic.policy.as_ref(),
+                &metrics,
+            )
+            .await
             || plugins_switch_dispatch::dispatch(
                 &stream,
                 &request,

@@ -66,7 +66,20 @@ fn arc_meter_source(epoch: std::time::Instant) -> impl arc_meter::NativeSource {
     }
     #[cfg(not(test))]
     {
-        arc_meter::SystemSource::new(epoch)
+        HostSource(arc_meter::SystemSource::new(epoch))
+    }
+}
+
+/// The daemon's host source: the native sample plus the native power state
+/// (NFR-028, `arc_platform::power::read`) on the same cadence.
+#[cfg_attr(test, allow(dead_code))]
+struct HostSource(arc_meter::SystemSource);
+impl arc_meter::NativeSource for HostSource {
+    fn sample(&mut self) -> arc_platform::NativeSample {
+        self.0.sample()
+    }
+    fn power(&mut self) -> arc_platform::power::PowerReading {
+        arc_platform::power::read()
     }
 }
 

@@ -13,6 +13,9 @@ impl NativeSource for GatedSource {
         self.release.recv().unwrap();
         sample(self.epoch.elapsed().as_millis() as u64)
     }
+    fn power(&mut self) -> arc_platform::power::PowerReading {
+        arc_platform::power::PowerReading::UNSUPPORTED
+    }
 }
 
 #[test]
@@ -179,4 +182,69 @@ async fn timeout_retains_worker_ownership_and_never_starts_a_replacement() {
         .await
         .unwrap();
     assert!(worker.thread.is_none());
+}
+
+/// NFR-028: the worker takes the source's power sample with each native
+/// sample and keeps it beside the snapshot; a source without power input
+/// reads as unsupported, never as a guessed level.
+#[test]
+fn each_sample_takes_the_power_reading_on_the_same_cadence() {
+    use arc_platform::power::{LowPowerMode, PowerReading, Source, Thermal};
+    struct Powered(Instant);
+    impl NativeSource for Powered {
+        fn sample(&mut self) -> arc_platform::NativeSample {
+            sample(self.0.elapsed().as_millis() as u64)
+        }
+        fn power(&mut self) -> PowerReading {
+            PowerReading {
+                source: Source::Battery,
+                battery_percent: Some(42),
+                low_power_mode: LowPowerMode::Off,
+                thermal: Thermal::Serious,
+            }
+        }
+    }
+    struct Plain(Instant);
+    impl NativeSource for Plain {
+        fn sample(&mut self) -> arc_platform::NativeSample {
+            sample(self.0.elapsed().as_millis() as u64)
+        }
+        fn power(&mut self) -> PowerReading {
+            PowerReading::UNSUPPORTED
+        }
+    }
+    let first = |reader: &SnapshotReader| {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some(power) = reader.power() {
+                assert!(reader.snapshot().is_some());
+                return power;
+            }
+            assert!(Instant::now() < deadline, "watchdog: no power sample");
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let epoch = Instant::now();
+    let worker = MeterWorker::start(
+        Powered(epoch),
+        identity("1"),
+        epoch,
+        SamplingPolicy::default(),
+    )
+    .unwrap();
+    let power = first(&worker.reader());
+    assert_eq!(power.reading.battery_percent, Some(42));
+    assert_eq!(power.reading.thermal, Thermal::Serious);
+    assert_eq!(
+        crate::power::holds(&power.reading),
+        arc_policy::learning::power::PowerHolds::new(true, false, true)
+    );
+    let plain = MeterWorker::start(
+        Plain(epoch),
+        identity("1"),
+        epoch,
+        SamplingPolicy::default(),
+    )
+    .unwrap();
+    assert_eq!(first(&plain.reader()).reading, PowerReading::UNSUPPORTED);
 }

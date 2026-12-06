@@ -138,19 +138,56 @@ const DESCRIPTOR_KEYS = [
   "minimum_protocol_version",
 ] as const;
 
+// Phase 5 (G-10, R-017): the ordered install routes, the same rules as
+// Rust InstallRoute::is_valid_for and AdapterDescriptor::is_valid.
+const ROUTE_KINDS = ["marketplace", "catalogue", "local"] as const;
+const LISTING_STATUSES = ["not_submitted", "submitted", "listed"] as const;
+export const LOCAL_INSTALL_PREFIX = "arcctl plugins install ";
+function installRoutes(v: unknown, id: string): boolean {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 4) return false;
+  const valid = v.every(
+    (r) =>
+      exact(r, [
+        "kind",
+        "primary",
+        "command_or_url",
+        "citation_url",
+        "listing_status",
+      ]) &&
+      oneOf(r.kind, ROUTE_KINDS) &&
+      typeof r.primary === "boolean" &&
+      oneOf(r.listing_status, LISTING_STATUSES) &&
+      (r.kind === "local"
+        ? r.command_or_url === `${LOCAL_INSTALL_PREFIX}${id}` &&
+          r.citation_url === null &&
+          r.listing_status === "not_submitted"
+        : https(r.command_or_url) && https(r.citation_url)),
+  );
+  return (
+    valid &&
+    v.filter((r) => r.primary === true).length === 1 &&
+    v.filter((r) => r.kind === "local").length === 1
+  );
+}
+
 function descriptor(v: unknown, id: string): v is AdapterDescriptor {
-  // The default reply is protocol-1 exact; `info` appears only when the
-  // request negotiated plugins.catalogue.info.v1.
+  // The default reply is protocol-1 exact; `info` (and, since Phase 5, the
+  // non-empty `install_routes`) appear only when the request negotiated
+  // plugins.catalogue.info.v1.
   const withInfo =
     v !== null && typeof v === "object" && Object.hasOwn(v, "info");
-  if (!exact(v, withInfo ? [...DESCRIPTOR_KEYS, "info"] : DESCRIPTOR_KEYS))
-    return false;
+  const withRoutes = withInfo && Object.hasOwn(v as object, "install_routes");
+  const keys: readonly string[] = withInfo
+    ? [...DESCRIPTOR_KEYS, "info", ...(withRoutes ? ["install_routes"] : [])]
+    : DESCRIPTOR_KEYS;
+  if (!exact(v, keys)) return false;
   if (
     withInfo &&
     v.info !== null &&
     !catalogueInfo(v.info, v.adapter_version !== null)
   )
     return false;
+  if (withRoutes && !installRoutes(v.install_routes, id)) return false;
   const range = v.supported_host_versions;
   const link = v.marketplace_link;
   return (

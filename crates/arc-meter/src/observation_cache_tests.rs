@@ -23,6 +23,7 @@ fn reader(pressure: MemoryPressure) -> SnapshotReader {
         epoch,
         fence_clock: Box::new(move || epoch),
         sample_hook: Mutex::new(None),
+        power: Mutex::new(None),
     }))
 }
 fn policy(reader: &SnapshotReader) -> arc_policy::EffectivePolicy {

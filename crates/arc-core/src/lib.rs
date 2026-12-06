@@ -109,6 +109,13 @@ pub fn database_path() -> io::Result<PathBuf> {
     Ok(base.join("arc").join("arc.sqlite3"))
 }
 
+/// Phase 5 (R-019, frozen): the ARC-owned setup state file
+/// (`setup-state.json`) beside the database, so `ARC_DB_PATH` moves both.
+/// Only `arcctl setup` writes it; `arc_ipc::setup::read_status` reads it.
+pub fn setup_state_path() -> io::Result<PathBuf> {
+    Ok(database_path()?.with_file_name("setup-state.json"))
+}
+
 fn required_directory(variable: &str) -> io::Result<PathBuf> {
     env::var_os(variable)
         .filter(|path| !path.is_empty())

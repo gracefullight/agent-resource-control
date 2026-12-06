@@ -9,7 +9,9 @@ use tokio::net::UnixStream;
 
 async fn connect(f: &Fixture, supported: bool) -> (UnixStream, tokio::task::JoinHandle<()>) {
     let (server, client) = UnixStream::pair().unwrap();
-    let limits = crate::limits::RuntimeLimits::default();
+    // The production 1,000 ms idle close races the ~1 s meter sample that
+    // `level()` waits on; hold the connection like the other fixtures do.
+    let limits = crate::limits::RuntimeLimits::holding_fixture();
     let metrics = Arc::new(crate::runtime_metrics::RuntimeMetrics::new(&limits));
     let requests = crate::admission::Requests::new(&limits, metrics.clone()).unwrap();
     let db = f.client.clone();

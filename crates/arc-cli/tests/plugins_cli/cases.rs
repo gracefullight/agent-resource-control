@@ -212,16 +212,22 @@ pub fn without_detections(mut report: PluginCatalogueReport) -> PluginCatalogueR
     for (vendor, expected) in report.vendors.iter_mut().zip(&golden.vendors) {
         vendor.detections.clear();
         vendor.descriptor.info = None;
+        // Phase 5 install routes travel with `info` (`release_integrity`).
+        vendor.descriptor.install_routes.clear();
         vendor.enabled = expected.enabled.clone();
     }
     report
 }
 
-/// The record with each descriptor's negotiated `info` removed: the CLI
+/// The record with each descriptor's negotiated `info` and install routes
+/// removed: the CLI
 /// asks for it, the desktop's default request form does not.
 pub fn without_info(mut value: Value) -> Value {
     for vendor in value["vendors"].as_array_mut().unwrap() {
-        vendor["descriptor"].as_object_mut().unwrap().remove("info");
+        let descriptor = vendor["descriptor"].as_object_mut().unwrap();
+        descriptor.remove("info");
+        // Phase 5 install routes travel with `info` (`release_integrity`).
+        descriptor.remove("install_routes");
     }
     value
 }

@@ -12,6 +12,10 @@ import { Button } from "@/components/ui/button";
 import { message } from "@/desktop-messages";
 import { PluginsCatalogueInfo } from "@/plugins/plugins-catalogue-info";
 import {
+  PluginsInstallRoutes,
+  routeSummary,
+} from "@/plugins/plugins-install-routes";
+import {
   capabilityLabels,
   pluginsMessages as m,
   modeLabels,
@@ -109,6 +113,7 @@ function Vendor({
         onChange={(enabled) => control.onChange(record, enabled)}
       />
       <PluginsCatalogueInfo record={record} />
+      <PluginsInstallRoutes record={record} />
       <dl className="mt-3 grid gap-3 sm:grid-cols-2">
         {!isSwitchable(d.vendor_id) && (
           <Field label={m.enabled} value={observed(record.enabled, flag)} />
@@ -126,7 +131,7 @@ function Vendor({
                   url: link.url,
                   source: link.source,
                 })
-              : m.notObserved
+              : (routeSummary(d.install_routes) ?? m.notObserved)
           }
         />
         <Field

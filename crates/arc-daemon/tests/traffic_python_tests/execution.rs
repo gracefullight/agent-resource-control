@@ -95,21 +95,31 @@ pub fn semantics(read: Read) {
         independent.push((format!("{kind:?}-exit17"), kind, kind.argv(), 17, false));
     }
     // Projects and native children are private to each case. Keep bounded
-    // batches so the direct baselines can overlap while the production daemon
-    // still enforces the single TEST permit for managed executions.
+    // batches so the direct baselines overlap each other while the production
+    // daemon still enforces the single TEST permit for managed executions.
+    //
+    // Cause of a nondeterministic exact-stderr mismatch (pytest-file-node
+    // printed TRACKING_UNCERTAIN): a managed run's CLI prepared while the
+    // batch's other threads still ran their direct interpreter baselines, so
+    // on a saturated host its fail-open preparation budget expired and the
+    // run started untracked. Every managed run now starts only after all of
+    // its batch's baselines were observed to exit.
     for batch in independent.chunks(4) {
-        observations.extend(thread::scope(|scope| {
+        let baselines = thread::scope(|scope| {
             let jobs: Vec<_> = batch
                 .iter()
                 .map(|(name, kind, argv, code, stdin)| {
                     let case = &case;
-                    scope.spawn(move || parity(case, name, *kind, argv, *code, *stdin, None))
+                    scope.spawn(move || baseline(case, name, *kind, argv, *code, *stdin, None))
                 })
                 .collect();
             jobs.into_iter()
                 .map(|job| job.join().unwrap())
                 .collect::<Vec<_>>()
-        }));
+        });
+        for direct in baselines {
+            observations.push(managed_parity(&case, direct));
+        }
     }
     // An actual venv interpreter (no fake pytest script, pip or installation).
     // Both lexical relative and absolute venv executable paths are exercised.
@@ -157,33 +167,94 @@ fn parity(
     stdin: bool,
     venv_root: Option<&Path>,
 ) -> Value {
+    let direct = baseline(case, name, kind, argv, code, stdin, venv_root);
+    managed_parity(case, direct)
+}
+
+/// One scenario's direct native run, observed before its managed run.
+struct Baseline<'a> {
+    name: &'a str,
+    kind: Kind,
+    argv: &'a [&'a str],
+    code: i32,
+    stdin: bool,
+    venv_root: Option<&'a Path>,
+    p: std::path::PathBuf,
+    expected: std::process::Output,
+    expected_native: Value,
+}
+
+fn configure_parity(case: &Case, p: &Path, code: i32, stdin: bool, cmd: &mut Command) {
+    projects::configure(case, p, cmd);
+    cmd.env("TBS_FAIL", if code == 1 { "1" } else { "0" })
+        .env("TBS_EXIT", if code == 17 { "17" } else { "" })
+        .env("TBS_STDIN", if stdin { "1" } else { "" })
+        .stdin(if stdin { Stdio::piped() } else { Stdio::null() });
+}
+
+const PARITY_INPUT: &[u8] = "stdin\0bytes 日本語\n".as_bytes();
+
+fn baseline<'a>(
+    case: &Case,
+    name: &'a str,
+    kind: Kind,
+    argv: &'a [&'a str],
+    code: i32,
+    stdin: bool,
+    venv_root: Option<&'a Path>,
+) -> Baseline<'a> {
     let p = projects::project(case, name, kind, false);
     if let Some(venv) = venv_root {
         std::os::unix::fs::symlink(venv.join(".venv"), p.join(".venv")).unwrap();
     }
-    let input = "stdin\0bytes 日本語\n".as_bytes();
-    let configure = |cmd: &mut Command| {
-        projects::configure(case, &p, cmd);
-        cmd.env("TBS_FAIL", if code == 1 { "1" } else { "0" })
-            .env("TBS_EXIT", if code == 17 { "17" } else { "" })
-            .env("TBS_STDIN", if stdin { "1" } else { "" })
-            .stdin(if stdin { Stdio::piped() } else { Stdio::null() });
-    };
     let mut cmd = Command::new(argv[0]);
     cmd.args(&argv[1..])
         .current_dir(&p)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    configure(&mut cmd);
+    configure_parity(case, &p, code, stdin, &mut cmd);
     let mut direct = native::OwnedChild::new(cmd.spawn().unwrap());
     if stdin {
-        direct.child.stdin.take().unwrap().write_all(input).unwrap();
+        direct
+            .child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(PARITY_INPUT)
+            .unwrap();
     }
     let expected = direct.wait_with_output().unwrap();
     assert_eq!(expected.status.code(), Some(code), "{name}: {expected:?}");
     assert_eq!(log(&p.join("bodies")).lines().count(), 1);
     let expected_native: Value =
         serde_json::from_slice(&fs::read(p.join("native.json")).unwrap()).unwrap();
+    Baseline {
+        name,
+        kind,
+        argv,
+        code,
+        stdin,
+        venv_root,
+        p,
+        expected,
+        expected_native,
+    }
+}
+
+fn managed_parity(case: &Case, direct: Baseline<'_>) -> Value {
+    let Baseline {
+        name,
+        kind,
+        argv,
+        code,
+        stdin,
+        venv_root,
+        p,
+        expected,
+        expected_native,
+    } = direct;
+    let input = PARITY_INPUT;
+    let configure = |cmd: &mut Command| configure_parity(case, &p, code, stdin, cmd);
     // A queued managed run has legitimate ARC notices on stderr. Keep managed
     // parity invocations mutually exclusive so the exact native-stream
     // assertion remains meaningful while independent native baselines overlap.

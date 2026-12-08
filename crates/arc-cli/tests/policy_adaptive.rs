@@ -11,15 +11,21 @@
 mod child_watchdog;
 #[path = "../../arc-daemon/tests/support/mod.rs"]
 mod coordination;
+#[path = "policy_adaptive/diagnostics.rs"]
+mod diagnostics;
 #[path = "policy_adaptive/guard.rs"]
 mod guard;
 #[path = "../../arc-daemon/tests/support/instrumentation.rs"]
 mod instrumentation;
+#[path = "governor/meter_settled.rs"]
+mod meter_settled;
 #[allow(dead_code)]
 #[path = "../../arc-daemon/tests/support/native_fixture.rs"]
 mod native;
 #[path = "fixtures/policy_daemon.rs"]
 mod policy_daemon;
+#[path = "policy_adaptive/prepared.rs"]
+mod prepared;
 #[path = "policy_adaptive/rate.rs"]
 mod rate;
 #[path = "policy_adaptive/rig.rs"]

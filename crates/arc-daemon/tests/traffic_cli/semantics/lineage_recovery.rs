@@ -1,59 +1,82 @@
 // These tests use a real Cargo or Bun parent, a real Cargo child, and either the
 // current CLI or the explicitly labeled frozen protocol-1 client fixture.
+//
+// Test time: each case's fixture directory, its two copied lineage Cargo
+// trees and its Bun sources are daemon-independent, so every case of a test
+// is prepared before `support::serial()`; only the daemon cases hold the lock.
 #[test]
 fn frozen_old_client_reuses_new_cargo_and_bun_parent_permits() {
+    performance_fixture::prepare_lineage();
+    let cases = prepared(2);
     let _serial = support::serial();
-    for parent in ["cargo", "bun"] {
-        run_nested_recovery_case(parent, "cargo", true, false, false, None);
+    for (parent, case) in ["cargo", "bun"].into_iter().zip(cases) {
+        run_nested_recovery_case(case, parent, "cargo", true, false, false, None);
     }
 }
 
 #[test]
 fn attached_cargo_and_bun_children_keep_lineage_after_wrapper_death_and_restart() {
-    let _serial = support::serial();
+    performance_fixture::prepare_lineage();
+    let mut plan = Vec::new();
     for parent in ["cargo", "bun"] {
         for child in ["cargo", "bun"] {
             for restart in [false, true] {
-                run_nested_recovery_case(parent, child, false, true, restart, None);
+                plan.push((parent, child, restart));
             }
         }
+    }
+    let cases = prepared(plan.len());
+    let _serial = support::serial();
+    for ((parent, child, restart), case) in plan.into_iter().zip(cases) {
+        run_nested_recovery_case(case, parent, child, false, true, restart, None);
     }
 }
 
 #[test]
 fn old_daemon_style_claim_lookup_works_for_both_clients_and_wrapper_death() {
+    performance_fixture::prepare_lineage();
+    let mut cases = prepared(4).into_iter();
     let _serial = support::serial();
     for frozen in [false, true] {
         for kill_wrapper in [false, true] {
-            run_nested_recovery_case("cargo", "cargo", frozen, kill_wrapper, false, None);
+            let case = cases.next().unwrap();
+            run_nested_recovery_case(case, "cargo", "cargo", frozen, kill_wrapper, false, None);
         }
     }
 }
 
 #[test]
 fn caller_lineage_is_preserved_and_live_sidecar_takes_precedence() {
+    performance_fixture::prepare_lineage();
+    let mut cases = prepared(4).into_iter();
     let _serial = support::serial();
     for value in [
         "caller-owned-not-a-lineage-token",
         "b0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde",
     ] {
         for kill_wrapper in [false, true] {
-            run_nested_recovery_case("cargo", "cargo", false, kill_wrapper, false, Some(value));
+            let case = cases.next().unwrap();
+            let lineage = Some(value);
+            run_nested_recovery_case(case, "cargo", "cargo", false, kill_wrapper, false, lineage);
         }
     }
 }
 
-fn run_nested_recovery_case(
-    parent: &str,
-    child: &str,
-    frozen: bool,
-    kill_wrapper: bool,
-    restart: bool,
-    caller_lineage: Option<&str>,
-) {
-    use arc_core::process_identity::{probe_live, IdentityStatus, ProcessIdentity};
+/// One case's own fixture and copied project trees, before any daemon runs.
+struct Prepared {
+    f: Fixture,
+    cargo_root: PathBuf,
+    cargo_child: PathBuf,
+    bun_root: PathBuf,
+    bun_child: PathBuf,
+}
+
+fn prepared(count: usize) -> Vec<Prepared> {
+    (0..count).map(|_| prepare()).collect()
+}
+
+fn prepare() -> Prepared {
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let cargo_root = f.root.join("cargo_parent");
     let cargo_child = f.root.join("cargo_child");
     let bun_root = f.root.join("bun_parent");
@@ -90,6 +113,33 @@ test('parent', async () => {
   writeFileSync(process.env.ROOT_SUCCESS!, 'success\n');
 }, 60000);
 "#).unwrap();
+    Prepared {
+        f,
+        cargo_root,
+        cargo_child,
+        bun_root,
+        bun_child,
+    }
+}
+
+fn run_nested_recovery_case(
+    case: Prepared,
+    parent: &str,
+    child: &str,
+    frozen: bool,
+    kill_wrapper: bool,
+    restart: bool,
+    caller_lineage: Option<&str>,
+) {
+    use arc_core::process_identity::{probe_live, IdentityStatus, ProcessIdentity};
+    let Prepared {
+        f,
+        cargo_root,
+        cargo_child,
+        bun_root,
+        bun_child,
+    } = case;
+    let mut daemon = f.spawn("test");
 
     let root_marker = f.root.join("root-marker");
     let start_nested = f.root.join("start-nested");

@@ -2,9 +2,9 @@ use super::*;
 
 pub(super) fn kube_selection_is_observed_in_both_cli_routes_without_inferring_placement() {
     use std::{os::unix::net::UnixDatagram, time::Duration};
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     install(&s);
     let alternate = s.home.join("alternate-kube.yaml");
     write(&alternate, "current-context: first\ncontexts:\n- name: first\n  context:\n    cluster: gamma\n- name: second\n  context:\n    cluster: gamma\nclusters:\n- name: gamma\n  cluster:\n    server: https://192.0.2.43:6443\n");
@@ -252,9 +252,9 @@ pub(super) fn kube_selection_is_observed_in_both_cli_routes_without_inferring_pl
 }
 
 pub(super) fn kube_api_endpoints_are_not_persisted_by_either_cli_route() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     install(&s);
     let servers = ["https://192.0.2.41:6443", "https://192.0.2.42:6443"];
     let kube = s.home.join("kube.yaml");

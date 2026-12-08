@@ -85,10 +85,10 @@ fn status(f: &Fixture, id: &JobId) -> StatusResult {
 
 #[test]
 fn daemon_loss_before_attachment_keeps_a_surviving_child_and_releases_after_exit() {
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let projects = projects(&f.root, "unattached_live");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     let mut release_on_drop = ReleaseOnDrop {
         project: projects[0].clone(),
         child: None,
@@ -140,10 +140,10 @@ fn daemon_loss_before_attachment_keeps_a_surviving_child_and_releases_after_exit
 
 #[test]
 fn daemon_loss_before_attachment_recovers_an_already_exited_child_without_replay() {
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let projects = projects(&f.root, "unattached_exited");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     let mut release_on_drop = ReleaseOnDrop {
         project: projects[0].clone(),
         child: None,
@@ -208,10 +208,10 @@ fn witness_creation_failure_reports_spawn_failure_and_runs_no_child() {
 
 #[test]
 fn restart_retains_unknown_child_until_configured_grace_then_logs_release() {
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let projects = projects(&f.root, "unknown_grace");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     let mut release_on_drop = ReleaseOnDrop {
         project: projects[0].clone(),
         child: None,

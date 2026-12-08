@@ -99,6 +99,37 @@ impl MeterWorker {
         policy: SamplingPolicy,
         fence_clock: impl Fn() -> Instant + Send + Sync + 'static,
     ) -> io::Result<Self> {
+        Self::spawn(
+            source,
+            identity,
+            epoch,
+            policy,
+            fence_clock,
+            None::<fn() -> SampleHook>,
+        )
+    }
+    /// Start with the post-publication hook already installed, so the first
+    /// publication runs it too. Installing it after [`Self::start`] races the
+    /// thread's first native sample: when that sample wins, publication 1
+    /// passes without the hook and its first run waits one cadence. `hook` is
+    /// built only once the sampler is valid, before the thread exists.
+    pub fn start_hooked<S: NativeSource>(
+        source: S,
+        identity: ProcessIdentity,
+        epoch: Instant,
+        policy: SamplingPolicy,
+        hook: impl FnOnce() -> SampleHook,
+    ) -> io::Result<Self> {
+        Self::spawn(source, identity, epoch, policy, Instant::now, Some(hook))
+    }
+    fn spawn<S: NativeSource>(
+        source: S,
+        identity: ProcessIdentity,
+        epoch: Instant,
+        policy: SamplingPolicy,
+        fence_clock: impl Fn() -> Instant + Send + Sync + 'static,
+        hook: Option<impl FnOnce() -> SampleHook>,
+    ) -> io::Result<Self> {
         let sampler = Sampler::new(identity.clone()).map_err(io::Error::other)?;
         let shared = Arc::new(Shared {
             control: Mutex::new(Control::default()),
@@ -107,7 +138,7 @@ impl MeterWorker {
             published: Condvar::new(),
             epoch,
             fence_clock: Box::new(fence_clock),
-            sample_hook: Mutex::new(None),
+            sample_hook: Mutex::new(hook.map(|build| build())),
             power: Mutex::new(None),
         });
         let owned = Arc::clone(&shared);

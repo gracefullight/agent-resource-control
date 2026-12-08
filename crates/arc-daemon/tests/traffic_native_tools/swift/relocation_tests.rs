@@ -62,7 +62,13 @@ fn swift_prepared_build_tree_is_private_and_seeded_once() {
     );
     first.argv.push("--verbose".into());
     second.argv.push("--verbose".into());
-    assert_eq!(SEED_PREPARATIONS.load(Ordering::SeqCst), 4);
+    // Four trees acquired once each by this binary, and each cached tree
+    // built exactly once across every binary of the workspace run.
+    assert_eq!(
+        super::super::pool::SEED_ACQUISITIONS.load(Ordering::SeqCst),
+        4
+    );
+    assert_eq!(super::super::pool::seed_builds(&tools), [1, 1, 1, 1]);
     assert_ne!(first.project, second.project);
     let build_package = first.project.join("package path");
     let test_package = second.project.join("package path");
@@ -116,5 +122,11 @@ fn swift_prepared_build_tree_is_private_and_seeded_once() {
             job.join().unwrap();
         }
     });
-    assert_eq!(SEED_PREPARATIONS.load(Ordering::SeqCst), 4);
+    // Four trees acquired once each by this binary, and each cached tree
+    // built exactly once across every binary of the workspace run.
+    assert_eq!(
+        super::super::pool::SEED_ACQUISITIONS.load(Ordering::SeqCst),
+        4
+    );
+    assert_eq!(super::super::pool::seed_builds(&tools), [1, 1, 1, 1]);
 }

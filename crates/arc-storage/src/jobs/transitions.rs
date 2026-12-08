@@ -178,6 +178,12 @@ pub fn start(
             if job.observer != *request.observer() {
                 return Err(JobError::Conflict);
             }
+            // `now` is taken before native evidence and the writer queue; a
+            // status reconcile may commit a later observation meanwhile. The
+            // writer orders both, so keep the committed time (as traffic's
+            // `ordered_now` does) rather than reject a live observer's
+            // CLAIM/ATTACH, which refused execution (NOT_STARTED).
+            let now = now.max(job.updated_at_ms);
             match request {
                 StartRequest::Register { classification, .. } => {
                     if job.classification != *classification {

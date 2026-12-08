@@ -4,7 +4,7 @@
 use super::super::super::{
     child_watchdog, cli, instrumentation, protocol, write, Fixture, Sandbox,
 };
-use arc_ipc::jobs::{JobId, StatusRequest, OPERATION_JOB_STATUS_LOCALITY};
+use arc_ipc::jobs::{JobId, OPERATION_JOB_STATUS_LOCALITY};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -127,12 +127,13 @@ pub(super) fn row(f: &Fixture, id: &str) -> Row {
 /// The stored record through the daemon's locality status operation.
 pub(super) fn status(f: &Fixture, id: &str) -> Value {
     let job_id: JobId = serde_json::from_value(json!(id)).unwrap();
-    let response = protocol::call(
-        f,
-        OPERATION_JOB_STATUS_LOCALITY,
-        json!(StatusRequest::ById { job_id }),
+    let response = protocol::observed_status(f, OPERATION_JOB_STATUS_LOCALITY, &job_id);
+    assert_eq!(
+        response.status,
+        "ok",
+        "{response:?} error code: {:?}",
+        response.error.as_ref().map(|error| &error.code)
     );
-    assert_eq!(response.status, "ok", "{response:?}");
     response.result.unwrap()["job"].clone()
 }
 

@@ -2,18 +2,19 @@
 use super::{fs, Fixture, OwnedChild, Path, PathBuf};
 use std::{
     os::unix::process::CommandExt,
+    panic::{self, AssertUnwindSafe},
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        OnceLock,
+        Mutex, OnceLock, PoisonError,
     },
     time::Duration,
 };
 
 static SEED: OnceLock<Fixture> = OnceLock::new();
-static PREPARED: OnceLock<PathBuf> = OnceLock::new();
-static MIXED_TEST: OnceLock<PathBuf> = OnceLock::new();
-static LINEAGE_TESTS: OnceLock<[PathBuf; 2]> = OnceLock::new();
+static PREPARED: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+static MIXED_TEST: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+static LINEAGE_TESTS: OnceLock<Result<[PathBuf; 2], String>> = OnceLock::new();
 static PREPARATION_FAILED: AtomicBool = AtomicBool::new(false);
 
 struct PreparationGuard(bool);
@@ -80,8 +81,8 @@ fn seed_fixture() -> &'static Fixture {
     })
 }
 
-fn prepared() -> &'static Path {
-    PREPARED.get_or_init(|| {
+fn prepared() -> &'static PathBuf {
+    once_seed(&PREPARED, "offline Traffic Cargo seed", || {
         let fixture = seed_fixture();
         let guard = PreparationGuard::new();
         let root = fixture.root.join("seed");
@@ -126,8 +127,54 @@ pub(super) fn copy_to(path: &Path) {
     copy(prepared(), path);
 }
 
+/// Builds one seed at most once per binary, one seed build at a time.
+///
+/// Scenarios call the lazy preparer of the seed they use before they take
+/// `support::serial()`, so a seed build no longer runs while the daemon lock
+/// is held. Seed builds stay serialized against each other (`BUILD`) so they
+/// never compete for the CPU with one another under the 60 s watchdog. A
+/// failed build is recorded and re-reported, not rebuilt: it fails every
+/// scenario that uses that seed, and no other scenario waits for it.
+fn once_seed<T: Send + Sync>(
+    cell: &'static OnceLock<Result<T, String>>,
+    description: &str,
+    build: impl FnOnce() -> T,
+) -> &'static T {
+    static BUILD: Mutex<()> = Mutex::new(());
+    cell.get_or_init(|| {
+        let _one_at_a_time = BUILD.lock().unwrap_or_else(PoisonError::into_inner);
+        panic::catch_unwind(AssertUnwindSafe(build)).map_err(|payload| {
+            payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| {
+                    payload
+                        .downcast_ref::<&str>()
+                        .map(|text| (*text).to_owned())
+                })
+                .unwrap_or_else(|| "non-text panic".to_owned())
+        })
+    })
+    .as_ref()
+    .unwrap_or_else(|error| panic!("{description} failed earlier in this binary: {error}"))
+}
+
+/// Builds the mixed Cargo test seed now, before the caller takes the lock.
+pub(super) fn prepare_mixed_test() {
+    mixed_test();
+}
+
+/// Builds both lineage seeds now, before the caller takes the lock.
+pub(super) fn prepare_lineage() {
+    lineage_tests();
+}
+
 pub(super) fn copy_mixed_test_to(path: &Path) {
-    let source = MIXED_TEST.get_or_init(|| {
+    copy(mixed_test(), path);
+}
+
+fn mixed_test() -> &'static PathBuf {
+    once_seed(&MIXED_TEST, "offline mixed Cargo test seed", || {
         let root = seed_fixture().root.join("mixed-test");
         let guard = PreparationGuard::new();
         fs::create_dir_all(root.join("src")).unwrap();
@@ -151,16 +198,21 @@ fn real_cargo_barrier() {
         output(&mut cargo, "offline mixed Cargo test seed");
         guard.complete();
         root
-    });
-    copy(source, path);
+    })
 }
 
 pub(super) fn copy_lineage_to(path: &Path, parent: bool) {
-    let sources = LINEAGE_TESTS.get_or_init(|| {
+    copy(&lineage_tests()[usize::from(!parent)], path);
+}
+
+fn lineage_tests() -> &'static [PathBuf; 2] {
+    once_seed(&LINEAGE_TESTS, "offline lineage Cargo seed", || {
         let root = &seed_fixture().root;
         let guard = PreparationGuard::new();
         let sources = [
-            ("traffic_lineage_parent", r#"
+            (
+                "traffic_lineage_parent",
+                r#"
 #[test] fn parent() {
     use std::{fs::{self, OpenOptions}, io::Write, process::Command, thread, time::Duration};
     writeln!(OpenOptions::new().append(true).create(true).open(std::env::var("ROOT_MARKER").unwrap()).unwrap(), "root").unwrap();
@@ -174,24 +226,33 @@ pub(super) fn copy_lineage_to(path: &Path, parent: bool) {
     assert!(status.success(), "nested exit: {status}");
     fs::write(std::env::var("ROOT_SUCCESS").unwrap(), "success\n").unwrap();
 }
-"#),
-            ("traffic_lineage_child", r#"
+"#,
+            ),
+            (
+                "traffic_lineage_child",
+                r#"
 #[test] fn child() {
     use std::{fs::OpenOptions, io::Write, thread, time::Duration};
     writeln!(OpenOptions::new().append(true).create(true).open(std::env::var("CHILD_MARKER").unwrap()).unwrap(), "child").unwrap();
     while !std::path::Path::new(&std::env::var("CHILD_RELEASE").unwrap()).exists() { thread::sleep(Duration::from_millis(10)); }
 }
-"#),
+"#,
+            ),
         ];
         let prepared = std::thread::scope(|scope| {
             let jobs = sources.map(|(name, body)| {
                 scope.spawn(move || {
                     let project = root.join(name);
                     fs::create_dir_all(project.join("src")).unwrap();
-                    fs::write(project.join("Cargo.toml"), format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\n")).unwrap();
+                    fs::write(
+                        project.join("Cargo.toml"),
+                        format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\n"),
+                    )
+                    .unwrap();
                     fs::write(project.join("src/lib.rs"), body).unwrap();
                     let mut cargo = Command::new(env!("CARGO"));
-                    cargo.args(["test", "--offline", "--no-run"])
+                    cargo
+                        .args(["test", "--offline", "--no-run"])
                         .current_dir(&project)
                         .env("CARGO_TARGET_DIR", project.join("target"));
                     output(&mut cargo, "offline lineage Cargo seed");
@@ -202,8 +263,7 @@ pub(super) fn copy_lineage_to(path: &Path, parent: bool) {
         });
         guard.complete();
         prepared
-    });
-    copy(&sources[usize::from(!parent)], path);
+    })
 }
 
 #[test]

@@ -248,3 +248,35 @@ fn each_sample_takes_the_power_reading_on_the_same_cadence() {
     .unwrap();
     assert_eq!(first(&plain.reader()).reading, PowerReading::UNSUPPORTED);
 }
+
+/// A hook passed to `start_hooked` is in place before the thread's first
+/// native sample, so publication 1 runs it even when that sample is instant.
+/// Installed after `start`, the same hook could miss publication 1 and first
+/// run one cadence (15 s idle) later.
+#[test]
+fn a_hook_given_at_start_runs_for_the_first_publication() {
+    struct Instant0(Instant);
+    impl NativeSource for Instant0 {
+        fn sample(&mut self) -> arc_platform::NativeSample {
+            sample(self.0.elapsed().as_millis() as u64)
+        }
+        fn power(&mut self) -> arc_platform::power::PowerReading {
+            arc_platform::power::PowerReading::UNSUPPORTED
+        }
+    }
+    let epoch = Instant::now();
+    let (sent, seen) = mpsc::channel();
+    let worker = MeterWorker::start_hooked(
+        Instant0(epoch),
+        identity("1"),
+        epoch,
+        SamplingPolicy::default(),
+        || Box::new(move |snapshot: &MeterSnapshot| sent.send(snapshot.sequence).unwrap()),
+    )
+    .unwrap();
+    let first = seen
+        .recv_timeout(Duration::from_secs(60))
+        .expect("watchdog: the hook never ran");
+    assert_eq!(first, 1);
+    assert_eq!(worker.reader().snapshot().unwrap().sequence, 1);
+}

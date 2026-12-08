@@ -121,9 +121,10 @@ fn controlled_daemon_child() {
         };
         // The saturating modes keep a reader of the daemon's own Meter so the
         // child can let its startup pressure audit commit first (see
-        // `settle_pressure_audit`). The supervisor uses this Meter unchanged.
+        // `settle_pressure_audit`). The supervisor uses this Meter unchanged and
+        // replaces its no-op hook with the daemon hook (`meter_cadence::bind`).
         let settle = mode == "release" || mode == "sql" || mode == "schema" || mode == "signal";
-        let meter = settle.then(|| meter::start().expect("controlled daemon Meter"));
+        let meter = settle.then(|| meter::start(|| Box::new(|_| {})).expect("controlled daemon Meter"));
         let reader = meter.as_ref().map(arc_meter::MeterWorker::reader);
         let serving = lifecycle::supervise_with_source(
             socket.clone(), limits, Arc::clone(&metrics), worker,

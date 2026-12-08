@@ -1,5 +1,7 @@
 //! Project fair queuing through built `arcctl exec` and a real daemon
 //! (AT-TRF-08). Tools are offline stubs; the Build window is 1.
+#[path = "support/mod.rs"]
+mod coordination;
 #[path = "support/journey.rs"]
 mod journey;
 #[allow(dead_code)] // Only the admission barrier is used here.
@@ -10,6 +12,7 @@ mod phase1_fairness;
 #[allow(dead_code)] // The shared fixture also serves unrelated workloads.
 #[path = "support/runtime.rs"]
 mod runtime;
+#[path = "project_fairness/serial.rs"]
 mod support;
 
 use journey::{eventually, output_with_input, queue_state, starts, Sandbox};

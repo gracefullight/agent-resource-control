@@ -90,6 +90,19 @@ impl Lifeline {
             .env("ARC_ATTRIBUTION_LIFELINE", &self.path)
             .env("ARC_ATTRIBUTION_MEMBERS", &self.members)
     }
+    /// While paused, every member's burner stops using CPU (it keeps
+    /// recording its scan lines) until [`Lifeline::resume`].
+    pub fn pause(&self) {
+        fs::write(self.paused(), b"").unwrap();
+    }
+    pub fn resume(&self) {
+        fs::remove_file(self.paused()).unwrap();
+    }
+    fn paused(&self) -> PathBuf {
+        let mut name = self.path.clone().into_os_string();
+        name.push(".paused");
+        PathBuf::from(name)
+    }
     pub fn members(&self) -> &Path {
         &self.members
     }
@@ -209,7 +222,13 @@ pub fn daemon(f: &Fixture, socket: &str) -> crate::runtime::OwnedChild {
         .env("ARC_ATTRIBUTION_SELF_OBSERVE", f.root.join(socket))
         .env("ARC_ATTRIBUTION_WALL_SHIFT_FILE", wall_shift(f))
         // The policy's 1 s active cadence: half the wait per observed scan.
-        .env("ARC_METER_ACTIVE_1S", "1");
+        .env("ARC_METER_ACTIVE_1S", "1")
+        // The documented retention test seam (`arc-daemon/src/retention.rs`)
+        // moves the startup rollup pass, which otherwise lands on the single
+        // writer 2 s after start, out of the run: no assertion here reads a
+        // rollup, and that writer pass no longer overlaps the first tracked
+        // start's register/claim/enqueue round trips.
+        .env("ARC_RETENTION_INTERVAL_MS", "3600000");
     let scan_barrier = scan_barrier(f);
     if scan_barrier.exists() {
         command.env("ARC_ATTRIBUTION_AFTER_BASELINE_BARRIER", scan_barrier);
@@ -237,6 +256,8 @@ pub fn detach(
     lifeline
         .arm(&mut command)
         .env("ARC_ATTRIBUTION_SELF_OBSERVE", f.root.join("self.sock"))
+        // The respawn roles hold one pass around the same-PID replacement.
+        .env("ARC_ATTRIBUTION_HOLD", scan_barrier(f))
         .arg("detach")
         .arg(exe)
         .args(args)
@@ -322,16 +343,6 @@ impl Probe {
     pub fn only(&self) -> (&str, &str) {
         assert_eq!(self.classes.len(), 1, "{self:?}");
         (&self.classes[0].confidence, &self.classes[0].vendor)
-    }
-    /// The counted nanoseconds over the lines from `from` on.
-    pub fn counted_ns(&self, from: usize) -> u64 {
-        self.lines[from..]
-            .iter()
-            .map(|line| match line {
-                Line::Counted { delta_ns, .. } => *delta_ns,
-                _ => 0,
-            })
-            .sum()
     }
     pub fn cpu_ns(line: &Line) -> Option<u64> {
         match line {
@@ -442,4 +453,42 @@ pub fn cpu_seconds(identity: &ProcessIdentity) -> Option<f64> {
         .into_iter()
         .find(|p| p.identity == *identity)
         .map(|p| p.cpu_time_ns as f64 / 1e9)
+}
+
+/// Wait until `root`'s job holds the lease the scan trusts as Proven (the
+/// scan's own `managed_roots` read). Diagnosis of the `managed root` counted
+/// only Unattributed: those runs printed TRACKING_UNCERTAIN (the CLI's
+/// fail-open budget expired), so the job reached RUNNING with its recorded
+/// child, all `tree::running_job` checks, but without an ACTIVE permit. This
+/// names that state before any scan is released.
+pub fn proven_lease(db: &rusqlite::Connection, root: &ProcessIdentity) {
+    journey::eventually("the managed root's Proven lease (a tracked start)", || {
+        arc_storage::attribution::managed_roots(db)
+            .is_ok_and(|roots| roots.iter().any(|r| r.identity == *root))
+    });
+}
+
+/// One `arcctl meter summary` read, repeated only while it answers the
+/// retryable `METER_UNAVAILABLE`. Cause of that nondeterministic answer at
+/// the summary reads on a saturated host: the CLI's single 5 s exchange has
+/// no busy retry (`arc-cli/src/meter/usage.rs`) and the daemon answers
+/// `DB_BUSY` when its single writer misses the response budget while the 1 s
+/// scan keeps committing. The product's answer asks for a retry; the query
+/// is fixed, any other answer returns at once, the watchdog bounds attempts.
+pub fn meter_read(command: &mut Command, label: &str) -> std::process::Output {
+    let mut answered = None;
+    journey::eventually(
+        &format!("{label} answered without METER_UNAVAILABLE"),
+        || {
+            let output = child_watchdog::output(command, label).unwrap();
+            let retry =
+                !output.status.success() && output.stderr.starts_with(b"METER_UNAVAILABLE\n");
+            if retry {
+                eprintln!("{label}: retryable METER_UNAVAILABLE");
+            }
+            answered = (!retry).then_some(output);
+            answered.is_some()
+        },
+    );
+    answered.unwrap()
 }

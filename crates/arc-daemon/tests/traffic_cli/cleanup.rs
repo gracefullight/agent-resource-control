@@ -24,10 +24,10 @@ impl Drop for IdentityCleanup {
 
 #[test]
 fn dropping_fixture_reaps_wrapper_and_stops_cargo_and_build_script() {
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let project = projects(&f.root, "cleanup");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     install_cargo_observer(&f);
     let wrapper = spawn_observed_build(&f, &project[0], true);
     let owner = ProcessIdentity::capture(wrapper.child.id()).unwrap();
@@ -50,10 +50,10 @@ fn dropping_fixture_reaps_wrapper_and_stops_cargo_and_build_script() {
 
 #[test]
 fn interrupted_cached_launch_reaps_verified_cargo_tree() {
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let project = projects(&f.root, "cached_interrupt")[0].clone();
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     fs::remove_file(project.join("build.rs")).unwrap();
     install_cargo_observer(&f);
     let mut warm = recovery::spawn_cached_build(&f, &project, &project.join("warm.stderr"));

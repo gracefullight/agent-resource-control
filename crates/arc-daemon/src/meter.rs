@@ -9,12 +9,14 @@ use arc_meter::{MeterWorker, SamplingPolicy, SnapshotReader};
 #[path = "meter_failure_fixture.rs"]
 mod failure_fixture;
 
-pub(crate) fn start() -> Option<MeterWorker> {
+/// The post-publication `hook` is installed before the Meter thread's first
+/// native sample (`MeterWorker::start_hooked`), so publication 1 runs it too.
+pub(crate) fn start(hook: impl FnOnce() -> arc_meter::SampleHook) -> Option<MeterWorker> {
     let identity = ProcessIdentity::capture(std::process::id()).ok()?;
     let epoch = std::time::Instant::now();
     // Measurement/identity/thread failures must leave execution and admission
     // working. A missing sampler yields an explicit METER_UNAVAILABLE reply.
-    MeterWorker::start(arc_meter_source(epoch), identity, epoch, policy()).ok()
+    MeterWorker::start_hooked(arc_meter_source(epoch), identity, epoch, policy(), hook).ok()
 }
 
 /// **Test seam.** The daemon's sampling policy: the fixed default, unless

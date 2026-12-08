@@ -54,10 +54,10 @@ impl Drop for StopWatcher {
 }
 
 fn queued_with_stderr(broken: bool) {
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let project = projects(&f.root, if broken { "broken" } else { "full" });
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     let mut first = spawn_build(&f, &project[0], true);
     eventually(|| project[0].join("started").exists());
 
@@ -252,10 +252,10 @@ fn queued_child_survives_broken_stderr_without_changing_flags() {
 
 #[test]
 fn killed_queued_wrapper_does_not_leave_notice_pipe_open() {
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let project = projects(&f.root, "notice_orphan");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     let mut first = spawn_build(&f, &project[0], true);
     eventually(|| project[0].join("started").exists());
 
@@ -352,10 +352,10 @@ fn queued_cli_waits_through_real_sqlite_busy_then_starts_after_release() {
         jobs::{JobId, ProcessIdentity},
         traffic::JobRequest,
     };
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let projects = projects(&f.root, "busy");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     let mut first = spawn_build(&f, &projects[0], true);
     eventually(|| projects[0].join("started").exists());
     // Pause exactly after the persisted queue reply. No poll deadline runs

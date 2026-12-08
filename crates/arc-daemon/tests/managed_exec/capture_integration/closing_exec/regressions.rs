@@ -13,9 +13,9 @@ fn hook_status_variable(rewritten: &str) -> String {
 
 #[test]
 fn installed_hook_preserves_sh_functions_and_aliases() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let install = child_watchdog::output(
         s.command(&f, &[])
             .args(["hooks", "install", "claude", "--scope", "user"]),
@@ -78,9 +78,9 @@ fn installed_hook_preserves_sh_functions_and_aliases() {
 
 #[test]
 fn installed_hook_preserves_bash_startup_functions_aliases_and_hashed_commands() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let install = child_watchdog::output(
         s.command(&f, &[])
             .args(["hooks", "install", "claude", "--scope", "user"]),
@@ -207,9 +207,9 @@ fn installed_hook_preserves_bash_startup_functions_aliases_and_hashed_commands()
 
 #[test]
 fn installed_hook_preserves_zsh_functions_aliases_and_hashed_commands() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let install = child_watchdog::output(
         s.command(&f, &[])
             .args(["hooks", "install", "claude", "--scope", "user"]),
@@ -353,9 +353,9 @@ fn managed_sh_enforces_full_argv_byte_depth_token_and_work_budgets() {
     const INPUT_LIMIT: usize = 16_384;
     const DEPTH_LIMIT: usize = 8;
     const TOKEN_LIMIT: usize = 1_024;
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     symlink("/bin/sh", s.bin.join("sh")).unwrap();
     symlink(cli::binary("arc-exec-fixture"), s.bin.join("cargo")).unwrap();
     let key = f.root.join("budget-capture-key");

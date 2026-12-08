@@ -2,21 +2,9 @@
 use super::*;
 use std::{fs, sync::OnceLock};
 
-static SEED_ROOT: OnceLock<PathBuf> = OnceLock::new();
-static SEED: OnceLock<PathBuf> = OnceLock::new();
+static SEED: OnceLock<(String, PathBuf)> = OnceLock::new();
 #[cfg(test)]
-static SEED_PREPARATIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-extern "C" fn remove_seed() {
-    if let Some(path) = SEED_ROOT.get() {
-        if let Err(error) = fs::remove_dir_all(path) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("cannot remove CMake seed {}: {error}", path.display());
-                unsafe { libc::_exit(1) };
-            }
-        }
-    }
-}
+static SEED_ACQUISITIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub fn configure(project: &Path, command: &mut Command) {
     for cache in ["cache", "cache/clang", "tmp"] {
@@ -51,71 +39,77 @@ fn checked(mut command: Command, project: &Path) {
     );
 }
 
+/// The configured and compiled seed, built once per workspace run in the
+/// cross-process seed cache and acquired once per binary.
 fn seed(tools: &Tools) -> &Path {
-    SEED.get_or_init(|| {
-        let base = SEED_ROOT.get_or_init(|| {
-            let base = root().join(format!(
-                "target/traffic-native-tools/cmake/runtime-{}-{}",
-                std::process::id(),
-                arc_core::process_identity::random_job_id().unwrap()
-            ));
-            fs::create_dir_all(&base).unwrap();
-            assert_eq!(unsafe { libc::atexit(remove_seed) }, 0);
-            base.canonicalize().unwrap()
-        });
-        let project = base.join("seed project");
-        fs::create_dir(&project).unwrap();
-        write(
-            &project.join("CMakeLists.txt"),
-            include_str!("sources/CMakeLists.txt"),
-        );
-        write(
-            &project.join("fixture.c"),
-            include_str!("sources/fixture.c"),
-        );
-        let build = project.join("build tree");
-        let mut setup = Command::new(&tools.cmake);
-        setup
-            .arg("-S")
-            .arg(&project)
-            .arg("-B")
-            .arg(&build)
-            .args(["-G", "Unix Makefiles", "-DCMAKE_BUILD_TYPE=Debug"])
-            .arg(format!(
-                "-DCMAKE_MAKE_PROGRAM:FILEPATH={}",
-                tools.make.display()
-            ))
-            .arg(format!(
-                "-DCMAKE_C_COMPILER:FILEPATH={}",
-                tools.compiler.display()
-            ));
-        checked(setup, &project);
-        let cache = log(&build.join("CMakeCache.txt"));
-        assert!(cache.contains("CMAKE_GENERATOR:INTERNAL=Unix Makefiles"));
-        assert!(cache.contains(&format!(
-            "CMAKE_MAKE_PROGRAM:FILEPATH={}",
+    &SEED
+        .get_or_init(|| {
+            let key = super::super::seed_cache::key(&[
+                include_str!("project.rs").as_bytes(),
+                include_str!("sources/CMakeLists.txt").as_bytes(),
+                include_str!("sources/fixture.c").as_bytes(),
+                tools.receipt().to_string().as_bytes(),
+            ]);
+            let tree = super::super::seed_cache::hold("cmake", &key, "seed", |tree| {
+                build_seed(tools, tree)
+            });
+            #[cfg(test)]
+            SEED_ACQUISITIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            (key, tree.join("seed project"))
+        })
+        .1
+}
+
+fn build_seed(tools: &Tools, base: &Path) {
+    let project = base.join("seed project");
+    fs::create_dir_all(&project).unwrap();
+    write(
+        &project.join("CMakeLists.txt"),
+        include_str!("sources/CMakeLists.txt"),
+    );
+    write(
+        &project.join("fixture.c"),
+        include_str!("sources/fixture.c"),
+    );
+    let build = project.join("build tree");
+    let mut setup = Command::new(&tools.cmake);
+    setup
+        .arg("-S")
+        .arg(&project)
+        .arg("-B")
+        .arg(&build)
+        .args(["-G", "Unix Makefiles", "-DCMAKE_BUILD_TYPE=Debug"])
+        .arg(format!(
+            "-DCMAKE_MAKE_PROGRAM:FILEPATH={}",
             tools.make.display()
-        )));
-        // Prepare the actual C test dependency before either direct/managed route.
-        // This target is fixture setup, never a classified/scheduled command.
-        let mut compile = Command::new(&tools.cmake);
-        compile
-            .arg("--build")
-            .arg(&build)
-            .args(["--target", "fixture", "--parallel", "2"]);
-        checked(compile, &project);
-        assert!(
-            build.join("fixture").is_file(),
-            "native C fixture must be compiled"
-        );
-        assert!(
-            !project.join("bodies").exists(),
-            "preparation must not enter test/build barrier"
-        );
-        #[cfg(test)]
-        SEED_PREPARATIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        project
-    })
+        ))
+        .arg(format!(
+            "-DCMAKE_C_COMPILER:FILEPATH={}",
+            tools.compiler.display()
+        ));
+    checked(setup, &project);
+    let cache = log(&build.join("CMakeCache.txt"));
+    assert!(cache.contains("CMAKE_GENERATOR:INTERNAL=Unix Makefiles"));
+    assert!(cache.contains(&format!(
+        "CMAKE_MAKE_PROGRAM:FILEPATH={}",
+        tools.make.display()
+    )));
+    // Prepare the actual C test dependency before either direct/managed route.
+    // This target is fixture setup, never a classified/scheduled command.
+    let mut compile = Command::new(&tools.cmake);
+    compile
+        .arg("--build")
+        .arg(&build)
+        .args(["--target", "fixture", "--parallel", "2"]);
+    checked(compile, &project);
+    assert!(
+        build.join("fixture").is_file(),
+        "native C fixture must be compiled"
+    );
+    assert!(
+        !project.join("bodies").exists(),
+        "preparation must not enter test/build barrier"
+    );
 }
 
 pub(super) fn prewarm(tools: &Tools) {

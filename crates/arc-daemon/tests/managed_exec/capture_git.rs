@@ -1,7 +1,7 @@
 //! Offline, isolated built-CLI evidence for Git and GitHub endpoint capture.
 use super::{cli, protocol, runtime::Fixture, support};
 use arc_ipc::{
-    jobs::{JobId, ProcessIdentity, StatusRequest},
+    jobs::{JobId, ProcessIdentity},
     traffic::{JobRequest, JobResult, OPERATION_TRAFFIC_JOB},
 };
 use serde_json::{json, Value};
@@ -109,12 +109,13 @@ impl Sandbox {
 }
 fn last_record(f: &Fixture) -> Value {
     let id = cli::recent(f);
-    let response = protocol::call(
-        f,
-        arc_ipc::jobs::OPERATION_JOB_STATUS_LOCALITY,
-        json!(StatusRequest::ById { job_id: id }),
+    let response = protocol::observed_status(f, arc_ipc::jobs::OPERATION_JOB_STATUS_LOCALITY, &id);
+    assert_eq!(
+        response.status,
+        "ok",
+        "{response:?} error code: {:?}",
+        response.error.as_ref().map(|error| &error.code)
     );
-    assert_eq!(response.status, "ok", "{response:?}");
     response.result.unwrap()["job"].clone()
 }
 fn counts(f: &Fixture) -> (i64, i64, i64, i64) {

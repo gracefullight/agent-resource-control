@@ -1,19 +1,21 @@
 //! SwiftPM records absolute paths: prepare fixed trees and lease them in place.
-use super::{cleanup, projects, tools::Tools, Form};
+//! The trees live at stable paths in the cross-process seed cache, so the
+//! daemon and desktop binaries of one workspace run build each tree once.
+use super::{super::seed_cache, cleanup, projects, tools::Tools, Form};
 use std::{
-    fs, io,
+    fs::{File, OpenOptions, TryLockError},
+    io,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Condvar, Mutex, OnceLock,
-    },
+    sync::{Arc, Condvar, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
 const PER_FORM: usize = 2;
 const WAIT: Duration = Duration::from_secs(300);
-static ROOT: OnceLock<PathBuf> = OnceLock::new();
-static RETAIN_ROOT: AtomicBool = AtomicBool::new(false);
+static KEY: OnceLock<String> = OnceLock::new();
+#[cfg(test)]
+pub(super) static SEED_ACQUISITIONS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 fn for_form(tools: &Tools, form: Form) -> &'static Arc<Pool> {
     static BUILD: OnceLock<Arc<Pool>> = OnceLock::new();
     static TEST: OnceLock<Arc<Pool>> = OnceLock::new();
@@ -30,19 +32,34 @@ pub(super) fn prewarm(tools: &Tools, form: Form) {
     let _ = for_form(tools, form);
 }
 
-extern "C" fn remove_root() {
-    if RETAIN_ROOT.load(Ordering::SeqCst) {
-        eprintln!("retaining SwiftPM pool because diagnostic preservation failed");
-        return;
-    }
-    if let Some(path) = ROOT.get() {
-        if let Err(error) = fs::remove_dir_all(path) {
-            if error.kind() != io::ErrorKind::NotFound {
-                eprintln!("cannot remove SwiftPM pool {}: {error}", path.display());
-                unsafe { libc::_exit(1) };
-            }
-        }
-    }
+/// Fixture sources plus toolchain identity; one key covers all four trees.
+fn key(tools: &Tools) -> &'static str {
+    KEY.get_or_init(|| {
+        seed_cache::key(&[
+            include_str!("projects.rs").as_bytes(),
+            include_str!("sources/Body.swift.txt").as_bytes(),
+            include_str!("sources/BuildPlugin.swift.txt").as_bytes(),
+            include_str!("sources/BuildTool.swift.txt").as_bytes(),
+            include_str!("sources/FixtureTests.swift.txt").as_bytes(),
+            include_str!("sources/Package.swift.txt").as_bytes(),
+            include_str!("sources/TestPackage.swift.txt").as_bytes(),
+            tools.receipt().to_string().as_bytes(),
+        ])
+    })
+}
+
+fn member(form: Form, index: usize) -> String {
+    format!("{}-{index}", form.id())
+}
+
+/// Completed builds of every cached tree of the current key, for exact counts.
+#[cfg(test)]
+pub(super) fn seed_builds(tools: &Tools) -> Vec<u64> {
+    [Form::SwiftBuild, Form::SwiftTest]
+        .into_iter()
+        .flat_map(|form| (0..PER_FORM).map(move |index| member(form, index)))
+        .map(|member| seed_cache::builds("swift", key(tools), &member))
+        .collect()
 }
 
 struct Slot {
@@ -61,43 +78,35 @@ struct Pool {
 
 impl Pool {
     fn new(tools: &Tools, form: Form) -> Arc<Self> {
-        let root = ROOT.get_or_init(|| {
-            let root = super::super::root().join(format!(
-                "target/traffic-native-tools/swift/pool-{}-{}",
-                std::process::id(),
-                arc_core::process_identity::random_job_id().unwrap()
-            ));
-            fs::create_dir_all(&root).unwrap();
-            assert_eq!(unsafe { libc::atexit(remove_root) }, 0);
-            root.canonicalize().unwrap()
-        });
-        let slots: Vec<_> = (0..PER_FORM)
-            .map(|index| Slot {
-                form,
-                project: root.join(format!("{}-{index}", form.id())),
-                borrower: None,
-                background: false,
-                quarantined: false,
-            })
-            .collect();
-        // Each tree is prepared at its final absolute path. Independent trees
-        // compile concurrently, and no scenario may acquire a partial tree.
-        std::thread::scope(|scope| {
-            let jobs: Vec<_> = slots
-                .iter()
-                .map(|slot| {
+        let key = key(tools);
+        // Each tree is prepared at its final absolute path in the seed cache.
+        // Independent trees compile concurrently, and no scenario may acquire
+        // a partial tree: the cache publishes a tree only once it is built.
+        let slots = std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..PER_FORM)
+                .map(|index| {
                     scope.spawn(move || {
-                        super::super::timing::measure(
-                            slot.project.file_name().unwrap().to_str().unwrap(),
-                            "seed",
-                            || projects::build_tree(&slot.project, tools, slot.form),
-                        )
+                        let member = member(form, index);
+                        let project = seed_cache::hold("swift", key, &member, |tree| {
+                            super::super::timing::measure(&member, "seed", || {
+                                projects::build_tree(tree, tools, form)
+                            })
+                        });
+                        #[cfg(test)]
+                        SEED_ACQUISITIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        Slot {
+                            form,
+                            project,
+                            borrower: None,
+                            background: false,
+                            quarantined: false,
+                        }
                     })
                 })
                 .collect();
-            for job in jobs {
-                job.join().expect("SwiftPM pool preparation failed");
-            }
+            jobs.into_iter()
+                .map(|job| job.join().expect("SwiftPM pool preparation failed"))
+                .collect()
         });
         Arc::new(Self {
             slots: Mutex::new(slots),
@@ -119,7 +128,9 @@ impl Pool {
         let end = Instant::now() + WAIT;
         let mut slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
         loop {
-            if let Some(lease) = self.take(&mut slots, form, destination, project, background) {
+            if let Some(mut lease) = self.take(&mut slots, form, destination, project, background) {
+                drop(slots);
+                lease.lock_slot(end);
                 return lease;
             }
             let now = Instant::now();
@@ -176,6 +187,7 @@ impl Pool {
             index,
             project: slot.project.clone(),
             destination: destination.to_owned(),
+            slot_lock: None,
         })
     }
 }
@@ -185,9 +197,38 @@ struct Lease {
     index: usize,
     project: PathBuf,
     destination: PathBuf,
+    /// The exclusive per-slot file lease across processes; None until held.
+    slot_lock: Option<File>,
 }
 
 impl Lease {
+    /// Exclude every other process from this tree for the lease's lifetime.
+    fn lock_slot(&mut self, end: Instant) {
+        let path = seed_cache::lease_path(&self.project);
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .unwrap_or_else(|error| panic!("SwiftPM slot lease {}: {error}", path.display()));
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) => assert!(
+                    Instant::now() < end,
+                    "SwiftPM slot lease watchdog: {} is held by another process",
+                    path.display()
+                ),
+                Err(TryLockError::Error(error)) => panic!("SwiftPM slot lease: {error}"),
+            }
+            super::super::pause_between_observations();
+        }
+        self.slot_lock = Some(file);
+        // A tree reused from the cache may carry an earlier binary's
+        // observations; clear them only once this process holds the lease.
+        projects::reset_tree(&self.project).expect("reset a leased SwiftPM tree");
+    }
+
     fn preserve(&self) -> io::Result<()> {
         cleanup::capture_failure(&self.project, &self.destination)
     }
@@ -196,8 +237,19 @@ impl Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         let failed = std::thread::panicking();
-        let result = if failed { self.preserve() } else { Ok(()) }
-            .and_then(|()| projects::reset_tree(&self.project));
+        // Never touch a tree whose file lease another process still holds.
+        let result = if self.slot_lock.is_none() {
+            Ok(())
+        } else if failed {
+            self.preserve()
+        } else {
+            Ok(())
+        }
+        .and_then(|()| match self.slot_lock {
+            Some(_) => projects::reset_tree(&self.project),
+            None => Ok(()),
+        });
+        drop(self.slot_lock.take());
         let mut slots = self
             .pool
             .slots
@@ -205,8 +257,10 @@ impl Drop for Lease {
             .unwrap_or_else(|error| error.into_inner());
         let slot = &mut slots[self.index];
         if let Err(error) = result {
-            // Do not hand out a dirty tree or discard its only diagnostics.
-            RETAIN_ROOT.store(true, Ordering::SeqCst);
+            // Do not hand out a dirty tree or discard its only diagnostics:
+            // keep the cache this run, and make the next user rebuild the tree.
+            seed_cache::retain();
+            seed_cache::invalidate(&self.project);
             slot.quarantined = true;
             eprintln!(
                 "cannot preserve/reset SwiftPM lease {}: {error}",

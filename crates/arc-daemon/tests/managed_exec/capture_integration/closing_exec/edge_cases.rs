@@ -4,9 +4,9 @@ const ORIGINAL: &str = "gh workflow run build.yml";
 
 #[test]
 fn installed_hook_preserves_later_zsh_line_number_in_default_shell() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let rewritten = installed_gh_rewrite_for_trace(&s, &f);
     write(
         &s.home.join(".zshenv"),
@@ -54,9 +54,9 @@ fn environment(observation: &Value) -> std::collections::BTreeMap<String, String
 
 #[test]
 fn installed_hook_preserves_zsh_function_with_unset_underscore_and_nounset() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let rewritten = installed_gh_rewrite_for_trace(&s, &f);
     let prefix = "gh() { print -rl -- \"$?\" \"${_+x}\" \"${_-}\" \"$1\" \"$2\" \"$3\" \"$PWD\" \"$PRIVATE_ENV\"; print -u2 -- function-stderr; return 17; }; unset _; set -u; ";
     for before in ["", "false; ", "set -x; "] {
@@ -74,9 +74,9 @@ fn installed_hook_preserves_zsh_function_with_unset_underscore_and_nounset() {
 
 #[test]
 fn installed_hook_preserves_default_shell_state_after_managed_execution() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     write(
         &s.repo.join(".git/config"),
         "[remote \"origin\"]\n url = https://github.com/example/app.git\n",
@@ -108,9 +108,9 @@ fn installed_hook_preserves_default_shell_state_after_managed_execution() {
 
 #[test]
 fn installed_hook_preserves_zsh_environment_when_command_ends_with_semicolon() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     write(
         &s.repo.join(".git/config"),
         "[remote \"origin\"]\n url = https://github.com/example/app.git\n",
@@ -150,9 +150,9 @@ fn installed_hook_preserves_zsh_environment_when_command_ends_with_semicolon() {
 
 #[test]
 fn installed_hook_passes_through_zsh_script_context_when_exec_position_is_unknown() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let mut daemon = f.spawn_isolated("test");
     let rewritten = installed_gh_rewrite_for_trace(&s, &f);
     let script = s.home.join("shell-source.zsh");

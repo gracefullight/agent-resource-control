@@ -1,5 +1,6 @@
 //! Fixture-only tool/cache isolation, identical for direct and managed commands.
 use super::super::*;
+use super::seed::snapshot_build;
 use std::{
     fs::{self, File, OpenOptions},
     io::Write,
@@ -17,11 +18,7 @@ const GATE: &str = "package nativefixture\n// ";
 // Run::release supplies this line. It is a comment in the Go fixture, and the
 // replacement regular source has exactly the same bytes as the released FIFO.
 const RELEASE: &str = "export const gate: number = 42;\n";
-static BINARY_CACHE: OnceLock<PathBuf> = OnceLock::new();
-static SEED_READY: OnceLock<()> = OnceLock::new();
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
-#[cfg(test)]
-static SEED_PREPARATIONS: AtomicU64 = AtomicU64::new(0);
 
 struct Installed {
     go: PathBuf,
@@ -29,21 +26,6 @@ struct Installed {
     version: String,
     go_sha256: String,
     cargo_clippy_sha256: String,
-}
-
-extern "C" fn remove_binary_cache() {
-    if let Some(path) = BINARY_CACHE.get() {
-        if let Err(error) = fs::remove_dir_all(path) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                eprintln!(
-                    "could not remove owned Go test cache {}: {error}",
-                    path.display()
-                );
-                // A successful test process must not hide a retained build tree.
-                unsafe { libc::_exit(1) };
-            }
-        }
-    }
 }
 
 pub struct Tools {
@@ -64,7 +46,7 @@ impl RunnerTools for Tools {
         &self.shims
     }
 }
-fn output(command: &mut Command) -> String {
+pub(super) fn output(command: &mut Command) -> String {
     let result =
         super::owned::GoChild::spawn(command.stdout(Stdio::piped()).stderr(Stdio::piped()))
             .unwrap()
@@ -79,16 +61,6 @@ fn output(command: &mut Command) -> String {
 impl Tools {
     pub fn installed() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let base = BINARY_CACHE.get_or_init(|| {
-            let path = root().join(format!(
-                "target/traffic-native-tools/go/runtime-{}-{}",
-                std::process::id(),
-                arc_core::process_identity::random_job_id().unwrap()
-            ));
-            fs::create_dir_all(&path).unwrap();
-            assert_eq!(unsafe { libc::atexit(remove_binary_cache) }, 0);
-            path
-        });
         let directory = root().join(format!(
             "target/traffic-native-tools/go/case-{}-{}-{}",
             std::process::id(),
@@ -97,26 +69,21 @@ impl Tools {
         ));
         let cache = directory.join("cache");
         fs::create_dir_all(&cache).unwrap();
-        // Prepare the standard-library build once before independent cases
-        // start. Each case receives a private writable clone of that seed.
-        let mut prepared_here = false;
-        SEED_READY.get_or_init(|| {
+        let installed = INSTALLED.get_or_init(|| {
+            let probe = directory.join("probe");
             for name in ["build", "modules", "path", "tmp"] {
-                writable_cache(&cache.join(name));
+                writable_cache(&probe.join(name));
             }
-            let installed = INSTALLED.get_or_init(|| Self::probe(&cache));
-            prepare_seed(base, &cache, &installed.go);
-            prepared_here = true;
+            Self::probe(&probe)
         });
-        if !prepared_here {
-            // OnceLock publishes the complete seed before any clones start.
-            // Each destination is private, so clones need no shared lock.
-            snapshot_build(&base.join("build-seed"), &cache.join("build"));
-            for name in ["build", "modules", "path", "tmp"] {
-                writable_cache(&cache.join(name));
-            }
+        // The standard-library seed is built once per workspace run (see
+        // seed_cache); every case, the first included, receives a private
+        // writable clone. Each destination is private, so clones need no lock.
+        let seed = super::seed::prepared(&installed.go, &installed.version, &installed.go_sha256);
+        snapshot_build(&seed.build, &cache.join("build"));
+        for name in ["build", "modules", "path", "tmp"] {
+            writable_cache(&cache.join(name));
         }
-        let installed = INSTALLED.get().expect("Go seed initialized its tools");
         let shims = directory.join("observers");
         Self {
             go: installed.go.clone(),
@@ -170,58 +137,6 @@ impl Tools {
     }
 }
 
-fn prepare_seed(base: &Path, cache: &Path, go: &Path) {
-    let project = base.join("seed-project");
-    fs::create_dir_all(&project).unwrap();
-    write(
-        &project.join("go.mod"),
-        "module example.org/arc-fixture-seed\n\ngo 1.20\n",
-    );
-    write(
-        &project.join("seed_test.go"),
-        r#"package seed
-import (_ "encoding/json"; _ "fmt"; _ "io"; _ "os"; _ "os/exec"; _ "path/filepath"; _ "strconv"; _ "syscall"; "testing")
-func TestSeed(t *testing.T) {}
-"#,
-    );
-    let mut command = Command::new(go);
-    command
-        .args(["test", "-p=2", "-count=1", "."])
-        .current_dir(&project);
-    isolate(cache, &mut command);
-    output(&mut command);
-    snapshot_build(&cache.join("build"), &base.join("build-seed"));
-    fs::remove_dir_all(project).unwrap();
-    #[cfg(test)]
-    SEED_PREPARATIONS.fetch_add(1, Ordering::SeqCst);
-}
-
-fn snapshot_build(source: &Path, destination: &Path) {
-    assert!(!destination.exists(), "case build cache must be new");
-    // Clone the entire immutable tree in one APFS operation. The new tree
-    // has private inodes and keeps compiler mtimes. Other filesystems use cp.
-    let src = std::ffi::CString::new(source.as_os_str().as_bytes()).unwrap();
-    let dst = std::ffi::CString::new(destination.as_os_str().as_bytes()).unwrap();
-    if unsafe { libc::clonefile(src.as_ptr(), dst.as_ptr(), 0) } == 0 {
-        return;
-    }
-    let error = std::io::Error::last_os_error();
-    assert!(
-        matches!(
-            error.raw_os_error(),
-            Some(libc::ENOTSUP | libc::EXDEV | libc::ENOSYS)
-        ),
-        "clone Go fixture: {error}"
-    );
-    let mut command = Command::new("/bin/cp");
-    command.arg("-cR").arg(source).arg(destination);
-    let result = super::owned::fixture_output(&mut command).unwrap();
-    assert!(
-        result.status.success(),
-        "cannot copy Go build seed: {result:?}"
-    );
-}
-
 impl Drop for Tools {
     fn drop(&mut self) {
         if std::thread::panicking() {
@@ -241,7 +156,7 @@ impl Drop for Tools {
     }
 }
 
-fn isolate(cache: &Path, command: &mut Command) {
+pub(super) fn isolate(cache: &Path, command: &mut Command) {
     command
         .env("GOCACHE", cache.join("build"))
         .env("GOMODCACHE", cache.join("modules"))
@@ -478,16 +393,21 @@ mod cache_tests {
             let second = Tools::installed();
             (first.join().unwrap(), second)
         });
-        assert_eq!(SEED_PREPARATIONS.load(Ordering::SeqCst), 1);
+        // Exactly one acquisition per binary, and exactly one build of this
+        // cache key across every binary of the workspace run.
+        assert_eq!(
+            super::super::seed::SEED_ACQUISITIONS.load(Ordering::SeqCst),
+            1
+        );
+        let installed = INSTALLED.get().unwrap();
+        let seed =
+            super::super::seed::prepared(&installed.go, &installed.version, &installed.go_sha256);
+        assert_eq!(seed_cache::builds("go", &seed.key, "seed"), 1);
         assert_ne!(first.cache, second.cache);
         let marker = first.cache.join("build/case-only");
         fs::write(&marker, b"private").unwrap();
         assert!(!second.cache.join("build/case-only").exists());
-        assert!(!BINARY_CACHE
-            .get()
-            .unwrap()
-            .join("build-seed/case-only")
-            .exists());
+        assert!(!seed.build.join("case-only").exists());
         let first_root = first.directory.clone();
         let second_root = second.directory.clone();
         drop(first);

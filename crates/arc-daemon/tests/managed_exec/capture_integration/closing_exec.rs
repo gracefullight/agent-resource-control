@@ -131,9 +131,9 @@ fn installed_claude_hook_with_held_build_permit(
     continues: bool,
     startup: Option<&str>,
 ) {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     if let Some(startup) = startup {
         write(&s.home.join(".zshenv"), startup);
     }
@@ -318,9 +318,9 @@ include!("closing_exec/zsh_resolution.rs");
 
 #[test]
 fn injected_capture_delay_keeps_daemon_registration_and_child_identity() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     super::endpoints::install(&s);
     write(
         &s.repo.join(".git/config"),
@@ -364,9 +364,9 @@ fn injected_capture_delay_keeps_daemon_registration_and_child_identity() {
 
 #[test]
 fn nested_bash_startup_changes_are_unknown_in_cli_and_execution() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     super::endpoints::install(&s);
     write(
         &s.repo.join(".git/config"),
@@ -419,9 +419,9 @@ fn nested_bash_startup_changes_are_unknown_in_cli_and_execution() {
 
 #[test]
 fn actual_daemon_outage_still_runs_the_offline_child_once() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     assert!(!f.socket.exists());
     let mut command = s.command(&f, &[]);
     command.args(["exec", "--", "gh", "workflow", "run", "build.yml"]);
@@ -434,9 +434,9 @@ fn actual_daemon_outage_still_runs_the_offline_child_once() {
 
 #[test]
 fn literal_sh_child_is_local_test_on_both_production_routes() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     symlink("/bin/sh", s.bin.join("sh")).unwrap();
     symlink(cli::binary("arc-exec-fixture"), s.bin.join("cargo")).unwrap();
     let mut daemon = f.spawn_isolated("test");
@@ -462,9 +462,9 @@ fn literal_sh_child_is_local_test_on_both_production_routes() {
 
 #[test]
 fn unknown_child_runs_once_with_native_arguments_and_recorded_outcome() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     symlink(cli::binary("arc-exec-fixture"), s.bin.join("custom")).unwrap();
     let mut daemon = f.spawn_isolated("test");
     let argv = ["custom", "two words", "--literal"];

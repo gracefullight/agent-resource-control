@@ -52,12 +52,15 @@ use serde_json::Value;
 /// in its registration hour, whichever summary version the daemon serves.
 #[test]
 fn seam_direct_exec_job_is_summarized_under_vendor_none() {
-    let _serial = support::serial();
+    // Daemon-independent preparation (the sandbox's interface library
+    // compile and the legacy peer exchange, which uses its own socket) runs
+    // before the shared daemon lock, overlapping the other scenario.
     let f = Fixture::new();
     let s = Sandbox::new(&f);
     let project = s.project("project");
     legacy::assert_legacy_bytes(&f, &s, &project);
     s.stub("cargo");
+    let _serial = support::serial();
     let mut daemon = f.spawn_isolated("");
 
     let mut exec = s.arcctl(&f, &project);
@@ -121,7 +124,7 @@ fn seam_direct_exec_job_is_summarized_under_vendor_none() {
 ///   job once per hour and day, and repeating a pass changes nothing (F2).
 #[test]
 fn meter_quality_footprint_sessions_and_rollups_use_production_paths() {
-    let _serial = support::serial();
+    // The three fixture compiles start no daemon: run them before the lock.
     let f = Fixture::new();
     let s = Sandbox::new(&f);
     s.stub("cargo");
@@ -129,6 +132,7 @@ fn meter_quality_footprint_sessions_and_rollups_use_production_paths() {
     tree_fixture::compile(&f, &s);
     let gate = f.root.join("footprint-gate");
     std::fs::create_dir(&gate).unwrap();
+    let _serial = support::serial();
     let mut command = f.isolated_command("");
     command
         .env("ARC_FOOTPRINT_FIXTURE_GATE", &gate)

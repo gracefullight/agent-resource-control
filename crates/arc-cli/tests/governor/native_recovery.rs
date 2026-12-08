@@ -32,6 +32,22 @@ struct Daemon {
     process: native::OwnedChild,
     fixture: native::Fixture,
 }
+// Nondeterminism cause (loaded runs, `owned child did not exit before fixture
+// watchdog` in `stop`): retention's first tick, 2 s after start, runs the
+// sweep cadence, whose filesystem pass enters a tokio blocking thread at
+// macOS background priority (`sweep::project::priority::Background`). On a
+// saturated host that thread stayed runnable without CPU; the daemon still
+// finished its own shutdown in ms, but process exit waits for blocking tasks,
+// so it outlived the 60 s exit watchdog. No case here exercises the sweep, so
+// the documented seam moves the first tick an hour away.
+const RETENTION_INTERVAL: (&str, &str) = ("ARC_RETENTION_INTERVAL_MS", "3600000");
+fn daemon_command(fixture: &native::Fixture) -> Command {
+    let mut command = fixture.command();
+    command
+        .env("ARC_PRESSURE_CONTROL", fixture.root.join("pressure"))
+        .env(RETENTION_INTERVAL.0, RETENTION_INTERVAL.1);
+    command
+}
 impl Daemon {
     fn new() -> Self {
         let binary = std::env::current_exe()
@@ -50,10 +66,10 @@ impl Daemon {
         );
         let fixture = native::Fixture::with_binary(binary);
         fs::write(fixture.root.join("pressure"), b"Normal").unwrap();
-        let mut command = fixture.command();
-        command.env("ARC_PRESSURE_CONTROL", fixture.root.join("pressure"));
-        let mut process = native::OwnedChild::new(command.spawn().unwrap());
+        let mut process = native::OwnedChild::new(daemon_command(&fixture).spawn().unwrap());
         fixture.wait_for(&mut process, "arc-daemon ready.");
+        let fresh = Default::default();
+        super::meter_settled::first_meter_pass(&fixture.socket, &fixture.database, &fresh);
         Self { process, fixture }
     }
     fn cli(&self) -> Command {
@@ -75,8 +91,11 @@ impl Daemon {
         serde_json::from_slice(&result.stdout).unwrap()
     }
     fn rows(&self, sql: &str) -> Vec<Value> {
+        // Without a busy handler, a read that meets the live writer's lock
+        // prints `database is locked` and fails the empty-stderr check; wait
+        // for the lock as the other fixture readers do.
         let result = Command::new("/usr/bin/sqlite3")
-            .args(["-readonly", "-json"])
+            .args(["-readonly", "-json", "-cmd", ".timeout 10000"])
             .arg(&self.fixture.database)
             .arg(sql)
             .output()
@@ -103,11 +122,12 @@ impl Daemon {
             self.fixture.root.join("runtime-before-restart.json"),
         )
         .unwrap();
-        let mut command = self.fixture.command();
-        command.env("ARC_PRESSURE_CONTROL", self.fixture.root.join("pressure"));
-        self.process = native::OwnedChild::new(command.spawn().unwrap());
+        let prior = super::meter_settled::scanners(&self.fixture.database);
+        self.process = native::OwnedChild::new(daemon_command(&self.fixture).spawn().unwrap());
         self.fixture
             .wait_for(&mut self.process, "arc-daemon ready.");
+        let fixture = &self.fixture;
+        super::meter_settled::first_meter_pass(&fixture.socket, &fixture.database, &prior);
     }
     fn status(&self, id: &str) -> std::process::Output {
         let mut command = self.cli();
@@ -159,7 +179,11 @@ fn unreserved_missing_and_denied_executables_persist_spawn_failed_without_requeu
         );
         let rows = daemon.rows("SELECT l.job_id,l.outcome_kind,l.spawn_reason,l.os_code,l.child_pid,t.state FROM job_lifecycle l JOIN traffic_entries t USING(job_id)");
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0]["outcome_kind"], "SPAWN_FAILED", "{rows:?}");
+        // The CLI's stderr is a failure diagnostic only.
+        assert_eq!(
+            rows[0]["outcome_kind"], "SPAWN_FAILED",
+            "{rows:?}; cli: {result:?}"
+        );
         assert_eq!(rows[0]["spawn_reason"], reason);
         assert_eq!(rows[0]["os_code"], os_code);
         assert!(rows[0]["child_pid"].is_null());

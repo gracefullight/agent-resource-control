@@ -8,6 +8,7 @@
 //! at once when the rig writes `abort` (drop on every exit path), and every
 //! `arcctl` child is killed and reaped on drop.
 use crate::child_watchdog;
+use crate::diagnostics::Stderrs;
 use crate::policy_daemon::{eventually, Mode, PolicyDaemon};
 use crate::rows::Rows;
 use serde_json::{json, Value};
@@ -48,6 +49,7 @@ impl Drop for Launch {
 pub struct Rig {
     rows: RefCell<Rows>,
     governor_revision: Cell<u64>,
+    stderrs: Stderrs,
     pub daemon: PolicyDaemon,
 }
 
@@ -55,9 +57,16 @@ impl Rig {
     /// The pressure fixture with the explicit tuning file, the 1 s active
     /// Meter cadence and an explicit Traffic CPU budget (millicores).
     pub fn start(tuning: Value, cpu_budget: &str) -> Self {
+        // Nondeterminism cause: retention's first tick, 2 s after start, runs
+        // the sweep cadence on a tokio blocking thread at macOS background
+        // priority. On a saturated host that thread stays runnable without
+        // CPU, and the daemon's exit after SIGTERM waits for it past the 60 s
+        // stop watchdog. Nothing here exercises retention or the sweep, so
+        // the documented seam moves the first tick an hour away.
         let daemon = PolicyDaemon::prepare(Mode::Pressure)
             .with_tuning(&tuning)
             .with_env("ARC_METER_ACTIVE_1S", "1")
+            .with_env("ARC_RETENTION_INTERVAL_MS", "3600000")
             .with_env("ARC_TRAFFIC_CPU_BUDGET_MILLIS", cpu_budget);
         let root = daemon.fixture.root.display().to_string();
         fs::create_dir_all(daemon.fixture.root.join("go")).unwrap();
@@ -84,9 +93,13 @@ exit "$code"
         daemon.stub("gradle", &script);
         daemon.stub("tsc", &script);
         let daemon = daemon.start();
+        // Settle the first Meter pass before any arcctl (cause named there).
+        let (fixture, fresh) = (&daemon.fixture, Default::default());
+        crate::meter_settled::first_meter_pass(&fixture.socket, &fixture.database, &fresh);
         Self {
             rows: RefCell::new(Rows::open(&daemon)),
             governor_revision: Cell::new(0),
+            stderrs: Stderrs::default(),
             daemon,
         }
     }
@@ -105,13 +118,26 @@ exit "$code"
         args.extend_from_slice(command);
         let mut process = self.daemon.arcctl_command(&args);
         process.current_dir(project);
-        process.stdout(Stdio::null()).stderr(Stdio::null());
+        let (stderr, file) = self.stderrs.file(&self.daemon.fixture.root);
+        process.stdout(Stdio::null()).stderr(file);
         let child = process.spawn().unwrap();
-        Launch {
-            observer: child.id(),
+        let label = format!(
+            "arcctl exec {} (observer {})",
+            command.join(" "),
+            child.id()
+        );
+        self.stderrs.name(stderr, label.clone());
+        let observer = child.id();
+        let launch = Launch {
+            observer,
             child: Some(child),
-            label: format!("arcctl exec {}", command.join(" ")),
-        }
+            label,
+        };
+        // One preparation at a time (cause named in `prepared.rs`).
+        crate::prepared::settle(self, observer, &launch.label, || {
+            self.stderrs.noticed(stderr)
+        });
+        launch
     }
 
     /// Every recorded job with its lifecycle, Lane B observation and Meter
@@ -399,6 +425,8 @@ exit "$code"
 
 impl Drop for Rig {
     fn drop(&mut self) {
+        let fixture = &self.daemon.fixture;
+        self.stderrs.report(&fixture.database, &fixture.root);
         let _ = fs::write(self.daemon.fixture.root.join("abort"), b"");
     }
 }

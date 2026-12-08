@@ -1,4 +1,5 @@
 use super::*;
+use std::fs;
 use std::sync::mpsc;
 
 fn fixture() -> (PathBuf, Arc<Pool>) {

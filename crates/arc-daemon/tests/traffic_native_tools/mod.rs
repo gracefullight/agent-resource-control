@@ -9,6 +9,7 @@ mod descriptors;
 mod fixtures;
 pub mod go;
 mod scenarios;
+pub mod seed_cache;
 #[path = "../traffic_bun_scripts/mod.rs"]
 pub mod shared;
 pub mod swift;
@@ -16,7 +17,7 @@ pub mod timing;
 mod witnesses;
 
 pub use descriptors::{Form, Pair, NATIVE_FORMS, ORDERED_PAIRS};
-pub use fixtures::{observer, writable_cache};
+pub use fixtures::{observer, settled, writable_cache};
 pub use scenarios::{cargo_peer, pair};
 use serde_json::{json, Value};
 pub use shared::{
@@ -31,6 +32,30 @@ pub use witnesses::{
     entered, marker_ready, permit_history, queued, terminal, QueueWitness, ReadyWitness,
     ReleaseWitness,
 };
+
+/// The process-wide native prewarm barrier every scenario passes before it
+/// takes the daemon fixture lock.
+///
+/// Cause of the host-speed failures of registered_go_ordered_pairs,
+/// registered_go_execution_semantics and registered_cmake_ordered_pairs: a
+/// scenario held the lock while other test threads were still compiling
+/// SwiftPM seed trees and Swift direct baselines off-lock. On a saturated host
+/// the spawned CLI's REGISTER/CLAIM/ENQUEUE round trips then outran its fixed
+/// 1.8 s fail-open preparation budget, so it started the tool untracked. The
+/// product budget is unchanged: no scenario starts until every family's seed
+/// preparation (Go, CMake, both Swift pools) and the Swift baselines are done.
+/// A failed family is reported by its own scenario, which repeats preparation.
+pub fn prewarm_all() {
+    static BARRIER: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    BARRIER.get_or_init(|| {
+        let families: [fn(); 3] = [go::prewarm, cmake::prewarm, swift::prewarm_all];
+        std::thread::scope(|scope| {
+            for prewarm in families {
+                scope.spawn(move || drop(std::panic::catch_unwind(prewarm)));
+            }
+        });
+    });
+}
 
 fn finish_swift(run: &mut Run, code: i32) {
     run.release();

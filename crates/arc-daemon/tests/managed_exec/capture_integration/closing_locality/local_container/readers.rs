@@ -20,9 +20,9 @@ fn random_id() -> String {
 }
 
 pub(super) fn local_container_projection_for_earlier_peers() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let engine = LocalEngine::proven(&f, &s);
     let env = engine.env();
     let mut daemon = f.spawn_isolated("test");
@@ -162,9 +162,9 @@ pub(super) fn local_container_projection_for_earlier_peers() {
 }
 
 pub(super) fn local_container_classify_contacts_no_socket() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let engine = LocalEngine::proven(&f, &s);
     let env = engine.env();
     let mut daemon = f.spawn_isolated("test");

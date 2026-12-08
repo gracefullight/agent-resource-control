@@ -83,14 +83,21 @@ pub fn assert_envelopes(
     journey::eventually("two consecutive intervals of the outside burner", || {
         let read = readings(&fixture::probe(request).unwrap());
         // Both reads of both deltas have an interior boundary to cut at.
+        // The pair is also preceded and followed by a committed consecutive
+        // reading, so no failed pass (incidental on a loaded host, see
+        // `assert_counted_only_after_first_sighting`) is next to it: a
+        // failure's unresolved stretch starts at the last committed scan,
+        // and the one before the pair is no fresh baseline.
         pair = read
-            .windows(2)
+            .windows(4)
             .rev()
             .find(|w| {
                 w[1].previous == w[0].scan
-                    && [w[0].previous, w[0].scan, w[1].scan].iter().all(interior)
+                    && w[2].previous == w[1].scan
+                    && w[3].previous == w[2].scan
+                    && [w[1].previous, w[1].scan, w[2].scan].iter().all(interior)
             })
-            .map(|w| (w[0], w[1]));
+            .map(|w| (w[1], w[2]));
         pair.is_some()
     });
     let (first, second) = pair.unwrap();
@@ -166,7 +173,10 @@ pub fn assert_envelopes(
 
 /// `deadline` is a watchdog measured from the observed first life, not an
 /// estimate of the cycle's speed: one trip around the sequential PID
-/// allocator took 53.4 s with 16 workers on the 2026-11-25 host.
+/// allocator took 53.4 s with 16 workers on the 2026-11-25 host. When
+/// another host process took the target PID, the fixture starts a new
+/// attempt with a new first life (see `attribution.c`); the watchdog then
+/// runs again, for the same 240 s, from that life.
 ///
 /// The role's two lifetimes received one PID and were read by consecutive
 /// scans; the replacement's first reading counted nothing although its CPU
@@ -177,6 +187,9 @@ pub fn assert_same_pid_replacement(
     first_life: &ProcessIdentity,
     deadline: Instant,
 ) -> ProcessIdentity {
+    // The caller's watchdog length, from its own first life.
+    const WATCHDOG: Duration = Duration::from_secs(240);
+    let (mut first_life, mut deadline) = (first_life.clone(), deadline);
     let reused = loop {
         if let Some(value) = fs::read_to_string(dir.join("reuse"))
             .ok()
@@ -188,6 +201,15 @@ pub fn assert_same_pid_replacement(
                 _ => panic!("invalid fixture PID-reuse result: {value}"),
             };
         }
+        let current = fs::read_to_string(dir.join("respawn-1.pid"))
+            .ok()
+            .and_then(|value| value.trim().parse::<u32>().ok());
+        if let Some(pid) = current.filter(|pid| *pid != first_life.pid) {
+            // A new attempt: a still-live first life is captured as its own.
+            if let Ok(life) = ProcessIdentity::capture(pid) {
+                (first_life, deadline) = (life, Instant::now() + WATCHDOG);
+            }
+        }
         if Instant::now() >= deadline {
             // This is an observation deadline, not a child-wait watchdog.
             // Cancellation remains owned and reaped on the failure path.
@@ -197,7 +219,7 @@ pub fn assert_same_pid_replacement(
         std::thread::sleep(Duration::from_millis(5));
     };
     if !reused {
-        panic!("process_attribution: 16 workers cycled the native PID allocator, but the target PID was allocated elsewhere; the same-PID observation is missing");
+        panic!("process_attribution: 16 workers cycled the native PID allocator in every attempt, but each target PID was allocated elsewhere; the same-PID observation is missing");
     }
     let second = identity(tree::published(dir, "respawn-2.pid"));
     assert_eq!(second.pid, first_life.pid, "one PID");
@@ -211,7 +233,8 @@ pub fn assert_same_pid_replacement(
         .find_map(|line| Some((line.scan()?, Probe::cpu_ns(line)?)))
         .unwrap();
     let replacement = fixture::scanned(&fixture::observation(dir, "respawn-2"), 1);
-    let Line::First { cpu_ns, scan, .. } = &replacement.lines[0] else {
+    let first_reading = replacement.lines.iter().find(|line| line.scan().is_some());
+    let Some(Line::First { cpu_ns, scan, .. }) = first_reading else {
         panic!("the replacement's first reading was counted: {replacement:?}");
     };
     assert_eq!(
@@ -227,6 +250,39 @@ pub fn assert_same_pid_replacement(
     assert_eq!(replacement.only(), ("unattributed", ""));
     eprintln!("process_attribution: same-PID replacement observed across consecutive native scans");
     second
+}
+
+/// The first measured interval after `gap` whose consecutive predecessor and
+/// successor are both committed (each overlaps it by one scan) and that no
+/// failed interval overlaps.
+///
+/// Cause of the remaining `available ratio` failure (1 in 10 loaded runs,
+/// load average 235): an incidental writer-budget miss after recovery
+/// (see [`assert_counted_only_after_first_sighting`]) discards the baseline,
+/// and the next baseline records the stretch from the last committed scan
+/// to its own scan *end* as one failed interval (`IntervalStore::begin_at`).
+/// The first measured interval after that baseline starts at the baseline
+/// scan's start, inside the failed interval, so its window reads
+/// `failed_scan` with no ratio. Selecting only by "after `gap`, successor
+/// committed" picked exactly that interval whenever such a failure fell
+/// between `gap` and the selection. The selection is now made over the
+/// observed store: a committed predecessor means the interval's opening scan
+/// closed an interval instead of being a fresh baseline, and no stored failed
+/// interval may overlap it. A committed successor means no later failure's
+/// stretch (which starts at the last committed scan, past this end) reaches
+/// back into it. None of this depends on how fast the host is; on a loaded
+/// host the caller only waits longer for three consecutive committed scans.
+pub fn committed_after(stored: &[Stored], gap: &Stored) -> Option<Stored> {
+    let measured = || stored.iter().filter(|i| i.measured);
+    let overlaps = |a: &Stored, b: &Stored| a.start < b.end && b.start < a.end;
+    measured()
+        .filter(|m| m.start >= gap.end)
+        .find(|m| {
+            measured().any(|p| p.start < m.start && m.start < p.end)
+                && measured().any(|n| m.start < n.start && n.start < m.end)
+                && !stored.iter().any(|f| !f.measured && overlaps(f, m))
+        })
+        .cloned()
 }
 
 /// A failed pass right after two committed intervals of the outside burner.

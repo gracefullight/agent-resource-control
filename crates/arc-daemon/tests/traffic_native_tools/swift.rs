@@ -17,6 +17,17 @@ fn prewarm(form: Form) {
 
 pub use semantics::Baseline;
 
+/// The Swift share of the process-wide prewarm barrier: both seeded pools,
+/// then the four direct baselines, all before any scenario takes the lock.
+pub fn prewarm_all() {
+    std::thread::scope(|scope| {
+        let test = scope.spawn(|| prewarm(Form::SwiftTest));
+        prewarm(Form::SwiftBuild);
+        test.join().expect("Swift test trees were not prepared");
+    });
+    let _ = prepared_baselines();
+}
+
 /// Daemon-independent semantics preparation: the seeded pool and the four
 /// completed direct baselines. It never touches the daemon fixture lock.
 pub fn prepared_baselines() -> &'static [Baseline] {
@@ -63,7 +74,14 @@ fn pairs_for_form(read: Read, form: Form) {
         let tools = tools::Tools::installed();
         let receipt = tools.receipt();
         let observers = tools.observers.clone();
-        let case = Case::with_tools(descriptor.id, read, false, tools, receipt, observers);
+        let case = super::settled(Case::with_tools(
+            descriptor.id,
+            read,
+            false,
+            tools,
+            receipt,
+            observers,
+        ));
         let prepare = |name, form| {
             if matches!(form, Form::SwiftBuild | Form::SwiftTest) {
                 projects::prepare(&case.artifacts, &case.tools, name, form, true, false)

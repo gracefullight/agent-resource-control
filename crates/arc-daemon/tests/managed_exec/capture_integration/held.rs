@@ -3,9 +3,9 @@ use std::os::unix::net::UnixListener;
 
 #[test]
 fn gh_and_buildx_same_execution_bypass_held_permit_and_buildx_cli_is_metered() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     super::endpoints::install(&s);
     write(
         &s.repo.join(".git/config"),

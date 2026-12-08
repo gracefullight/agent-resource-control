@@ -246,9 +246,10 @@ fn nfr_016_install_uninstall_round_trip_keeps_every_non_arc_byte_and_running_job
     reported.as_object_mut().unwrap().remove("login_items");
     assert_eq!(reported, full);
 
-    // §7.1 items 8-9 on the initialized database.
+    // §7.1 items 8-9 on the initialized database, once the daemon's first
+    // Meter hook pass returned (a snapshot exists then; `rig::start_settled`).
     let rig = Rig {
-        daemon: rig.daemon.start(),
+        daemon: rig::start_settled(rig.daemon),
         log: rig.log,
     };
     assert_eq!(

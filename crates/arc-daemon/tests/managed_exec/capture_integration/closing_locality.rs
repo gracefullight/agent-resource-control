@@ -29,9 +29,9 @@ pub(super) fn assert_recorded_fixture_child(s: &Sandbox, job: &Value) {
 
 #[test]
 fn proven_gh_remote_is_the_same_inspected_and_executed_child() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     write(
         &s.repo.join(".git/config"),
         "[remote \"origin\"]\n url = https://github.com/example/app.git\n",
@@ -62,9 +62,9 @@ fn kubectl_without_placement_proof_stays_observed_without_starting_a_probe() {
 #[test]
 fn pnpm_literal_leaf_facts_are_captured_without_lending_unproved_facts() {
     use std::{os::unix::net::UnixDatagram, time::Duration};
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     symlink(cli::binary("arc-exec-fixture"), s.bin.join("pnpm")).unwrap();
     write(
         &s.repo.join(".git/config"),
@@ -140,9 +140,9 @@ fn pnpm_literal_leaf_facts_are_captured_without_lending_unproved_facts() {
 
 #[test]
 fn pnpm_deploy_literal_build_and_remote_ci_is_mixed_on_both_routes() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     symlink(cli::binary("arc-exec-fixture"), s.bin.join("pnpm")).unwrap();
     write(
         &s.repo.join(".git/config"),
@@ -173,9 +173,9 @@ fn pnpm_deploy_literal_build_and_remote_ci_is_mixed_on_both_routes() {
 
 #[test]
 fn proven_remote_cases_never_classify_local_on_either_route() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     super::endpoints::install(&s);
     prod_context(&s, "tcp://192.0.2.30:2376");
     write(
@@ -234,9 +234,9 @@ fn proven_remote_cases_never_classify_local_on_either_route() {
 
 #[test]
 fn ambiguous_and_local_controls_are_counted_separately() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     super::endpoints::install(&s);
     // A context name, Unix socket or remote API server is not proof of where
     // computation runs. These controls must not inherit a remote decision.
@@ -327,9 +327,9 @@ fn explicit_prod_context_takes_precedence_over_docker_host_on_both_routes() {
 
 #[test]
 fn remote_docker_and_ssh_execute_while_local_build_permit_remains_held() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     super::endpoints::install(&s);
     prod_context(&s, "tcp://192.0.2.30:2376");
     write(
@@ -410,9 +410,9 @@ fn remote_docker_and_ssh_execute_while_local_build_permit_remains_held() {
 
 #[test]
 fn proven_local_cargo_control_uses_local_build_admission_on_both_routes() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     symlink(cli::binary("arc-exec-fixture"), s.bin.join("cargo")).unwrap();
     let mut daemon = f.spawn_isolated("test");
     let before = admission_counts(&f);

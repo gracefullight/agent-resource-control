@@ -2,9 +2,9 @@ use super::*;
 
 #[test]
 fn pnpm_manifest_change_after_capture_is_observed_on_both_routes() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     symlink(cli::binary("arc-exec-fixture"), s.bin.join("pnpm")).unwrap();
     write(
         &s.repo.join(".git/config"),
@@ -36,9 +36,9 @@ fn pnpm_manifest_change_after_capture_is_observed_on_both_routes() {
 #[test]
 fn same_pc_runner_starts_a_recorded_locally_admitted_build_child() {
     use std::os::unix::fs::PermissionsExt;
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     symlink(cli::binary("arc-exec-fixture"), s.bin.join("cargo")).unwrap();
     let runner = s.repo.join("fixture-runner");
     write(

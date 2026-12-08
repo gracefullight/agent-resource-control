@@ -78,6 +78,7 @@ fn registered_swift_ordered_pairs() {
 #[cfg(target_os = "macos")]
 #[test]
 fn registered_synthetic_swift_stream_forwarding() {
+    suite::prewarm_all();
     let _serial = serialization::serial();
     suite::swift::stream_forwarding(registered);
 }

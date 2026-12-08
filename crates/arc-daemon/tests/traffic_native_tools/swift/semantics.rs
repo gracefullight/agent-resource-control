@@ -162,7 +162,14 @@ pub fn managed(read: Read, baselines: &[Baseline]) {
     let tools = Tools::installed();
     let receipt = tools.receipt();
     let observers = tools.observers.clone();
-    let case = Case::with_tools("swift-semantics", read, false, tools, receipt, observers);
+    let case = crate::suite::settled(Case::with_tools(
+        "swift-semantics",
+        read,
+        false,
+        tools,
+        receipt,
+        observers,
+    ));
     compare_each(
         baselines.iter().map(|b| (b.form, b.fail, b)).collect(),
         |form, fail, baseline| {

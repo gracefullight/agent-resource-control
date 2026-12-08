@@ -5,6 +5,7 @@ mod direct;
 mod execution;
 pub(super) mod owned;
 mod projects;
+mod seed;
 
 /// Build the immutable Go seed before acquiring the single-daemon fixture lock.
 pub fn prewarm() {

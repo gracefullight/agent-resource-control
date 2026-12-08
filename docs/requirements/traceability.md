@@ -9,6 +9,84 @@ The authoritative [SRS](ARC_SRS_2026-11-06.md) SHA-256 is `a8ef945251f9f3fd7c3e3
 The frozen [task-5 interface contract](../../.arc-verify/governor/contract.md#amendment-13-traceability-format-and-counts), [task-8 integrated receipt](../../.arc-verify/governor/integration.json) and its `task13RepairAttempt2` correction are consumed without modification. The current format requires `Complete`, `Partial`, `Pending` or `Blocked`; each primary row carries Source, one primary Phase, Status, Evidence and Cycle. Requirements and acceptance cross-references use their respective inventories. `None` always explains the unmapped obligation. Catalog IDs retain their separate inventory and related mappings.
 
 
+## test-stability integration outcome
+
+Cycle `test-stability` changes no requirement row. It runs on workspace HEAD
+`1fa8d58c` over accepted product tree
+`386193c7ee94aa837a4346001ff3070aeece828b`, and its lane and integration
+edits are not in the accepted baseline. The
+[contract](../../.arc-verify/test-stability/contract.md) records file
+ownership, the cross-process seed cache, the named nondeterminism causes and
+the measurements. Independent QA is written to
+`.arc-verify/test-stability/qa.md` by its own task.
+
+- Seed reuse: the daemon and desktop `traffic_native_tools` binaries share one
+  seed cache under `target/traffic-native-tools/seed-cache`. In the
+  workspace run of check `2026-12-07T22:28Z` the daemon binary (pid 7012)
+  built each of the four Swift trees, the Go seed and the CMake seed once
+  (`action=build`), and the desktop binary (pid 71097) reused all six
+  (`action=reuse`), as in checks `2026-12-07T16:35Z` and `17:37Z`.
+  `target/traffic-native-tools` held 0 KB afterwards; the governor Go seed
+  persisted in `target/governor-go-seed` holds 73,108 KB, inside the 500 MB
+  hygiene limit, and was reused in that run.
+- Durations: the five workspace runs recorded before this cycle took
+  1,224.6 s, 1,285.8 s, 1,209.5 s, 1,208.2 s and 1,188.4 s against the
+  1,200 s gate, and the two native binaries took 174.4-255.6 s together.
+  Check `2026-12-07T16:35Z` took 1,905.4 s because each native `settled()`
+  could wait one 15 s idle Meter cadence; the daemon now installs its Meter
+  hook before the first sample. Check `2026-12-07T17:37Z` took 1,402.8 s.
+  Check `2026-12-07T22:28Z`, the newest passing check, took 1,376.0 s
+  (under the runner's 1,500 s limit, over the 1,200 s gate); its two
+  failures passed alone. Its native binaries took 88.48 s (daemon) and
+  64.74 s (desktop), 153.22 s together; `process_attribution` 37.74 s,
+  `meter_quality` 22.92 s, `traffic_python_tests` 22.69 s and 20.54 s,
+  `traffic_bun_scripts` 30.35 s and 10.55 s, `managed_exec` 99.02 s,
+  `traffic_cli` 52.42 s, `governor` 63.16 s and 15.35 s, `policy_adaptive`
+  15.41 s, `project_fairness` 61.84 s and `daemon_bridge` 23.83 s.
+  Binaries untouched this cycle grew without a recorded host load from the
+  13:58 scoped check: `meter_readings` 15.00 to 28.36 s, `bounded` 25.26 to
+  31.27 s and `traffic_policy` 23.09 to 26.81 s. The governor seed cut
+  measured locally (warm median 67.0 to 56.1 s); of the daemon-binary cuts
+  the runner confirms `project_fairness` and `daemon_bridge`, not
+  `traffic_cli`. Neither the 1,000 s target nor the 1,200 s gate is claimed.
+- Nondeterminism: the native-tool `settled()` wait and the governor
+  `first_meter_pass` wait return only after a strictly later Meter
+  `sequence` or an `attribution_frontier` row, each under a 60 s watchdog.
+  Loaded runs of 10 on the final code: `governor` 10/10 (0/9 before) and
+  `native_process_attribution_separates_proven_estimated_and_unattributed`
+  10/10 (2/10 before). `policy_adaptive` (10/10 at HEAD, 9/10 for Lane B)
+  scored 10/10 under the fixed burner recipe alone (median about 19.3 s,
+  load 8-51) and 8/10 at load 126-252 from unrelated host work.
+  `policy_adaptive/prepared.rs` serialises sibling CLI preparations, which
+  removes that cause at the recipe load. At roughly 15-30 runnable
+  processes per core a single starved CLI can still exceed the product's
+  fixed 1.8 s fail-open budget, which stays unchanged, so that residual
+  host-speed dependence is not claimed removed. The two failures exposed by
+  the hook order, `lifecycle_tests` (late DB_BUSY frames) and
+  `setup_lifecycle` (snapshot during the first hook pass), went from 8/10
+  and 0/10 to 10/10 each. `reaper_global_off` failed in three runner checks
+  because a concurrent status reconcile made the daemon reject a live
+  wrapper's CLAIM (`NOT_STARTED`); 30/30 loaded runs pass after the fix.
+  At check `22:28Z` one `managed_exec` status read got the daemon's
+  by-design DB_BUSY reply; such reads now ask again only on DB_BUSY under a
+  60 s watchdog. `sweep_global_off` failed once there and passed alone; it
+  is recorded.
+- Product code: `crates/arc-daemon/src/main.rs` bounds the runtime's
+  blocking-pool wait at exit with the shutdown budget;
+  `arc_meter::MeterWorker::start_hooked` lets the daemon install its Meter
+  hook before the first sample; and `arc_storage::jobs::start` orders a
+  CLAIM or ATTACH after a later committed observation instead of rejecting
+  it, as the traffic path already does. All three keep fail-open behaviour,
+  and the third restores it.
+- Later checks: on the final code the runner's check `2026-12-08T00:10Z`
+  passed `cargo test --workspace --no-fail-fast` outright in 1,455.0 s.
+  After the port to `main`, the run of `2026-12-08T01:12Z` passed outright
+  as well: 4,178 tests, none failed, 1,548.9 s in the test binaries, at
+  load averages of 18 before and 50 after from unrelated host work. Both
+  are over the 1,200 s gate, so it is still not claimed.
+- Row and summary counts are unchanged. No customer, performance or revenue
+  effect is claimed.
+
 ## Switch catalogue integration outcome
 
 Cycle `switch-catalogue` finishes the SRS §15.5 global switch catalogue and
@@ -383,6 +461,8 @@ changing any row status above:
   the open are unchanged. Measured on this host: the binary was 23.2 s at
   the accepted baseline, so this is pre-existing cost, not a Phase 4
   regression.
+  These are historical figures; the current workspace and per-binary
+  measurements are in the [test-stability outcome](#test-stability-integration-outcome).
 
 Integration attempt 5 addressed the duration gate again (1208.2 s against
 1200 s; run-to-run noise had absorbed attempt 4's saving). Row statuses
@@ -618,6 +698,9 @@ The durations below come from separate runner runs.
 | Desktop Bun | 66.17 s | 29.03 s |
 | Daemon Python | 22.50 s | 21.11 s |
 | Desktop Python | 37.17 s | 19.86 s |
+
+These receipts are historical. The test-stability cycle's measurements are
+recorded in the [test-stability outcome](#test-stability-integration-outcome).
 
 The locked offline Cargo preflight and daemon/CLI build passed in this
 workspace. The extended `policy_fair_turn` passed in 12.68 s and 11.37 s.

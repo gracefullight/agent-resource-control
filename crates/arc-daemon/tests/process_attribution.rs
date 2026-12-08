@@ -76,6 +76,8 @@ fn seam_composed_meter_cadence_still_samples_the_managed_job_tree() {
 /// observes only itself and belongs to an owned, reaped process set.
 #[test]
 fn native_process_attribution_separates_proven_estimated_and_unattributed() {
+    // Every fixture compile in this binary runs under the lock, so none
+    // overlaps another test's tracked start of a managed command.
     let _serial = target_serial::acquire();
     let started_ms = now_ms();
     let f = Fixture::new();
@@ -91,6 +93,8 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
     // (d) first: its PID cycle runs while the other phases proceed.
     let respawn_dir = tree::directory(&f, "respawn");
     let respawn_args = [Path::new("respawn"), &respawn_dir, &programs.burner];
+    // Its forking cycle waits until the managed job is RUNNING (attribution.c).
+    std::fs::write(respawn_dir.join("hold-cycle"), b"").unwrap();
     fixture::detach(
         &f,
         &s,
@@ -102,7 +106,6 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
     );
     let respawner = identity(tree::published(&respawn_dir, "respawner.pid"));
     let first_life = identity(tree::published(&respawn_dir, "respawn-1.pid"));
-    let reuse_deadline = std::time::Instant::now() + Duration::from_secs(240);
 
     let installed = hook::Vendor::Claude.install(&f, &s, &project);
     let event = hook::claude_event(&project, "cargo build");
@@ -123,11 +126,15 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
     let root = identity(tree::published(&managed_dir, "root.pid"));
     let child = identity(tree::published(&managed_dir, "child.pid"));
     let job = tree::running_job(&db, u64::from(root.pid));
+    fixture::proven_lease(&db, &root);
     let observer = phases::observer_with_sent_target(&f, &root);
     let vendor: Option<String> = db
         .query_row("SELECT vendor FROM jobs WHERE id=?1", [&job], |r| r.get(0))
         .unwrap();
     assert_eq!(vendor.as_deref(), Some("claude-code"));
+    // Tracked: the PID cycle may now load the host; its watchdog starts here.
+    std::fs::remove_file(respawn_dir.join("hold-cycle")).unwrap();
+    let reuse_deadline = std::time::Instant::now() + Duration::from_secs(240);
     // (b) An agent-named executable outside ARC starts a burner.
     let agent_dir = tree::directory(&f, "agent");
     let burn_args = [Path::new("agent"), &agent_dir, &programs.burner];
@@ -213,7 +220,7 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
 
     // A recorded child identity that no longer names the live root proves
     // nothing: root and descendant leave Proven until it is restored.
-    let (token, _) = tree::recycle(&mut db, &job);
+    let token = lease::recycle(&mut db, &job);
     let before: Vec<_> = requests[..2]
         .iter()
         .map(|r| fixture::probe(r).unwrap())
@@ -244,7 +251,7 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
         .map(|r| fixture::probe(r).unwrap())
         .collect();
     let run_to = now_ms() + 1;
-    let run = attribution(&f, &s, &project, started_ms, run_to);
+    let run = attribution_now(&f, &s, &project, &store, started_ms, run_to);
     assert!(run.window.scans >= 2);
     assert!(run.window.first_scan_ms.unwrap() >= started_ms);
     assert!(run.window.last_scan_ms.unwrap() <= run_to);
@@ -258,9 +265,8 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
     assert!(group(&run.estimated, "claude-code") + ROUNDING >= probes[2].total());
     assert!(group(&run.estimated, "codex") + ROUNDING >= probes[4].total());
     assert!(run.unattributed.value.unwrap() + ROUNDING >= probes[3].total());
-    assert_own_ratio(&run);
-    assert_matches_store(&run, &store);
-    assert_default_vendor_summary(&f, &s, &project, &store);
+    assert_ratio_or_failure(&run, &requests[3]);
+    assert_default_vendor_summary(&f, &s, &project, &store, &requests[3]);
     // Missing samples: a window before the daemon ran is unavailable, not 0.
     let early = attribution(
         &f,
@@ -368,13 +374,7 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
         resolved = stored
             .iter()
             .position(|i| !i.measured && i.scanner != old_scanner)
-            .filter(|&at| {
-                stored[at + 1..]
-                    .iter()
-                    .filter(|i| i.measured && i.start >= stored[at].end)
-                    .count()
-                    >= 2
-            })
+            .filter(|&at| phases::committed_after(&stored, &stored[at]).is_some())
             .map(|at| (stored[at].clone(), stored.clone()));
         resolved.is_some()
     });
@@ -387,15 +387,12 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
     assert_eq!(
         stored
             .iter()
-            .filter(|i| !i.measured && i.scanner != old_scanner)
+            .filter(|i| !i.measured && i.scanner != old_scanner && i.start < restarted_ms)
             .count(),
         1,
         "one failed interval resolves the restart: {stored:?}"
     );
-    let after = stored
-        .iter()
-        .find(|i| i.measured && i.start >= gap.end)
-        .unwrap();
+    let after = phases::committed_after(&stored, &gap).unwrap();
     let after_window = (after.start, after.end);
     let across = attribution(&f, &s, &project, failure.earlier.interval.0, after.end);
     assert_eq!(
@@ -453,7 +450,7 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
     // The whole run including the gap: values are lower bounds of every
     // measured interval, the ratio is unavailable, and Proven is at most
     // what wait4 charged to the two managed jobs.
-    let whole = attribution(&f, &s, &project, started_ms, now_ms() + 1);
+    let whole = attribution_now(&f, &s, &project, &store, started_ms, now_ms() + 1);
     assert_eq!(whole.unattributed_ratio.value, None);
     assert_eq!(
         whole.unattributed_ratio.reason.as_deref(),
@@ -477,7 +474,6 @@ fn native_process_attribution_separates_proven_estimated_and_unattributed() {
     assert!(group(&whole.estimated, "claude-code") + ROUNDING >= finals[2].total());
     assert!(group(&whole.estimated, "codex") + ROUNDING >= finals[4].total());
     assert!(whole.unattributed.value.unwrap() + ROUNDING >= finals[3].total());
-    assert_matches_store(&whole, &store);
 
     assert_aggregates_only(&f, &s, &project, &store);
     drop(reaped);

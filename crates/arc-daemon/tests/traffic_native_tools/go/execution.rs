@@ -7,7 +7,9 @@ fn case(name: &str, read: Read) -> Case<Tools> {
     let tools = Tools::installed();
     let receipt = tools.receipt();
     let observers = tools.observers();
-    Case::with_tools(name, read, false, tools, receipt, observers)
+    settled(Case::with_tools(
+        name, read, false, tools, receipt, observers,
+    ))
 }
 
 pub fn semantics(read: Read) {

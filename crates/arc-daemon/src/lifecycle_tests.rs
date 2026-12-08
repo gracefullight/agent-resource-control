@@ -339,7 +339,29 @@ fn signal_case(signal: libc::c_int, name: &str) {
         assert_eq!(report[key], true, "{key}: {report}");
     }
     assert_eq!(report["metrics"]["db_timeouts"], 0);
-    assert_eq!(report["metrics"]["frames_completed"], 3);
+    // Cause of 4-6 frames under load: shutdown calls `worker.begin_shutdown()`
+    // before `handlers.shutdown()` aborts the handlers (lifecycle.rs), so the
+    // held and queued diagnostics fail with `Stopping` (the gate polls every
+    // 5 ms) and a handler scheduled before the abort writes DB_BUSY. This race
+    // predates the Meter hook order. A counted frame is a complete write into
+    // a socket held here, so the exact count is 3 (arcctl, health, barrier)
+    // plus the late replies read now: the child exited, so each read ends at
+    // once (60 s socket watchdog). The stalled header and body get none.
+    let ([first, second], none) = (queued, "(no reply)");
+    let ids = ["slow", "queued", "queued", none, none];
+    let mut late = 0;
+    for (id, mut stream) in ids.into_iter().zip([doctor, first, second, header, body]) {
+        let Ok(reply) = arc_ipc::read_response(&mut stream) else {
+            continue;
+        };
+        let code = reply.error.map(|error| error.code);
+        assert_eq!(
+            (reply.request_id.as_str(), code.as_deref()),
+            (id, Some("DB_BUSY"))
+        );
+        late += 1;
+    }
+    assert_eq!(report["metrics"]["frames_completed"], 3 + late);
     assert!(
         report["metrics"]["request_body_bytes"]["high_water"]
             .as_u64()

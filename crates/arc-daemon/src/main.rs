@@ -40,8 +40,25 @@ mod entry;
 #[cfg(test)]
 use entry::prepare_instance;
 
-#[tokio::main(worker_threads = 2)]
-async fn main() -> std::process::ExitCode {
+fn main() -> std::process::ExitCode {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("Failed building the Runtime");
+    let code = runtime.block_on(serve());
+    // The resident shutdown above already ran within its own deadline. A
+    // cadence Sweeper walk on the blocking pool runs at Darwin background
+    // priority (`sweep::project::priority`), which a saturated host can
+    // starve indefinitely; dropping the runtime waited for it, so SIGTERM
+    // left the process running (observed past a 60 s watchdog). Its work is
+    // the same as at a crash, which the GC ledger already recovers, so wait
+    // at most one shutdown budget for blocking work, then exit.
+    runtime.shutdown_timeout(limits::RuntimeLimits::default().shutdown_timeout);
+    code
+}
+
+async fn serve() -> std::process::ExitCode {
     if std::env::args_os().nth(1).as_deref() == Some("--build-identity".as_ref()) {
         println!("{}", env!("ARC_DAEMON_BUILD_IDENTITY"));
         return std::process::ExitCode::SUCCESS;

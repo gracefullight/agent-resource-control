@@ -6,10 +6,10 @@ fn replay_forged_lineage_cancellation_and_spawn_failure_preserve_one_permit() {
         jobs::{JobId, ProcessIdentity},
         traffic::{JobRequest, JobResult, LineageContext},
     };
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let projects = projects(&f.root, "replay");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     let mut first = spawn_build(&f, &projects[0], true);
     eventually(|| {
         projects[0].join("started").exists()
@@ -295,10 +295,10 @@ fn queued_nested_cli_rechecks_ancestry_and_reuses_active_lineage() {
 
 #[test]
 fn nested_real_cargo_reuses_lineage_and_restart_keeps_the_active_child() {
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let projects = projects(&f.root, "nested");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     fs::write(
         projects[0].join("build.rs"),
         r#"
@@ -360,10 +360,10 @@ fn main() {
 #[test]
 fn restart_recovers_gone_owner_and_child_without_replaying_work() {
     use arc_core::process_identity::{probe_live, IdentityStatus, ProcessIdentity};
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let projects = projects(&f.root, "recover");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     let mut wrapper = spawn_build(&f, &projects[0], true);
     eventually(|| {
         projects[0].join("started").exists()

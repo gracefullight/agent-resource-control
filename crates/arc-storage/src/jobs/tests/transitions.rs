@@ -218,3 +218,43 @@ fn native_zombie_identity_is_not_accepted_as_a_live_observer() {
     );
     assert!(get(&c, &id(1)).unwrap().is_none());
 }
+
+/// A status reconcile can commit a later observation between a CLAIM's or
+/// ATTACH's evidence time and its turn on the single writer. The writer
+/// orders the two, so the transition keeps the committed time instead of
+/// rejecting a live observer (which refused execution: NOT_STARTED).
+#[test]
+fn a_later_committed_observation_does_not_reject_claim_or_attach() {
+    let db = Database::new();
+    let mut c = db.open();
+    let registered = mutate(&mut c, &register(1), 100).job;
+    let observed = super::observe(&registered, 150);
+    assert!(matches!(
+        super::apply_observation(&mut c, &observed),
+        Ok(super::ReconcileResult::Applied(_))
+    ));
+    let claim = StartRequest::Claim {
+        job_id: id(1),
+        observer: observer(),
+    };
+    let launching = mutate(&mut c, &claim, 120);
+    assert_eq!(launching.disposition, StartDisposition::Applied);
+    assert_eq!(launching.job.phase, Phase::Launching);
+    assert_eq!(launching.job.launch_claimed_at_ms, Some(150));
+    assert_eq!(launching.job.updated_at_ms, 150);
+    let observed = super::observe(&launching.job, 200);
+    assert!(matches!(
+        super::apply_observation(&mut c, &observed),
+        Ok(super::ReconcileResult::Applied(_))
+    ));
+    let attach = StartRequest::Attach {
+        job_id: id(1),
+        observer: observer(),
+        child: observer(),
+    };
+    let running = mutate(&mut c, &attach, 170);
+    assert_eq!(running.job.phase, Phase::Running);
+    assert_eq!(running.job.updated_at_ms, 200);
+    assert_eq!(running.job.child_verified_at_ms, Some(200));
+    assert_eq!(get(&c, &id(1)).unwrap().unwrap(), running.job);
+}

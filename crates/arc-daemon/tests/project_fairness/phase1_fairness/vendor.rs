@@ -1,6 +1,10 @@
 use super::super::*;
 use super::common::*;
 
+/// Wrappers spawned together, and parallel hook threads; the same bound as
+/// the cancellation batches, well inside the CLI's fail-open budget.
+const ENQUEUE_BATCH: usize = super::super::cancellation::BATCH;
+
 struct Earlier {
     child: Owned,
     name: String,
@@ -42,19 +46,51 @@ fn scenario(same_project: bool) {
     );
     let mut hold = running(&db, &mut holder, &hold_listener, &f, "vendor-holder");
 
+    // Test time: the 100 installed-hook passes and enqueues were sequential,
+    // about a third of this scenario's time in hook processes. Each hook
+    // response depends only on its own event and the daemon's unchanged
+    // switch state, and every response is still checked by `returned_command`;
+    // the hooks now run in ENQUEUE_BATCH parallel threads before the
+    // enqueues. No assertion here depends on the order among the A jobs, so
+    // each batch of wrappers is spawned together and every wrapper is then
+    // observed QUEUED, with no start, before the next batch and before B.
+    let names: Vec<String> = (0..100).map(|index| format!("vendor-a-{index}")).collect();
+    let hooks: Vec<String> = std::thread::scope(|scope| {
+        let workers: Vec<_> = names
+            .chunks(names.len().div_ceil(ENQUEUE_BATCH))
+            .map(|chunk| {
+                let (f, s, a, claude) = (&f, &s, &a, &claude);
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|name| claude_command(f, s, a, claude, "build", name))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap())
+            .collect()
+    });
+    let jobs: Vec<_> = names.iter().zip(&hooks).collect();
     let mut earlier = Vec::new();
-    for index in 0..100 {
-        let name = format!("vendor-a-{index}");
-        let hook = claude_command(&f, &s, &a, &claude, "build", &name);
-        let (path, listener) = listener(&f, &name);
-        let mut child = spawn(&f, &s, &a, &name, "build", Some(&hook), Some(&path));
-        queued(&db, &mut child, &f, &name);
-        earlier.push(Earlier {
-            child,
-            name,
-            listener,
-            completed: false,
-        });
+    for batch in jobs.chunks(ENQUEUE_BATCH) {
+        let mut spawned = Vec::new();
+        for &(name, hook) in batch {
+            let (path, listener) = listener(&f, name);
+            let child = spawn(&f, &s, &a, name, "build", Some(hook), Some(&path));
+            spawned.push((child, name.clone(), listener));
+        }
+        for (mut child, name, listener) in spawned {
+            queued(&db, &mut child, &f, &name);
+            earlier.push(Earlier {
+                child,
+                name,
+                listener,
+                completed: false,
+            });
+        }
     }
     let (other_path, other_listener) = listener(&f, "vendor-b");
     let mut event = super::hook::Vendor::Cursor.recorded();

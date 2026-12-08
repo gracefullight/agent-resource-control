@@ -112,6 +112,7 @@ fn finish_job(child: &mut BuildChild, path: &Path) -> (i32, String, u128) {
 }
 
 fn run_case(first: usize, managed: bool) {
+    performance_fixture::prepare_mixed_test();
     let _serial = support::serial();
     let fixture = Fixture::new();
     let mut daemon = fixture.spawn("test");

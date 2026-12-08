@@ -188,7 +188,23 @@ impl OwnedTree {
     }
 
     pub(super) fn wait_with_output_for(&mut self, timeout: Duration) -> io::Result<Output> {
-        let result = self.wait_inner(timeout);
+        self.wait_with(timeout, None)
+    }
+
+    /// A preparation watchdog that never fires before `floor`, and after it
+    /// only once `idle` passed without progress: no new output and no change
+    /// in the CPU time of the observed tree. A build that keeps compiling on
+    /// a slow host is never cut off, and a real hang is still reported.
+    pub(super) fn wait_with_output_while_progressing(
+        &mut self,
+        floor: Duration,
+        idle: Duration,
+    ) -> io::Result<Output> {
+        self.wait_with(floor, Some(idle))
+    }
+
+    fn wait_with(&mut self, timeout: Duration, idle: Option<Duration>) -> io::Result<Output> {
+        let result = self.wait_inner(timeout, idle);
         match (result, self.cleanup()) {
             (Ok(output), Ok(())) => Ok(output),
             (Err(error), Ok(())) => Err(error),
@@ -198,7 +214,22 @@ impl OwnedTree {
         }
     }
 
-    fn wait_inner(&mut self, timeout: Duration) -> io::Result<Output> {
+    /// Summed CPU time (ns) of the live observed tree; a progress signal only.
+    fn tree_cpu(&self) -> u64 {
+        let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+        let cpu = |pid: u32| {
+            let mut task: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+            let pointer = (&mut task as *mut libc::proc_taskinfo).cast();
+            let read = unsafe {
+                libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTASKINFO, 0, pointer, size)
+            };
+            (read == size).then(|| task.pti_total_user + task.pti_total_system)
+        };
+        let tree = self.snapshot().unwrap_or_default();
+        tree.iter().filter_map(|process| cpu(process.pid)).sum()
+    }
+
+    fn wait_inner(&mut self, timeout: Duration, idle: Option<Duration>) -> io::Result<Output> {
         fn nonblocking(pipe: &Option<impl AsRawFd>) -> io::Result<()> {
             if let Some(pipe) = pipe {
                 let fd = pipe.as_raw_fd();
@@ -239,10 +270,20 @@ impl OwnedTree {
         nonblocking(&out)?;
         nonblocking(&err)?;
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        let deadline = Instant::now() + timeout;
+        let mut deadline = Instant::now() + timeout;
+        let (mut progress, mut probe) = ((0, 0), Instant::now());
         loop {
             drain(&mut out, &mut stdout)?;
             drain(&mut err, &mut stderr)?;
+            if let Some(idle) = idle.filter(|_| Instant::now() >= probe) {
+                probe = Instant::now() + Duration::from_secs(1);
+                let current = (stdout.len() + stderr.len(), self.tree_cpu());
+                if current != progress {
+                    progress = current;
+                    // The deadline only ever moves later than `timeout`.
+                    deadline = deadline.max(Instant::now() + idle);
+                }
+            }
             if self.has_exited()? && out.is_none() && err.is_none() {
                 self.cleanup()?;
                 return Ok(Output {

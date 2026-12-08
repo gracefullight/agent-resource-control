@@ -8,8 +8,6 @@ use std::{
 };
 pub const VALUE: &str = "literal $HOME ' value 日本語";
 pub const INPUT: &[u8] = b"stdin\0native bytes\n";
-#[cfg(test)]
-static SEED_PREPARATIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub(super) fn build_tree(project: &Path, tools: &Tools, form: Form) {
     assert!(!project.exists(), "SwiftPM pool tree must be new");
@@ -48,8 +46,6 @@ pub(super) fn build_tree(project: &Path, tools: &Tools, form: Form) {
         "offline SwiftPM preparation {description}: {output:?}"
     );
     reset_tree(project).expect("reset SwiftPM preparation observations");
-    #[cfg(test)]
-    SEED_PREPARATIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// Restore scenario-owned observations, leaving the path-bound products in place.

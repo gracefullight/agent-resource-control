@@ -12,10 +12,10 @@ fn status(f: &Fixture, id: &JobId) -> StatusResult {
 
 #[test]
 fn status_reconciles_a_dead_queued_owner_without_an_admission() {
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let projects = projects(&f.root, "status_dead_queue");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     let mut first = spawn_build(&f, &projects[0], true);
     eventually(|| projects[0].join("started").exists());
     let mut second = spawn_build(&f, &projects[1], true);
@@ -104,10 +104,10 @@ fn status_reports_unattached_grant_as_unconfirmed_and_keeps_the_permit() {
 #[test]
 fn status_recovers_exited_owner_and_child_without_an_admission() {
     use arc_core::process_identity::{probe_live, IdentityStatus};
-    let _serial = support::serial();
     let f = Fixture::new();
-    let mut daemon = f.spawn("test");
     let project = projects(&f.root, "status_recovery");
+    let _serial = support::serial();
+    let mut daemon = f.spawn("test");
     let mut wrapper = spawn_build(&f, &project[0], true);
     eventually(|| {
         project[0].join("started").exists()

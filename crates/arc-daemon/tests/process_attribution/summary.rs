@@ -3,12 +3,13 @@
 use crate::{
     fixture::{Line, Probe},
     journey::{self, Sandbox},
-    runtime::{child_watchdog, Fixture},
+    runtime::Fixture,
 };
 use arc_core::{
     job_meter::{JobMeterSummary, SummaryAccounting},
     process_identity::ProcessIdentity,
 };
+use arc_ipc::meter::quality::Availability;
 use arc_ipc::{
     jobs::usage::Vendor,
     meter::{attribution::AttributionSection, job_tree::SUMMARY_KEY},
@@ -37,7 +38,7 @@ pub fn identity(pid: u64) -> ProcessIdentity {
 
 /// The attribution section of `arcctl meter summary --by vendor ... --json`.
 pub fn attribution(f: &Fixture, s: &Sandbox, cwd: &Path, from: u64, to: u64) -> AttributionSection {
-    let output = child_watchdog::output(
+    let output = crate::fixture::meter_read(
         s.arcctl(f, cwd).args([
             "meter",
             "summary",
@@ -52,8 +53,7 @@ pub fn attribution(f: &Fixture, s: &Sandbox, cwd: &Path, from: u64, to: u64) -> 
             "--json",
         ]),
         "arcctl meter summary",
-    )
-    .unwrap();
+    );
     assert!(output.status.success(), "{output:?}");
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     // Unattributed CPU is never a vendor group of the job summary.
@@ -72,14 +72,22 @@ pub fn attribution(f: &Fixture, s: &Sandbox, cwd: &Path, from: u64, to: u64) -> 
 }
 
 /// The abbreviated vendor command uses one captured end and a 24-hour window.
-pub fn assert_default_vendor_summary(f: &Fixture, s: &Sandbox, cwd: &Path, store: &IntervalStore) {
+pub fn assert_default_vendor_summary(
+    f: &Fixture,
+    s: &Sandbox,
+    cwd: &Path,
+    store: &IntervalStore,
+    witness: &Path,
+) {
     let before = now_ms();
-    let output = child_watchdog::output(
+    // Every interval of this test lies inside the 24-hour window, and one
+    // that ended before `before` was committed before the CLI ran.
+    let floor = stored(store, 0, before).0;
+    let output = crate::fixture::meter_read(
         s.arcctl(f, cwd)
             .args(["meter", "summary", "--by", "vendor", "--json"]),
         "default vendor summary",
-    )
-    .unwrap();
+    );
     let after = now_ms();
     assert!(output.status.success(), "{output:?}");
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -96,20 +104,19 @@ pub fn assert_default_vendor_summary(f: &Fixture, s: &Sandbox, cwd: &Path, store
         "{section:?}"
     );
     assert_eq!((section.window.from_ms, section.window.to_ms), (from, to));
-    assert_own_ratio(&section);
-    assert_matches_store(&section, store);
+    assert_ratio_or_failure(&section, witness);
+    assert_matches_snapshot(&section, store, floor);
 }
 
 /// The job's v1 waited CPU (`wait4` of the managed root), once recorded.
 pub fn waited_cpu(f: &Fixture, s: &Sandbox, cwd: &Path, job: &str) -> f64 {
     let mut waited = None;
     journey::eventually("recorded waited job report", || {
-        let output = child_watchdog::output(
+        let output = crate::fixture::meter_read(
             s.arcctl(f, cwd)
                 .args(["meter", "summary", "--job", job, "--json"]),
             "meter summary --job",
-        )
-        .unwrap();
+        );
         assert!(output.status.success(), "{output:?}");
         let mut value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         value.as_object_mut().unwrap().remove(SUMMARY_KEY);
@@ -177,12 +184,22 @@ pub fn sealed(store: &IntervalStore, scanner: &str) -> Option<bool> {
 /// Per-class sums recomputed from the store for the measured intervals
 /// wholly inside `[from, to)`, with their count.
 pub fn stored(store: &IntervalStore, from: u64, to: u64) -> (u64, Vec<(String, String, f64)>) {
+    stored_through(store, from, to, i64::MAX)
+}
+
+/// [`stored`] over the intervals committed up to row `last_id` only.
+fn stored_through(
+    store: &IntervalStore,
+    from: u64,
+    to: u64,
+    last_id: i64,
+) -> (u64, Vec<(String, String, f64)>) {
     let db = store_db(store);
-    let range = params![from as i64, to as i64];
+    let range = params![from as i64, to as i64, last_id];
     let count: i64 = db
         .query_row(
             "SELECT count(*) FROM attribution_intervals
-             WHERE status='measured' AND start_ms>=?1 AND end_ms<=?2",
+             WHERE status='measured' AND start_ms>=?1 AND end_ms<=?2 AND id<=?3",
             range,
             |row| row.get(0),
         )
@@ -191,7 +208,7 @@ pub fn stored(store: &IntervalStore, from: u64, to: u64) -> (u64, Vec<(String, S
         .prepare(
             "SELECT c.confidence,c.vendor,SUM(c.cpu_core_seconds)
              FROM attribution_interval_cpu c JOIN attribution_intervals i ON i.id=c.interval_id
-             WHERE i.status='measured' AND i.start_ms>=?1 AND i.end_ms<=?2
+             WHERE i.status='measured' AND i.start_ms>=?1 AND i.end_ms<=?2 AND i.id<=?3
              GROUP BY c.confidence,c.vendor ORDER BY c.confidence,c.vendor",
         )
         .unwrap();
@@ -201,6 +218,63 @@ pub fn stored(store: &IntervalStore, from: u64, to: u64) -> (u64, Vec<(String, S
         .collect::<Result<_, _>>()
         .unwrap();
     (count as u64, rows)
+}
+
+/// The ids of the measured intervals wholly inside `[from, to)`, in commit
+/// order: each pass commits its one interval in its own transaction.
+fn measured_ids(store: &IntervalStore, from: u64, to: u64) -> Vec<i64> {
+    let db = store_db(store);
+    let mut statement = db
+        .prepare(
+            "SELECT id FROM attribution_intervals
+             WHERE status='measured' AND start_ms>=?1 AND end_ms<=?2 ORDER BY id",
+        )
+        .unwrap();
+    let ids = statement
+        .query_map(params![from as i64, to as i64], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    ids
+}
+
+/// The summary of a window that ends now, compared with the daemon's own
+/// snapshot of the store.
+///
+/// Cause of a nondeterministic count mismatch (6 stored versus 5 shown under
+/// load): the live scanner may commit an in-window interval after the
+/// daemon's summary read and before this test's later store read, so the
+/// whole later store is not what the daemon read. Its snapshot is the store
+/// as of some commit, no older than the `floor` counted before the summary:
+/// exactly the first `window.scans` in-window measured intervals in commit
+/// order. Every shown value must still equal that snapshot's exact sum.
+#[track_caller]
+pub fn attribution_now(
+    f: &Fixture,
+    s: &Sandbox,
+    cwd: &Path,
+    store: &IntervalStore,
+    from: u64,
+    to: u64,
+) -> AttributionSection {
+    let floor = stored(store, from, to).0;
+    let section = attribution(f, s, cwd, from, to);
+    assert_matches_snapshot(&section, store, floor);
+    section
+}
+
+#[track_caller]
+fn assert_matches_snapshot(section: &AttributionSection, store: &IntervalStore, floor: u64) {
+    let window = &section.window;
+    let ids = measured_ids(store, window.from_ms, window.to_ms);
+    let scans = usize::try_from(window.scans).unwrap();
+    assert!(
+        floor <= window.scans && scans <= ids.len(),
+        "the summary read a store snapshot: floor {floor}, shown {scans}, stored {ids:?}"
+    );
+    let last = scans.checked_sub(1).map_or(0, |at| ids[at]);
+    let snapshot = stored_through(store, window.from_ms, window.to_ms, last);
+    assert_matches_rows(section, snapshot);
 }
 
 pub fn group(groups: &[arc_ipc::meter::attribution::VendorCpu], vendor: &str) -> f64 {
@@ -219,7 +293,15 @@ pub fn vendors(groups: &[arc_ipc::meter::attribution::VendorCpu]) -> Vec<String>
 #[track_caller]
 pub fn assert_matches_store(section: &AttributionSection, store: &IntervalStore) {
     let window = &section.window;
-    let (count, rows) = stored(store, window.from_ms, window.to_ms);
+    assert_matches_rows(section, stored(store, window.from_ms, window.to_ms));
+}
+
+#[track_caller]
+fn assert_matches_rows(
+    section: &AttributionSection,
+    (count, rows): (u64, Vec<(String, String, f64)>),
+) {
+    let window = &section.window;
     assert_eq!(count, window.scans);
     let unattributed = section.unattributed.value.unwrap_or(0.0);
     let mut shown = section.proven.len() + section.estimated.len();
@@ -250,7 +332,9 @@ pub fn assert_own_ratio(section: &AttributionSection) -> f64 {
         .map(|g| g.cpu_core_seconds.value.unwrap())
         .sum::<f64>()
         + unattributed;
-    let ratio = section.unattributed_ratio.value.expect("available ratio");
+    let Some(ratio) = section.unattributed_ratio.value else {
+        panic!("available ratio: {section:?}");
+    };
     assert!(
         (ratio - 100.0 * unattributed / total).abs() < 1e-9,
         "{ratio}"
@@ -262,21 +346,84 @@ pub fn assert_own_ratio(section: &AttributionSection) -> f64 {
 /// A role whose identity changed between scans: each identity's first
 /// sighting counted nothing although it had already used CPU, and what was
 /// counted for it is exactly its CPU growth after that sighting.
+///
+/// Cause of the cycle-37 nondeterminism (reproduced as respawn-1's
+/// `failed` line followed by a second `first`): on a loaded host the writer
+/// can miss a pass's 2 s budget for the Proven roots, and that pass fails
+/// open, counting nothing. By the scanner's contract a failed pass (or a
+/// failed first baseline) discards its baseline, so the next sighting of
+/// every identity is again a first sighting. Each stretch between failures
+/// is therefore held to the rule above on its own; the incidental failure
+/// is checked, not assumed away, and the rule no longer depends on whether
+/// the host was fast enough for every pass to commit.
 #[track_caller]
 pub fn assert_counted_only_after_first_sighting(probe: &Probe, role: &str) {
-    let Some(Line::First { cpu_ns: first, .. }) = probe.lines.first() else {
-        panic!("{role}: the first line is not a first sighting: {probe:?}");
-    };
-    assert!(*first > 0, "{role} had used CPU before its first sighting");
-    let last = probe.lines.iter().rev().find_map(Probe::cpu_ns).unwrap();
+    let mut stretches: Vec<Vec<&Line>> = vec![Vec::new()];
+    for line in &probe.lines {
+        match line {
+            Line::Failed { .. } | Line::BaselineWriteFailed { .. } => stretches.push(Vec::new()),
+            Line::BaselineScanned(_) => (),
+            scanned => stretches.last_mut().unwrap().push(scanned),
+        }
+    }
+    stretches.retain(|stretch| !stretch.is_empty());
     assert!(probe.scans >= 1, "{role}: {probe:?}");
-    assert!(
-        probe.lines[1..]
+    for stretch in stretches {
+        let Some(Line::First { cpu_ns: first, .. }) = stretch.first() else {
+            panic!("{role}: a stretch does not start with a first sighting: {probe:?}");
+        };
+        assert!(*first > 0, "{role} had used CPU before its first sighting");
+        assert!(
+            stretch[1..]
+                .iter()
+                .all(|line| matches!(line, Line::Counted { .. })),
+            "{role}: a later scan of one identity is always counted: {probe:?}"
+        );
+        let last = stretch
             .iter()
-            .all(|line| matches!(line, Line::Counted { .. })),
-        "{role}: a later scan of one identity is always counted: {probe:?}"
+            .rev()
+            .find_map(|line| Probe::cpu_ns(line))
+            .unwrap();
+        let counted: u64 = stretch
+            .iter()
+            .map(|line| match line {
+                Line::Counted { delta_ns, .. } => *delta_ns,
+                _ => 0,
+            })
+            .sum();
+        assert_eq!(counted, last - first, "{role}: {probe:?}");
+    }
+}
+
+/// The ratio of a window that holds every pass since `started_ms`. A window
+/// that contains no failed pass shows its own ratio. One that contains an
+/// incidental failure (see [`assert_counted_only_after_first_sighting`])
+/// shows none, `failed_scan` or `pending_scan`, as Partial, and then the
+/// failure must have been reported to `witness`, a fixture connected to the
+/// self-observer before the first pass after the baseline: every failed
+/// pass is reported to every connected process.
+#[track_caller]
+pub fn assert_ratio_or_failure(section: &AttributionSection, witness: &Path) {
+    if section.unattributed_ratio.value.is_some() {
+        assert_own_ratio(section);
+        return;
+    }
+    assert!(
+        matches!(
+            section.unattributed_ratio.reason.as_deref(),
+            Some("failed_scan" | "pending_scan")
+        ),
+        "{section:?}"
     );
-    assert_eq!(probe.counted_ns(0), last - first, "{role}: {probe:?}");
+    assert_eq!(section.unattributed.availability, Availability::Partial);
+    journey::eventually("the incidental failed pass reached the fixture", || {
+        crate::fixture::probe(witness).is_some_and(|probe| {
+            probe
+                .lines
+                .iter()
+                .any(|line| matches!(line, Line::Failed { .. } | Line::BaselineWriteFailed { .. }))
+        })
+    });
 }
 
 /// Only aggregates are stored, and a zero-total interval, when one was

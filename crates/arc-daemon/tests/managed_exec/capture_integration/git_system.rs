@@ -18,9 +18,9 @@ const GH: &[&str] = &["gh", "workflow", "run", "build.yml"];
 
 #[test]
 fn bare_push_branch_precedence_is_consistent_across_both_cli_routes() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let mut daemon = f.spawn("test");
     let remotes = "[remote \"local\"]\n url = file:///fixture/local\n[remote \"public\"]\n url = https://github.com/example/app.git\n";
     let cases = [
@@ -54,9 +54,9 @@ fn bare_push_branch_precedence_is_consistent_across_both_cli_routes() {
 
 #[test]
 fn git_system_configuration_is_consistent_across_both_cli_routes() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     // About 50 sequential managed runs: the default limits (1.5 s DB reply,
     // queue 8) keep a slow host from failing the wrapper open
     // (TRACKING_UNCERTAIN) or refusing the fixture's own `job.status` read,
@@ -279,9 +279,9 @@ fn git_system_configuration_is_consistent_across_both_cli_routes() {
 }
 
 pub(super) fn gitlab_explicit_public_endpoint_and_unresolved_controls_on_both_routes() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     symlink(cli::binary("arc-exec-fixture"), s.bin.join("gitlab")).unwrap();
     let mut daemon = f.spawn_isolated("test");
     let literal = &["gitlab", "pipeline", "run"][..];

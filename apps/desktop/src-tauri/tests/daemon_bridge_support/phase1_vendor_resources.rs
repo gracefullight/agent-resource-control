@@ -77,7 +77,8 @@ fn registered_vendor_resources_reconcile_installed_hooks_remote_and_nested_jobs(
         time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
     let _serial = serialization::serial();
-    let mut case = RealDaemon::isolated("phase1-vendor-hooks");
+    // Each vendor job below is held until its job-tree sample is stored.
+    let mut case = RealDaemon::isolated_fastest_active("phase1-vendor-hooks");
     let root = &case.fixture.root;
     let project = root.join("project");
     let bin = root.join("bin");

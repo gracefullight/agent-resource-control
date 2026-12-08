@@ -1,9 +1,9 @@
 use super::*;
 
 pub(super) fn kubectl_without_placement_proof_stays_observed_without_starting_a_probe() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     super::super::endpoints::install(&s);
     let kube = s.home.join("kube.yaml");
     let kube = kube.to_str().unwrap();

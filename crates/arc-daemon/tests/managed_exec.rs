@@ -33,6 +33,20 @@ mod runtime;
 // lifecycle cases can run while the offline compatibility fixture is built.
 mod support {
     pub fn serial() -> super::coordination::Serial {
+        // Once per binary, before any scenario holds the daemon lock: the
+        // offline CLI build check and the interface library compile. Every
+        // locked scenario waits here first, so neither overlaps one, and a
+        // Sandbox prepared before the lock only copies files. A failed
+        // preparation is attempted once here and fails no unrelated
+        // scenario: the scenarios that use it reach it again and report it.
+        static PREPARED: std::sync::Once = std::sync::Once::new();
+        PREPARED.call_once(|| {
+            let _ = std::panic::catch_unwind(|| {
+                super::cli::binary("arcctl");
+                let f = super::runtime::Fixture::new();
+                super::capture_integration::fixture_interfaces(&f);
+            });
+        });
         let current = std::thread::current();
         if matches!(
             current.name(),

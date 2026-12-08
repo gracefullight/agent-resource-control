@@ -24,9 +24,9 @@ pub(super) fn recorded(f: &Fixture, operation: &str, id: &JobId) -> Value {
 // admission, and neither the projection nor the negotiated reader changes it.
 #[test]
 fn container_seam_remote_context_is_unchanged_for_every_reader() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     super::super::endpoints::install(&s);
     prod_context(&s, "tcp://192.0.2.30:2376");
     let mut daemon = f.spawn_isolated("test");
@@ -74,9 +74,9 @@ fn container_seam_remote_context_is_unchanged_for_every_reader() {
 #[cfg(target_os = "macos")]
 fn local_container_build(route: Route, argv: &[&str]) {
     use std::os::unix::net::UnixListener;
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let engine = LocalEngine::proven(&f, &s);
     let env = engine.env();
     let label = format!("{route:?} {argv:?}");
@@ -234,9 +234,9 @@ fn local_container_docker_build_via_hook_exec() {
 // both routes: no Local Container, no queue entry and no reservation.
 #[test]
 fn local_container_other_endpoints_unchanged() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     super::super::endpoints::install(&s);
     let mut daemon = f.spawn_isolated("test");
     let mixed = [("BUILDX_BUILDER", Some("mixed-builder"))];

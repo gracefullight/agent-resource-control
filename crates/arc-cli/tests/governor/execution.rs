@@ -383,11 +383,28 @@ fn execution(case: Case) {
             .is_some());
         // Actual native measurements reached the real client reporter. This
         // peer deliberately makes no claim of persisted daemon measurements.
-        arc_ipc::write_response(
+        // Nondeterminism cause (loaded run: BrokenPipe on this write panicked
+        // the peer): the wrapper's report is best effort under its own
+        // deadline and may close before this reply on a saturated host. The
+        // request assertions above are the evidence; only a closed peer may
+        // drop the reply, any other write error still fails.
+        if let Err(error) = arc_ipc::write_response(
             &mut stream,
             &Response::error(request.request_id, arc_ipc::ERROR_UNSUPPORTED_CAPABILITY),
-        )
-        .unwrap();
+        ) {
+            assert!(
+                matches!(
+                    &error,
+                    arc_ipc::IpcError::Frame(arc_ipc::FrameError::Io(io))
+                        | arc_ipc::IpcError::Io(io)
+                        if matches!(
+                            io.kind(),
+                            std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
+                        )
+                ),
+                "{error:?}"
+            );
+        }
     });
     let mut command = socket.cli();
     command

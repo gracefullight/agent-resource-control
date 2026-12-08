@@ -2,9 +2,9 @@ use super::*;
 
 #[test]
 fn nested_bash_startup_cannot_borrow_captured_endpoint_facts_on_either_route() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     write(
         &s.repo.join(".git/config"),
         "[remote \"origin\"]\n url = https://github.com/example/app.git\n",

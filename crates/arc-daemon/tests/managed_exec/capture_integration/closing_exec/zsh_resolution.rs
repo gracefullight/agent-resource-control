@@ -1,8 +1,8 @@
 #[test]
 fn installed_hook_preserves_zsh_function_with_inherited_table_names() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let install = child_watchdog::output(
         s.command(&f, &[])
             .args(["hooks", "install", "claude", "--scope", "user"]),
@@ -132,9 +132,9 @@ fn installed_hook_preserves_zsh_function_with_inherited_table_names() {
 
 #[test]
 fn installed_hook_preserves_zsh_xtrace_streams_and_shell_resolution() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     write(
         &s.repo.join(".git/config"),
         "[remote \"origin\"]\n url = https://github.com/example/app.git\n",
@@ -254,9 +254,9 @@ fn installed_gh_rewrite_for_trace(s: &Sandbox, f: &Fixture) -> String {
 
 #[test]
 fn installed_hook_preserves_bash_xtrace_streams_and_shell_resolution() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let rewritten = installed_gh_rewrite_for_trace(&s, &f);
     let startup = s.home.join("bash-trace-startup");
     let function = "gh() { printf 'function:%s:%s:%s:%s:%s\\n' \"$?\" \"$_\" \"$1\" \"$2\" \"$3\"; printf 'function-stderr\\n' >&2; return 17; }\n";
@@ -299,9 +299,9 @@ fn installed_hook_preserves_bash_xtrace_streams_and_shell_resolution() {
 
 #[test]
 fn installed_hook_preserves_zsh_xtrace_with_unset_options_table() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let rewritten = installed_gh_rewrite_for_trace(&s, &f);
     for (name, startup, exit) in [
         ("function", "gh() { print -r -- \"function:$?:$1:$2:$3\"; print -u2 -- function-stderr; return 17; }\nunset options\nset -x\nfalse\n", 17),

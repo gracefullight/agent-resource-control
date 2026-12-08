@@ -7,7 +7,7 @@ use crate::{
     tree,
 };
 use arc_core::process_identity::{probe_live, IdentityStatus};
-use rusqlite::Connection;
+use rusqlite::{params, Connection, TransactionBehavior};
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
@@ -29,9 +29,16 @@ pub fn start(
         .env("ARC_ATTRIBUTION_DETACH_CHILD", "1")
         .env("ARC_ATTRIBUTION_SELF_OBSERVE", f.root.join("self2.sock"))
         .stdin(Stdio::null());
+    // Cause of a nondeterministic untracked second start under load
+    // (TRACKING_UNCERTAIN): the test's own four burners (agent, outside,
+    // Codex, respawn-2) still ran while this `arcctl exec` prepared, so the
+    // CLI's fail-open preparation budget could expire. They pause until the
+    // daemon's database shows this job RUNNING: an observed state.
+    lifeline.pause();
     let second = child_watchdog::Owned::spawn(&mut exec).unwrap();
     let root = tree::published(&directory, "root.pid");
     let job = tree::running_job(db, root);
+    lifeline.resume();
     (directory, second, job)
 }
 
@@ -66,9 +73,13 @@ pub fn check(c: Context<'_>) -> f64 {
         .arg(&keep_dir)
         .env("ARC_ATTRIBUTION_SELF_OBSERVE", c.f.root.join("self2.sock"))
         .stdin(Stdio::null());
+    // The same cause as in `start`: this tracked start prepares while the
+    // fixture burners pause.
+    c.lifeline.pause();
     let mut keep = child_watchdog::Owned::spawn(&mut keep).unwrap();
     let keep_pid = tree::published(&keep_dir, "keep-active.pid");
     let _keep_job = tree::running_job(c.db, keep_pid);
+    c.lifeline.resume();
     tree::release(c.directory);
     assert!(c.second.wait("second managed job").unwrap().success());
     let (released, released_at): (String, i64) =
@@ -111,4 +122,34 @@ pub fn check(c: Context<'_>) -> f64 {
         probe_live(&child) != IdentityStatus::VerifiedMatch
     });
     child_proven
+}
+
+/// Simulate a recycled PID as `tree::recycle` does: the recorded child
+/// identity of the RUNNING job now names another process. Returns the true
+/// token.
+///
+/// Cause of a nondeterministic `database is locked` under load: a deferred
+/// transaction read first and then upgraded to a write while the daemon's
+/// writer held the lock, and SQLite answers that upgrade with SQLITE_BUSY at
+/// once, without calling the busy handler, so the connection's 60 s busy
+/// timeout never applied. Taking the write lock first waits through it.
+pub fn recycle(db: &mut Connection, job: &str) -> String {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    let token: String = tx
+        .query_row(
+            "SELECT child_start_token FROM job_lifecycle WHERE job_id=?1",
+            [job],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let other = (token.parse::<u64>().unwrap() + 1).to_string();
+    tx.execute(
+        "UPDATE job_lifecycle SET child_start_token=?2 WHERE job_id=?1",
+        params![job, other],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    token
 }

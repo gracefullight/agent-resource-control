@@ -7,7 +7,10 @@
 use crate::{
     coordination,
     policy_daemon::{Mode, PolicyDaemon},
-    rig::{daemon_setup_status, domain, snapshot, stderr, stdout, Rig, LABEL},
+    rig::{
+        daemon_setup_status, domain, interval_store, snapshot, start_settled, stderr, stdout, Rig,
+        LABEL,
+    },
 };
 use serde_json::Value;
 use std::{
@@ -55,10 +58,21 @@ const UNINSTALL_NOTICE: &str = "ARC uninstall notice. Nothing has been removed y
 /// The root snapshot without the only files a running ARC daemon itself
 /// rewrites between snapshots: its own database and the database's SQLite
 /// sidecars (`arc.sqlite3`, `arc.sqlite3-wal`, `arc.sqlite3-shm`,
-/// `arc.sqlite3-journal`). Every excluded path is returned so the caller
-/// asserts it still exists. No non-ARC file and nothing under HOME is ever
-/// excluded; the daemon's static advertisement files and its IPC socket
-/// (as a marker) are compared. The harness's own `interactive.out` is
+/// `arc.sqlite3-journal`), and its attribution interval store with the same
+/// sidecars (`.arc.sqlite3.attribution/intervals.sqlite3`). That store is
+/// runtime state of the same kind: a second SQLite database the daemon owns
+/// beside its own (`IntervalStore::beside`), which the daemon's Meter thread
+/// rewrites on every due attribution pass without any request, closing one
+/// interval and moving its frontier in one transaction
+/// (`process_attribution::pass`), every idle cadence (15 s, `due`). So a later
+/// pass can commit inside a refusal window of any length; the first pass is
+/// waited for before the first snapshot (`rig::start_settled`). The store's
+/// directory and the lifecycle witness beside it (written only when a scanner
+/// starts and at a clean exit) stay compared. Every excluded path except a
+/// rollback `-journal` (present only while a transaction is open) is returned
+/// so the caller asserts it still exists. No non-ARC file and nothing under
+/// HOME is ever excluded; the daemon's static advertisement files and its IPC
+/// socket (as a marker) are compared. The harness's own `interactive.out` is
 /// removed by [`Rig::interactive`] before it returns, so it never appears.
 fn stable_snapshot(rig: &Rig) -> (Tree, Vec<PathBuf>) {
     let database = rig.daemon.database();
@@ -69,16 +83,23 @@ fn stable_snapshot(rig: &Rig) -> (Tree, Vec<PathBuf>) {
         .strip_prefix(rig.root())
         .unwrap()
         .to_path_buf();
+    let store = interval_store(database);
+    let store_dir = store.parent().unwrap().strip_prefix(rig.root()).unwrap();
+    let store_name = store.file_name().unwrap().to_str().unwrap();
     let mut excluded = Vec::new();
     let mut found = snapshot_live(rig.root());
     found.retain(|path, _| {
         let name = path.file_name().unwrap().to_str().unwrap();
-        let exclude = path.parent().unwrap_or(Path::new("")) == db_dir
-            && !path.starts_with("home")
-            && ["", "-wal", "-shm", "-journal"]
-                .iter()
-                .any(|suffix| name == format!("{db_name}{suffix}"));
-        if exclude {
+        let parent = path.parent().unwrap_or(Path::new(""));
+        let sidecar = |dir: &Path, file: &str| {
+            parent == dir
+                && ["", "-wal", "-shm", "-journal"]
+                    .iter()
+                    .any(|suffix| name == format!("{file}{suffix}"))
+        };
+        let exclude = !path.starts_with("home")
+            && (sidecar(&db_dir, &db_name) || sidecar(store_dir, store_name));
+        if exclude && !name.ends_with("-journal") {
             excluded.push(path.clone());
         }
         !exclude
@@ -138,7 +159,7 @@ fn nfr_016_dec_023_uninstall_after_install_refuses_without_consent_and_writes_no
     let calls = rig.launchctl_calls();
     assert_eq!(calls, [format!("bootstrap {} {plist}", domain())]);
     let rig = Rig {
-        daemon: rig.daemon.start(),
+        daemon: start_settled(rig.daemon),
         log: rig.log,
     };
     assert_installed(&rig, "after install");

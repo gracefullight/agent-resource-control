@@ -229,6 +229,9 @@ mod execution;
 #[cfg(target_os = "macos")]
 #[path = "../../arc-daemon/tests/support/mod.rs"]
 mod coordination;
+#[cfg(target_os = "macos")]
+#[path = "governor/meter_settled.rs"]
+mod meter_settled;
 #[cfg(unix)]
 #[allow(dead_code)] // Reuse the maintained owned-process/coordination fixture ports.
 #[path = "../../arc-daemon/tests/support/native_fixture.rs"]
@@ -244,16 +247,24 @@ mod native_recovery;
 #[cfg(target_os = "macos")]
 mod serialization {
     pub fn serial() -> super::coordination::Serial {
-        if matches!(
-            std::thread::current().name(),
-            Some(
-                "native_recovery::native_environment::native_environment_real_go_preserves_lineage_and_nested_permit_and_legacy_fallback"
-                    | "native_recovery::owned_tree_tests::native_environment_early_unwind_cleans_direct_and_nested_go_trees"
-            )
-        ) {
-            // Compile the offline Go cache without holding the daemon anchor.
-            super::native_recovery::native_environment::prepare_go_cache();
-        }
+        // Nondeterminism cause (loaded runs: `GOVERNOR_UNCONFIRMED`, a
+        // missing `RESERVED` checkpoint and reconciliation deadlines): only
+        // the two Go tests compiled the offline Go seed, outside the daemon
+        // anchor, so `go test -c` saturated the CPU while another scenario
+        // held the anchor and raced the CLI's fail-open preparation budget.
+        // Every daemon scenario now passes this one prewarm barrier first:
+        // the seed is complete (built, or reused from the cross-process store
+        // of `native_recovery/go_seed_store.rs`, which takes it off this path
+        // on warm runs) before any scenario takes the anchor, and no scenario
+        // overlaps it. A failed build is
+        // attempted once here and does not fail unrelated scenarios: the two
+        // Go tests reach the seed again themselves and report its failure.
+        static PREWARM: std::sync::Once = std::sync::Once::new();
+        PREWARM.call_once(|| {
+            let _ = std::panic::catch_unwind(
+                super::native_recovery::native_environment::prepare_go_cache,
+            );
+        });
         super::coordination::serial()
     }
 }

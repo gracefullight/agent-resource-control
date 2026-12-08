@@ -101,6 +101,21 @@ impl RealDaemon {
         )
     }
 
+    /// [`Self::isolated`] with the fastest valid active Meter cadence
+    /// (`ARC_METER_ACTIVE_1S`, 1 s instead of 2 s). Test time: a case that
+    /// waits for a job-tree sample of each running job waits on the active
+    /// cadence; the sampler, its basis and every assertion are unchanged.
+    #[allow(dead_code)] // Only the vendor-resources acceptance needs this.
+    pub fn isolated_fastest_active(name: &str) -> Self {
+        Self::configured_with(
+            name,
+            "target/desktop-foundation/task8",
+            binary("arc-daemon"),
+            (true, false, true),
+            vec![("ARC_METER_ACTIVE_1S", "1")],
+        )
+    }
+
     #[allow(dead_code)] // Only the job-meter acceptance target uses this fixture.
     pub fn clocked(name: &str) -> Self {
         Self::configured(

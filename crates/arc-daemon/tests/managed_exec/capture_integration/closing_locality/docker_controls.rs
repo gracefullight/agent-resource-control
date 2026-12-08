@@ -8,9 +8,9 @@ pub(super) fn forwarded_docker_socket_is_not_contacted_or_treated_as_local() {
         time::{Duration, Instant},
     };
 
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     let source = f.root.join("forwarder.c");
     // The operator's listener rule leaves SSH forwarding unresolved.
     let binary = f.root.join("ssh");

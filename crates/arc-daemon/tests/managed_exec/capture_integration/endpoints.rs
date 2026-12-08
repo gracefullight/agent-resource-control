@@ -84,9 +84,9 @@ const AMBIGUOUS_GIT: &str = "[remote \"origin\"]\n url = https://github.com/exam
 
 #[test]
 fn both_routes_use_offline_source_selection_and_conservative_uncertainty() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     install(&s);
     let mut daemon = f.spawn("test");
     let ssh = s.home.join("ssh.conf");
@@ -187,9 +187,9 @@ fn kube_api_endpoints_are_not_persisted_by_either_cli_route() {
 }
 
 pub(super) fn explicit_prod_context_takes_precedence_over_docker_host_on_both_routes() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     install(&s);
     let mut daemon = f.spawn_isolated("test");
     let argv = ["docker", "--context", "prod", "build", "."];

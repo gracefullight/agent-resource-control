@@ -155,12 +155,12 @@ pub(crate) async fn supervise_with_source(
             .await?;
         return Err(error.into());
     }
-    let mut meter = supplied_meter.or_else(crate::meter::start);
+    let supplied = supplied_meter.inspect(|meter| meter_cadence::bind(meter, &client));
+    let mut meter = supplied.or_else(|| crate::meter::start(|| meter_cadence::hook(&client)));
     let meter_started = meter.is_some();
     if let Some(meter) = &meter {
         client.bind_meter(meter.activity());
         client.bind_observation(meter.reader());
-        meter_cadence::bind(meter, &client);
     }
     let retention = crate::db_worker::retention::start(&client);
     let meter_reader = meter.as_ref().map(arc_meter::MeterWorker::reader);

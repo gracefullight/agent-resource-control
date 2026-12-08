@@ -42,10 +42,14 @@ fn relocated_cmake_tree_executes_without_its_copy_source() {
     clone_seed(&source.canonicalize().unwrap(), &target);
     fs::remove_dir_all(&source).unwrap();
     let target = target.canonicalize().unwrap();
+    // Exactly one acquisition per binary, and exactly one build of this
+    // cache key across every binary of the workspace run.
     assert_eq!(
-        SEED_PREPARATIONS.load(std::sync::atomic::Ordering::SeqCst),
+        SEED_ACQUISITIONS.load(std::sync::atomic::Ordering::SeqCst),
         1
     );
+    let key = &SEED.get().unwrap().0;
+    assert_eq!(super::super::seed_cache::builds("cmake", key, "seed"), 1);
     write(&target.join("release"), "release");
     let mut build = Command::new(&tools.cmake);
     build.args(["--build", "build tree", "--target", "all"]);

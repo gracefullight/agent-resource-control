@@ -58,6 +58,7 @@ fn swift_ordered_pairs() {
 #[cfg(target_os = "macos")]
 #[test]
 fn synthetic_swift_stream_forwarding() {
+    suite::prewarm_all();
     let _serial = serialization::serial();
     suite::swift::stream_forwarding(suite::direct_read);
 }
@@ -94,7 +95,8 @@ fn family_preparation_finishes_while_the_daemon_fixture_lock_is_held_elsewhere()
     const WATCHDOG: Duration = Duration::from_secs(60);
     // Once released, the lock is taken in turn by this binary's other family
     // scenarios (each up to about a minute on a loaded host), so the wrapper
-    // can only acquire it after them. That queue, not the wrapper, bounds this
+    // can only acquire it after them. That queue and the process-wide native
+    // prewarm barrier every scenario passes first, not the wrapper, bound this
     // wait; a diagnostic watchdog covering the whole binary keeps a real hang
     // visible without failing on an ordinary queue.
     const LOCK_QUEUE_WATCHDOG: Duration = Duration::from_secs(900);

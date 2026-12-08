@@ -49,6 +49,31 @@ pub fn status(f: &Fixture, job_id: &JobId) -> JobSnapshot {
     };
     *job
 }
+/// One observed status read. `job.status` answers DB_BUSY by design when its
+/// bounded reconcile loses to concurrent writes or misses its deadline
+/// (`db_worker/traffic/status.rs`); that reply carries no observation, so the
+/// read is asked again under a 60 s diagnostic watchdog. Any other reply is
+/// returned for the caller's exact assertions.
+pub fn observed_status(f: &Fixture, op: &str, job_id: &JobId) -> Response {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let response = call(
+            f,
+            op,
+            json!(StatusRequest::ById {
+                job_id: job_id.clone()
+            }),
+        );
+        let busy = response
+            .error
+            .as_ref()
+            .is_some_and(|error| error.code == arc_ipc::ERROR_DB_BUSY);
+        if !busy || std::time::Instant::now() >= deadline {
+            return response;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
 #[test]
 fn retries_response_loss_concurrent_claim_and_completion_are_idempotent() {
     let _serial = support::serial();

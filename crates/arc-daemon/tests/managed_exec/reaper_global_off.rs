@@ -138,6 +138,30 @@ fn requests(reaper: &Reaper) -> Vec<String> {
     lines(&reaper.control.join("requests"))
 }
 
+/// One status poll inside an observed-state wait. `job.status` answers
+/// DB_BUSY by design when its bounded reconcile loses three times to the
+/// wrapper's own concurrent CLAIM/ATTACH writes or misses its deadline; that
+/// reply carries no observation, so the wait polls again. Any other error
+/// still fails, naming its code.
+fn polled(f: &runtime::Fixture, job: &JobId) -> Option<arc_ipc::jobs::JobSnapshot> {
+    let reply = protocol::call(
+        f,
+        OPERATION_JOB_STATUS,
+        serde_json::json!(StatusRequest::ById {
+            job_id: job.clone()
+        }),
+    );
+    if let Some(error) = &reply.error {
+        assert_eq!(error.code, arc_ipc::ERROR_DB_BUSY, "job.status {job:?}");
+        return None;
+    }
+    assert_eq!(reply.status, "ok", "{reply:?}");
+    let StatusResult::Found { job } = serde_json::from_value(reply.result.unwrap()).unwrap() else {
+        panic!("job.status {job:?}: missing lifecycle");
+    };
+    Some(*job)
+}
+
 /// The most recent job, if any.
 fn latest(f: &runtime::Fixture) -> Option<JobId> {
     let reply = protocol::call(
@@ -194,7 +218,7 @@ impl Orphan {
         let mut launcher = runtime::OwnedChild::new(launcher.spawn().unwrap());
         let job = until("wrapper running its child", || {
             let id = latest(&reaper.f).filter(|id| Some(id) != earlier)?;
-            let job = protocol::status(&reaper.f, &id);
+            let job = polled(&reaper.f, &id)?;
             (job.phase == Phase::Running && job.child.is_some()).then_some(job)
         });
         let orphan = Self {
@@ -246,7 +270,7 @@ fn untouched(reaper: &Reaper, orphan: &Orphan, sent: &[&str], terms: usize) {
 
 fn signaled(reaper: &Reaper, job: &JobId, signal: i32) {
     let outcome = until("outcome from the wrapper's consuming wait", || {
-        protocol::status(&reaper.f, job).outcome
+        polled(&reaper.f, job)?.outcome
     });
     assert_eq!(
         outcome,

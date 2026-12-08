@@ -27,9 +27,9 @@ fn mixed_make_stages_via_hook() {
 // vendor's shell, and an existing literal keeps its one-child rewrite.
 #[test]
 fn stage_seam_installed_hook_leaves_unseparable_compounds_unrewritten() {
-    let _serial = support::serial();
     let f = Fixture::new();
     let s = Sandbox::new(&f);
+    let _serial = support::serial();
     for source in [
         "bun test $(printf x) && gh workflow run ci.yml",
         "bun test && gh workflow run ci.yml > dispatch.log",

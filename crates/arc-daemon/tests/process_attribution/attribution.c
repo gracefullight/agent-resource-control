@@ -26,10 +26,19 @@
  *                                  execs <burner-exe> burn respawn-2 <dir>.
  *                                  Publishes reuse = 1 when it did, else 0:
  *                                  one PID, two process lifetimes, normally
- *                                  in consecutive scans.
+ *                                  in consecutive scans. When another
+ *                                  process took the target, it starts again
+ *                                  with a new respawn-1 (ATTEMPTS in all);
+ *                                  respawn-1.pid names the current one.
  *   sleep-observe <role> <dir>     publish <role>.pid; record its scan lines
- *                                  without burning; exit at the first line
- *                                  after <dir>/cycled or at release.
+ *                                  without burning; publish <role>.counted
+ *                                  at its first counted line; exit at the
+ *                                  first line after <dir>/cycled (holding
+ *                                  the next scan and publishing its own CPU
+ *                                  as <role>.cpu) or at release. The
+ *                                  respawner publishes cycled only after
+ *                                  respawn-1.counted; respawn-2 releases
+ *                                  the hold once its CPU exceeds that.
  *
  * Files are published by rename, so a reader sees nothing or the whole value.
  *
@@ -52,6 +61,7 @@
 #include <string.h>
 #include <errno.h>
 #include <sys/file.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -60,6 +70,7 @@
 
 static char dir[900];
 static const char *lifeline;
+static char paused_path[1024];
 
 /* Whether the test still holds the lifeline; any failure to tell is "no". */
 static int alive(void) {
@@ -78,6 +89,7 @@ static void join(void) {
     if (!lifeline || !members) {
         _exit(65);
     }
+    snprintf(paused_path, sizeof paused_path, "%s.paused", lifeline);
     /* Not close-on-exec: every descendant holds it from birth. */
     int fd = open(members, O_RDONLY);
     if (fd < 0 || flock(fd, LOCK_SH) != 0) {
@@ -108,6 +120,46 @@ static void publish(const char *name, long value) {
     if (!file || fprintf(file, "%ld\n", value) < 0 || fclose(file) != 0 || rename(tmp, final) != 0) {
         _exit(70);
     }
+}
+
+/* This process's own CPU time in ns (user + system). */
+static long own_cpu_ns(void) {
+    struct rusage usage;
+    if (getrusage(RUSAGE_SELF, &usage) != 0) {
+        _exit(79);
+    }
+    return ((long)usage.ru_utime.tv_sec + (long)usage.ru_stime.tv_sec) * 1000000000L +
+           ((long)usage.ru_utime.tv_usec + (long)usage.ru_stime.tv_usec) * 1000L;
+}
+
+/* The daemon's opt-in scan hold (ARC_ATTRIBUTION_HOLD, the test's after-
+ * baseline barrier): while the file exists no new pass starts. */
+static void hold_scans(int held) {
+    const char *hold = getenv("ARC_ATTRIBUTION_HOLD");
+    if (!hold) {
+        return;
+    }
+    if (held) {
+        int fd = open(hold, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+        if (fd < 0) {
+            _exit(80);
+        }
+        close(fd);
+    } else if (unlink(hold) != 0 && errno != ENOENT) {
+        _exit(80);
+    }
+}
+
+static long published_value(const char *name) {
+    char p[1024];
+    path(p, sizeof p, name);
+    FILE *file = fopen(p, "r");
+    long value = -1;
+    if (!file || fscanf(file, "%ld", &value) != 1) {
+        _exit(81);
+    }
+    fclose(file);
+    return value;
 }
 
 static void set_dir(const char *value) {
@@ -144,12 +196,27 @@ static unsigned long burn_until(const char *role, int counted_limit, const char 
     int fd = observe_self(role, &observations);
     volatile unsigned long x = 1;
     int counted = 0, line_start = 1;
+    /* The replacement of respawn-1 (see sleep_observe) releases the scan
+     * hold once, connected, it has used more CPU than respawn-1 had at its
+     * exit, so its first reading exceeds the old lifetime's last one. */
+    long held_until = strcmp(role, "respawn-2") == 0 ? published_value("respawn-1.cpu") : -1;
     while (!exists(release) && (counted_limit == 0 || counted < counted_limit)) {
         if (!alive()) {
             _exit(0);
         }
-        for (int i = 0; i < 2000000; i++) {
-            x = x * 6364136223846793005UL + 1442695040888963407UL;
+        /* <lifeline>.paused (see `Lifeline::pause`): stop burning, keep
+         * recording scan lines. */
+        struct stat paused;
+        if (stat(paused_path, &paused) == 0) {
+            usleep(1000);
+        } else {
+            for (int i = 0; i < 2000000; i++) {
+                x = x * 6364136223846793005UL + 1442695040888963407UL;
+            }
+        }
+        if (held_until >= 0 && own_cpu_ns() > held_until + 1000000L) {
+            hold_scans(0);
+            held_until = -1;
         }
         char buf[4096];
         ssize_t n = recv(fd, buf, sizeof buf, MSG_DONTWAIT);
@@ -160,6 +227,9 @@ static unsigned long burn_until(const char *role, int counted_limit, const char 
             counted += line_start && buf[i] == 'c';
             line_start = buf[i] == '\n';
         }
+    }
+    if (held_until >= 0) {
+        hold_scans(0);
     }
     fclose(observations);
     close(fd);
@@ -173,6 +243,7 @@ static int sleep_observe(const char *role) {
     publish(name, (long)getpid());
     FILE *observations = NULL;
     int fd = observe_self(role, &observations);
+    int counted = 0, line_start = 1;
     while (!exists("release")) {
         if (!alive()) {
             _exit(0);
@@ -189,7 +260,24 @@ static int sleep_observe(const char *role) {
         if (fwrite(buf, 1, (size_t)n, observations) != (size_t)n || fflush(observations)) {
             _exit(78);
         }
+        for (ssize_t i = 0; i < n; i++) {
+            if (line_start && buf[i] == 'c' && counted++ == 0) {
+                /* Flushed above: the counted line is on disk before this. */
+                char marker[128];
+                snprintf(marker, sizeof marker, "%s.counted", role);
+                publish(marker, 1);
+            }
+            line_start = buf[i] == '\n';
+        }
         if (buf[n - 1] == '\n' && exists("cycled")) {
+            /* Cause of a nondeterministic CPU comparison: under load the
+             * replacement could be scanned before it had used more CPU
+             * than this life's last reading. Hold the next pass before
+             * exiting; the replacement releases it (burn_until). */
+            hold_scans(1);
+            char cpu[128];
+            snprintf(cpu, sizeof cpu, "%s.cpu", role);
+            publish(cpu, own_cpu_ns());
             break;
         }
     }
@@ -269,7 +357,10 @@ static void allocate(struct shared *shared, pid_t target, int phase, char *const
             }
             wrapped |= p < previous;
             previous = p;
-            if ((phase == 0 && wrapped && p >= low) || (phase == 2 && p >= near) ||
+            /* Phase 2 stops only in [near, target): a PID above the held
+             * target means the allocator passed it while phase 0's result
+             * waited, so the workers go around once more. */
+            if ((phase == 0 && wrapped && p >= low) || (phase == 2 && p >= near && p < target) ||
                 (phase == 1 && p > target)) {
                 shared->stop = 1;
             }
@@ -279,6 +370,17 @@ static void allocate(struct shared *shared, pid_t target, int phase, char *const
 }
 #pragma clang diagnostic pop
 
+/* Attempts at the same-PID replacement. Another process on the host may
+ * take the freed target PID, or advance the allocator past it, before the
+ * workers reach it; the attempt then starts again with a new respawn-1. */
+#define ATTEMPTS 3
+
+static void unpublish(const char *name) {
+    char p[1024];
+    path(p, sizeof p, name);
+    unlink(p);
+}
+
 static int respawn(const char *burner) {
     publish("respawner.pid", (long)getpid());
     struct shared *shared =
@@ -286,51 +388,114 @@ static int respawn(const char *burner) {
     if (shared == MAP_FAILED) {
         return 70;
     }
-    shared->hit = 0;
-    pid_t first = fork();
-    if (first < 0) {
-        return 70;
-    }
-    if (first == 0) {
-        char *args[] = {(char *)burner, "sleep-observe", "respawn-1", dir, NULL};
-        execv(burner, args);
-        _exit(74);
-    }
-    pid_t workers[WORKERS];
-    int status = 0;
-    for (int phase = 0; phase <= 2 && !exists("release"); phase += 2) {
-        allocate(shared, first, phase, NULL, workers);
+    for (int attempt = 1;; attempt++) {
+        shared->hit = 0;
+        pid_t first = fork();
+        if (first < 0) {
+            return 70;
+        }
+        if (first == 0) {
+            char *args[] = {(char *)burner, "sleep-observe", "respawn-1", dir, NULL};
+            execv(burner, args);
+            _exit(74);
+        }
+        pid_t workers[WORKERS];
+        int status = 0;
+        /* Cause of a nondeterministic untracked managed start: the cycle's 16
+         * forking workers saturated the host while the test's managed command
+         * prepared, so the CLI's fail-open preparation budget could expire and
+         * the root ran untracked (TRACKING_UNCERTAIN). With <dir>/hold-cycle
+         * present the cycle waits until the test removes it, which it does
+         * once it observed the managed job RUNNING in the daemon's database:
+         * an observed state, not host speed. */
+        while (attempt == 1 && exists("hold-cycle") && !exists("release")) {
+            if (!alive()) {
+                _exit(0);
+            }
+            usleep(1000);
+        }
+        for (int phase = 0; phase <= 2 && !exists("release"); phase += 2) {
+            /* Cause of a nondeterministic uncounted respawn-1: it exits at
+             * its first scan line after `cycled`. With PID churn from other
+             * processes the cycle could finish before the daemon's held
+             * first pass, so respawn-1 saw only its first sighting. The
+             * final approach starts only once respawn-1 itself recorded a
+             * counted line: an observed state, not a race against host
+             * speed. */
+            while (phase == 2 && !exists("respawn-1.counted") && !exists("release")) {
+                if (!alive()) {
+                    _exit(0);
+                }
+                usleep(1000);
+            }
+            allocate(shared, first, phase, NULL, workers);
+            for (int w = 0; w < WORKERS; w++) {
+                waitpid(workers[w], NULL, 0);
+            }
+        }
+        if (exists("release")) {
+            int reaped = waitpid(first, &status, 0) == first && WIFEXITED(status) &&
+                         WEXITSTATUS(status) == 0;
+            publish("reuse", 0);
+            return reaped ? 0 : 71;
+        }
+        publish("cycled", 1);
+        if (waitpid(first, &status, 0) != first || !WIFEXITED(status) ||
+            WEXITSTATUS(status) != 0) {
+            return 71;
+        }
+        char *second[] = {(char *)burner, "burn", "respawn-2", dir, NULL};
+        allocate(shared, first, 1, second, workers);
+        /* Publish before the workers are waited for: the second life burns
+         * until release. */
+        /* Observed, never timed (this replaced a fixed 100 ms pause): the
+         * worker that took the target sets `hit` before `stop`, but another
+         * worker may set `stop` first when it saw a PID above the target, so
+         * `stop` alone does not mean `hit` is final. Every worker either
+         * exits without a hit or sets `hit` and then waits for respawn-2, so
+         * `hit` is final once it is set or once every worker has exited. */
+        int reaped[WORKERS] = {0};
+        int statuses[WORKERS] = {0};
+        int remaining = WORKERS;
+        while (!shared->hit && remaining > 0) {
+            if (!alive()) {
+                _exit(0);
+            }
+            for (int w = 0; w < WORKERS; w++) {
+                pid_t r = reaped[w] ? 0 : waitpid(workers[w], &statuses[w], WNOHANG);
+                if (r == workers[w] || r < 0) {
+                    reaped[w] = r < 0 ? -1 : 1;
+                    remaining--;
+                }
+            }
+            if (!shared->hit && remaining > 0) {
+                usleep(1000);
+            }
+        }
+        int hit = shared->hit;
+        if (!hit) {
+            hold_scans(0);
+        }
+        if (hit || attempt == ATTEMPTS) {
+            publish("reuse", hit);
+        }
+        int failed = 0;
         for (int w = 0; w < WORKERS; w++) {
-            waitpid(workers[w], NULL, 0);
+            if (!reaped[w]) {
+                reaped[w] = waitpid(workers[w], &statuses[w], 0) == workers[w] ? 1 : -1;
+            }
+            failed |= reaped[w] < 0 || !WIFEXITED(statuses[w]) || WEXITSTATUS(statuses[w]) != 0;
         }
-    }
-    if (exists("release")) {
-        int reaped = waitpid(first, &status, 0) == first && WIFEXITED(status) &&
-                     WEXITSTATUS(status) == 0;
-        publish("reuse", 0);
-        return reaped ? 0 : 71;
-    }
-    publish("cycled", 1);
-    if (waitpid(first, &status, 0) != first || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        return 71;
-    }
-    char *second[] = {(char *)burner, "burn", "respawn-2", dir, NULL};
-    allocate(shared, first, 1, second, workers);
-    /* Publish before the workers are waited for: the second life burns until release. */
-    while (!shared->stop) {
-        if (!alive()) {
-            _exit(0);
+        if (failed || hit || attempt == ATTEMPTS) {
+            return failed ? 71 : 0;
         }
-        usleep(1000);
+        /* The new respawn-1 must not see the old attempt's files, and the
+         * scans held for the missed replacement resume. */
+        unpublish("cycled");
+        unpublish("respawn-1.counted");
+        unpublish("respawn-1.cpu");
+        hold_scans(0);
     }
-    usleep(100000);
-    publish("reuse", shared->hit);
-    int failed = 0;
-    for (int w = 0; w < WORKERS; w++) {
-        failed |= waitpid(workers[w], &status, 0) != workers[w] || !WIFEXITED(status) ||
-                  WEXITSTATUS(status) != 0;
-    }
-    return failed ? 71 : 0;
 }
 
 static int burn(const char *role, int counted_limit) {

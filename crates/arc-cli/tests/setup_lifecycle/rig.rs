@@ -8,10 +8,11 @@
 use crate::{child_watchdog, instrumentation, policy_daemon::PolicyDaemon};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
+    time::{Duration, Instant},
 };
 
 pub const LABEL: &str = "dev.arc.daemon";
@@ -282,4 +283,105 @@ pub fn status_section(rig: &Rig) -> Value {
 pub fn least_privilege(reason: &str) -> Value {
     json!({"schema_version": 1, "mode": "least_privilege", "reduced": ["login_service"],
         "reason": reason, "recovery_command": "arcctl setup install --yes"})
+}
+
+/// Start `daemon` and return once its Meter's first post-publication hook
+/// pass has returned.
+///
+/// Cause (round trip at `policy_daemon.rs:188`, `uninstall_consent.rs:93`):
+/// "arc-daemon ready." is printed before the daemon starts its Meter. The
+/// Meter publishes its first native sample and only then, on its own thread,
+/// runs the hook (`arc_meter::worker`; `meter_cadence::hook`, installed before
+/// that sample by `MeterWorker::start_hooked`): the job process-tree sampler,
+/// then the attribution scan, whose baseline is written to
+/// `.<db>.attribution/intervals.sqlite3`. So right after "ready" a
+/// `meter snapshot` can still get the product's explicit `METER_UNAVAILABLE`
+/// (no publication yet, `meter::response`), and that baseline write can land
+/// inside a snapshot window (SQLite change counter 2 to 3, a `-journal` in the
+/// earlier snapshot). Both depended on host speed. The wait ends at one of two
+/// observed states, each of which exists only once that first pass returned:
+/// an `attribution_frontier` row of a scanner not seen before this start (the
+/// scan's last durable write), or a later Meter publication (the Meter
+/// publishes again only after the hook returned). No elapsed time decides; the
+/// 60 s watchdog only keeps a real hang diagnosable.
+pub fn start_settled(daemon: PolicyDaemon) -> PolicyDaemon {
+    let prior = scanners(daemon.database());
+    let daemon = daemon.start();
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut first = None;
+    loop {
+        if let Some(sequence) = meter_sequence(&daemon) {
+            match first {
+                None => first = Some(sequence),
+                Some(earlier) if sequence > earlier => return daemon,
+                Some(_) => {}
+            }
+        }
+        if scanners(daemon.database())
+            .difference(&prior)
+            .next()
+            .is_some()
+        {
+            return daemon;
+        }
+        assert!(
+            Instant::now() < end,
+            "watchdog: the daemon's first Meter hook pass did not finish within 60 s \
+             (first published sequence: {first:?})"
+        );
+        // Poll interval between observations, not a wait budget.
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The published Meter sequence, or `None` before the first publication.
+fn meter_sequence(daemon: &PolicyDaemon) -> Option<u64> {
+    let request = arc_ipc::meter::snapshot_request("setup-lifecycle-settled");
+    let mut stream = daemon.fixture.connect();
+    let response = arc_ipc::exchange(&mut stream, &request).unwrap();
+    if response.status == arc_ipc::STATUS_OK {
+        let result = response.result.as_ref().expect("meter snapshot result");
+        let snapshot = arc_ipc::meter::decode_snapshot(result).expect("valid meter snapshot");
+        return Some(snapshot.sequence);
+    }
+    assert_eq!(
+        response.error.as_ref().map(|error| error.code.as_str()),
+        Some(arc_ipc::meter::ERROR_METER_UNAVAILABLE),
+        "{response:?}"
+    );
+    None
+}
+
+/// The daemon's attribution interval store,
+/// `<parent>/.<db>.attribution/intervals.sqlite3`
+/// (`arc_storage::attribution::IntervalStore::beside`).
+pub fn interval_store(database: &Path) -> PathBuf {
+    let name = database.file_name().unwrap().to_str().unwrap();
+    database
+        .parent()
+        .unwrap()
+        .join(format!(".{name}.attribution"))
+        .join("intervals.sqlite3")
+}
+
+/// Scanner ids with a durable attribution frontier. Read only: a missing,
+/// busy or unreadable store is simply not yet observed; nothing is created.
+fn scanners(database: &Path) -> BTreeSet<String> {
+    let store = interval_store(database);
+    if !store.is_file() {
+        return BTreeSet::new();
+    }
+    match Command::new("/usr/bin/sqlite3")
+        .args(["-readonly", "-cmd", ".timeout 1000"])
+        .arg(&store)
+        .arg("SELECT scanner FROM attribution_frontier;")
+        .output()
+    {
+        Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        _ => BTreeSet::new(),
+    }
 }

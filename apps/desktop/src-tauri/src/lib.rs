@@ -135,6 +135,8 @@ fn install<R: Runtime>(
             commands::learning::meter_jobs_per_core_hour,
             commands::learning::meter_learning_effect,
             commands::pressure_alerts::meter_pressure_alerts,
+            commands::switch_catalogue::sweep_cleanup_summary,
+            commands::switch_catalogue::meter_measurement,
             commands::install_release::power_state,
             commands::install_release::daemon_capabilities,
             commands::install_release::setup_status,

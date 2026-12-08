@@ -85,9 +85,12 @@ async fn sweep(
         deadline,
         background,
     };
-    pass::pass(&ctx, super::scan::Mode::Sweep)
-        .await
-        .map(|(result, _)| result)
+    super::summary::around(client, KIND, background, async {
+        pass::pass(&ctx, super::scan::Mode::Sweep)
+            .await
+            .map(|(result, _)| result)
+    })
+    .await
 }
 
 /// `arcctl sweep run --now --kind browser`.

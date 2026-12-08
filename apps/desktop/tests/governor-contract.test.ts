@@ -29,7 +29,7 @@ const badTag: GovernorMutationResult = { status: "UNCERTAIN" };
 // @ts-expect-error optional timestamps are numbers or null
 const badTime: GovernorSwitchState = { key: "governor.enabled", enabled: true, revision: 0, updated_at_ms: "0" };
 // @ts-expect-error only the fixed Governor key is allowed
-const badKey: SetGovernorSwitchRequest = { key: "meter.enabled", enabled: false, expected_revision: 0, mutation_id: "0-x" };
+const badKey: SetGovernorSwitchRequest = { key: "governor.unknown", enabled: false, expected_revision: 0, mutation_id: "0-x" };
 `;
     const options = {
       strict: true,

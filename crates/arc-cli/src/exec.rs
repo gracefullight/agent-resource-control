@@ -5,6 +5,7 @@ mod births;
 mod capture;
 mod ci_context;
 mod descriptors;
+pub(crate) mod detection_gate;
 mod endpoint_context;
 mod entry;
 mod event_key;

@@ -26,6 +26,10 @@ mod policy_daemon;
 #[path = "fixtures/sweep_daemon.rs"]
 mod sweep_daemon;
 
+/// Switch catalogue `meter.enabled` item 3: pressure admission while paused.
+#[path = "pressure_alerts/meter_paused.rs"]
+mod meter_paused;
+
 use policy_daemon::{eventually, Mode, PolicyDaemon};
 use serde_json::{json, Value};
 
@@ -43,8 +47,28 @@ fn seam_the_switch_defaults_on_and_the_alert_read_answers() {
     assert_eq!(alerts["schema_version"], 1, "{alerts}");
     assert_eq!(alerts["enabled"], true);
     assert!(alerts["alerts"].is_array(), "{alerts}");
-    let refused = daemon.arcctl(&["switch", "get", "notifications.cleanup"]);
-    assert!(!refused.status.success(), "{refused:?}");
+    // Switch-catalogue contract: `notifications.cleanup` is accepted on the
+    // same route, default ON at revision 0, and a set is a receipt-less
+    // compare-and-set on the revision just read.
+    let cleanup = "notifications.cleanup";
+    assert_eq!(
+        daemon.json(&["switch", "get", cleanup]),
+        json!({"key": cleanup, "enabled": true, "revision": 0})
+    );
+    let set = daemon.json(&["switch", "set", cleanup, "off"]);
+    assert_eq!(set["status"], "COMMITTED", "{set}");
+    assert_eq!(set["changed"], true, "{set}");
+    assert_eq!(set["replayed"], false, "{set}");
+    assert_eq!(
+        set["switch"]["revision"], 1,
+        "the CAS base was revision 0: {set}"
+    );
+    assert_eq!(
+        daemon.rows("SELECT count(*) AS n FROM governor_mutation_receipts")[0]["n"],
+        0,
+        "no receipt is written for a catalogue key"
+    );
+    assert_eq!(daemon.policy_changes(cleanup).len(), 1);
 }
 
 /// Memory alerts of `arcctl meter pressure-alerts --json`, newest first.

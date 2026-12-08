@@ -217,3 +217,76 @@ fn governed_queue_notice_retries_only_a_confirmed_non_write() {
         WRITES.with(|writes| assert_eq!(writes.borrow().0, expected_calls));
     }
 }
+
+/// Switch catalogue (SRS 15.5 L2129-L2131): only the first reply to a new
+/// enqueue, BYPASSED with reason UNKNOWN and nothing possibly committed, is
+/// the daemon's `traffic.detect_*` OFF answer; any other bypass stays an
+/// invalid reply.
+#[test]
+fn only_an_uncommitted_unknown_bypass_of_a_new_enqueue_is_detection_disabled() {
+    let id = JobId::try_from("c".repeat(32)).unwrap();
+    let observer = ProcessIdentity::capture(std::process::id()).unwrap();
+    let initial = JobRequest::Enqueue {
+        job_id: id.clone(),
+        observer: observer.clone(),
+        classification: arc_detector::classify_argv(&["cargo".into(), "build".into()]),
+        lineage_context: None,
+        project: None,
+        event: None,
+        usage: None,
+        scheduling: None,
+    };
+    let continuity = Continuity::default();
+    let peer = AdmissionPeer {
+        socket: Path::new("unused"),
+        id: &id,
+        observer: &observer,
+        continuity: &continuity,
+        route: Route::Governor,
+    };
+    for (reason, committed, expected) in [
+        ("UNKNOWN", false, true),
+        ("REMOTE", false, false),
+        ("UNSUPPORTED", false, false),
+        ("UNKNOWN", true, false),
+    ] {
+        let calls = Cell::new(0usize);
+        let transport = |_: &GovernorJobRequest, _: Instant, possibly: &mut bool| {
+            calls.set(calls.get() + 1);
+            *possibly = committed;
+            Ok(arc_ipc::governor::decode_job_result(&json!({
+                "state":"TRAFFIC", "result": {"state":"BYPASSED", "reason": reason}
+            }))
+            .unwrap())
+        };
+        let now = Instant::now;
+        let sleep = |_| panic!("a bypass is never waited on");
+        let result = await_admission_with(
+            peer,
+            &initial,
+            false,
+            None,
+            Instant::now() + Duration::from_millis(500),
+            &|| false,
+            Runtime {
+                timing: Timing {
+                    now: &now,
+                    sleep: &sleep,
+                },
+                transport,
+            },
+        );
+        assert_eq!(calls.get(), 1, "{reason}");
+        if expected {
+            assert!(
+                matches!(result, Ok(Admission::DetectionDisabled)),
+                "{reason}"
+            );
+        } else {
+            assert!(
+                matches!(result, Err(Failure::InvalidReply)),
+                "{reason} {committed}"
+            );
+        }
+    }
+}

@@ -63,6 +63,15 @@ fn sweep_keys_have_their_srs_defaults_and_wire_names() {
         );
     }
     assert!(!Key::GovernorEnabled.is_sweep() && !Key::StartRateControl.is_sweep());
+    // Switch-catalogue contract: `is_sweep` is an allow-list, so no
+    // catalogue key reaches sweep storage or the `sweep_switch_*` bridge.
+    for key in Key::CATALOGUE {
+        assert!(
+            !key.is_sweep() && key.is_phase4() && key.is_catalogue(),
+            "{key:?}"
+        );
+        assert!(!Key::SWEEP.contains(&key));
+    }
 }
 
 #[test]

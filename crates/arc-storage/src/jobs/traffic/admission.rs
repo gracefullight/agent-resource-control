@@ -161,6 +161,14 @@ pub(super) fn enqueue_governed(
         if collision {
             return Err(E::Conflict);
         }
+        // Switch catalogue: a class whose detection switch is committed OFF
+        // is not Traffic work; nothing is written, and `arcctl exec` records
+        // it UNKNOWN/OBSERVE (`catalogue_switch`).
+        if super::catalogue_switch::detection_off(tx, classification)? {
+            return Ok(Reply::Bypassed {
+                reason: arc_ipc::traffic::BypassReason::Unknown,
+            });
+        }
         match decide(*classification, Active::default(), policy, true)
             .map_err(|_| E::InvalidRequest)?
         {
@@ -174,7 +182,9 @@ pub(super) fn enqueue_governed(
             return Ok(Reply::DuplicateDelivery { job_id });
         }
         let switch = crate::governor::get_switch(tx)?;
-        if !negotiated && !switch.enabled && proof.is_none() {
+        let admits = switch.enabled
+            && super::catalogue_switch::traffic_admits(tx, classification.classification)?;
+        if !negotiated && !admits && proof.is_none() {
             return Ok(Reply::Bypassed {
                 reason: arc_ipc::traffic::BypassReason::Unsupported,
             });

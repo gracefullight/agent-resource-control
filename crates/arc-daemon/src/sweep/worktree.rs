@@ -85,9 +85,12 @@ pub(crate) async fn run_now(
     if !scoped(client, deadline).await? {
         return super::owned::no_scope_run(client, KIND, deadline).await;
     }
-    pass::pass(client, deadline, false, super::scan::Mode::Sweep)
-        .await
-        .map(|(result, _)| result)
+    super::summary::around(client, KIND, false, async {
+        pass::pass(client, deadline, false, super::scan::Mode::Sweep)
+            .await
+            .map(|(result, _)| result)
+    })
+    .await
 }
 
 /// What a cadence tick starts.
@@ -126,9 +129,13 @@ pub(crate) async fn cadence(client: &DbClient, first: bool) {
         };
         let deadline = Instant::now() + PASS_BUDGET;
         let outcome = match work {
-            Tick::Pass => pass::pass(&client, deadline, true, super::scan::Mode::Sweep)
-                .await
-                .map(|_| ()),
+            Tick::Pass => super::summary::around(&client, KIND, true, async {
+                pass::pass(&client, deadline, true, super::scan::Mode::Sweep)
+                    .await
+                    .map(|(result, _)| result)
+            })
+            .await
+            .map(|_| ()),
             _ => recover_only(&client, deadline).await,
         };
         if outcome.is_err() && work == Tick::Pass {

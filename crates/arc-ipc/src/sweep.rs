@@ -20,6 +20,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 pub mod birth;
+pub mod cleanup_summary;
 pub mod docker;
 pub mod inventory;
 pub mod metrics;

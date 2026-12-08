@@ -6,6 +6,8 @@
 // and shows its reason beside the switch. The first ON of a destructive
 // key reuses the first-run acknowledgement, shown once, inline. The rows
 // and the notice are shared with the Settings GC group (Phase 4 Lane C).
+// While Agent Resource Control is committed OFF, a dependent line says the
+// switches are held (SRS 7.3 L624); they stay operable and keep their value.
 import { useId, useState } from "react";
 import type { SweepClient } from "@/bridge/sweep-client";
 import { ConfirmedSwitchRow } from "@/settings/confirmed-switch-row";
@@ -18,6 +20,10 @@ import {
   SWEEPER_SWITCH_MESSAGES as m,
   SWEEPER_SWITCHES,
 } from "@/sweeper/sweeper-switch-messages";
+import {
+  type GovernorReader,
+  useGovernorHeld,
+} from "@/sweeper/use-governor-held";
 import { useSweeperSwitches } from "@/sweeper/use-sweeper-switches";
 
 export interface SweeperSwitchesPanelProps {
@@ -25,14 +31,18 @@ export interface SweeperSwitchesPanelProps {
   open: boolean;
   // Where the first-run acknowledgement is remembered (default: localStorage).
   firstRunStorage?: FirstRunStorage | null | undefined;
+  // The committed master switch (default: the governor_get_switch command).
+  governor?: GovernorReader;
 }
 
 export function SweeperSwitchesPanel({
   sweep,
   open,
   firstRunStorage,
+  governor,
 }: SweeperSwitchesPanelProps) {
   const titleId = useId();
+  const held = useGovernorHeld(governor, open);
   const [storage] = useState(() => firstRunStorage ?? defaultFirstRunStorage());
   const { rows, projectRoots, notice, request, confirmNotice, cancelNotice } =
     useSweeperSwitches(sweep, open, storage);
@@ -42,6 +52,7 @@ export function SweeperSwitchesPanel({
         {m.title}
       </h3>
       <p className="text-sm text-muted-foreground">{m.intro}</p>
+      {held && <p className="text-sm font-medium">{m.governorHeld}</p>}
       {notice && (
         <SweeperFirstRunNotice
           onConfirm={confirmNotice}

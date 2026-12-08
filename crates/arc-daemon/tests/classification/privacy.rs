@@ -6,14 +6,41 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+/// `Ok(None)` when the entry vanished between listing and reading: the live
+/// daemon removes transient files (journals, temporary state) concurrently,
+/// and a file that no longer exists persists no canary. Any other I/O error
+/// still fails the check.
+fn present<T>(result: std::io::Result<T>) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => panic!("canary scan: {error}"),
+    }
+}
+
 fn no_canaries(root: &Path, needles: &[String]) {
-    for entry in fs::read_dir(root).unwrap() {
-        let path = entry.unwrap().path();
-        let meta = fs::symlink_metadata(&path).unwrap();
+    assert!(root.is_dir(), "canary scan root missing");
+    scan(root, needles);
+}
+
+fn scan(root: &Path, needles: &[String]) {
+    let Some(entries) = present(fs::read_dir(root)) else {
+        return;
+    };
+    for entry in entries {
+        let Some(entry) = present(entry) else {
+            continue;
+        };
+        let path = entry.path();
+        let Some(meta) = present(fs::symlink_metadata(&path)) else {
+            continue;
+        };
         if meta.is_dir() {
-            no_canaries(&path, needles);
+            scan(&path, needles);
         } else if meta.is_file() {
-            let bytes = fs::read(&path).unwrap();
+            let Some(bytes) = present(fs::read(&path)) else {
+                continue;
+            };
             for needle in needles {
                 assert!(
                     !bytes.windows(needle.len()).any(|w| w == needle.as_bytes()),

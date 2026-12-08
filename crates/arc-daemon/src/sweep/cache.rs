@@ -108,9 +108,12 @@ pub(crate) async fn run_now(
         return super::owned::no_scope_run(client, KIND, deadline).await;
     }
     let ctx = Ctx::new(client, deadline, false);
-    pass::pass(&ctx, super::scan::Mode::Sweep, Trigger::Run)
-        .await
-        .map(|done| done.result)
+    super::summary::around(client, KIND, false, async {
+        pass::pass(&ctx, super::scan::Mode::Sweep, Trigger::Run)
+            .await
+            .map(|done| done.result)
+    })
+    .await
 }
 
 /// One tick of the sweep cadence. The first runs the restart verifier and
@@ -163,7 +166,11 @@ pub(crate) async fn cadence(client: &DbClient, first: bool) {
         if due {
             NEXT_PASS_AT_MS.store(now_ms.saturating_add(PERIOD_MS), Ordering::Release);
         }
+        let from = super::summary::start(&client, true).await;
         let finished = pass::pass(&ctx, super::scan::Mode::Sweep, trigger).await;
+        if let Ok(done) = &finished {
+            super::summary::finish(&client, KIND, from, &done.result, true).await;
+        }
         let unfinished = finished.map_or(true, |done| done.stopped.is_some());
         let next_early = if unfinished {
             0

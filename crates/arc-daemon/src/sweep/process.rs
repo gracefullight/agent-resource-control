@@ -222,8 +222,11 @@ pub(crate) async fn run_now(
     deadline: Instant,
 ) -> Result<RunResult, &'static str> {
     let _pass = PASS.lock().await;
-    let (gate, tally) = pass(client, deadline, Mode::Sweep, false).await?;
-    Ok(result(gate, tally))
+    super::summary::around(client, KIND, false, async {
+        let (gate, tally) = pass(client, deadline, Mode::Sweep, false).await?;
+        Ok(result(gate, tally))
+    })
+    .await
 }
 
 fn result(gate: OwnedGate, tally: Option<Tally>) -> RunResult {
@@ -271,7 +274,11 @@ pub(crate) async fn cadence(client: &DbClient, first: bool) {
         if inert(exec_pending, native::orphaned_group_exists) {
             return;
         }
-        let _ = pass(&client, deadline, Mode::Sweep, true).await;
+        let _ = super::summary::around(&client, KIND, true, async {
+            let (gate, tally) = pass(&client, deadline, Mode::Sweep, true).await?;
+            Ok(result(gate, tally))
+        })
+        .await;
     }));
 }
 

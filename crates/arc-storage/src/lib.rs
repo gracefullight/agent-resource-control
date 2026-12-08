@@ -10,6 +10,7 @@ pub mod artifact_records;
 pub mod attribution;
 pub mod audit;
 pub mod births;
+pub mod cleanup_summary;
 pub mod container_artifacts;
 pub mod conversation_records;
 pub mod footprint;

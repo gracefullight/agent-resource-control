@@ -35,6 +35,8 @@ mod runtime_report;
 mod server;
 #[path = "../../src/sweep/mod.rs"]
 mod sweep;
+#[path = "../../src/switch_effects/mod.rs"]
+mod switch_effects;
 #[path = "../../src/transport.rs"]
 mod transport;
 #[cfg(test)]

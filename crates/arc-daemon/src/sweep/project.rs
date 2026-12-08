@@ -287,7 +287,8 @@ pub(crate) async fn run_now(
     deadline: Instant,
 ) -> Result<RunResult, &'static str> {
     let _pass = PASS.lock().await;
-    pass(client, deadline, false).await
+    let kind = wire::SweepKind::Project;
+    super::summary::around(client, kind, false, pass(client, deadline, false)).await
 }
 
 /// The canonical home directory used to mask paths.
@@ -358,7 +359,8 @@ pub(crate) async fn cadence(client: &DbClient, _first: bool) {
             return;
         };
         let deadline = Instant::now() + PASS_BUDGET;
-        let _ = pass(&client, deadline, true).await;
+        let kind = wire::SweepKind::Project;
+        let _ = super::summary::around(&client, kind, true, pass(&client, deadline, true)).await;
     });
 }
 

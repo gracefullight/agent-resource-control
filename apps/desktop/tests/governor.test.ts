@@ -15,17 +15,26 @@ import {
   advance,
   cleanup,
   clone,
+  createElement,
   deferred,
+  fireEvent,
   found,
   golden,
   mountDesktop,
   NativeFixture,
+  render,
   settle,
   T,
   within,
 } from "./fixtures/desktop-test-harness";
 import { memoryJob, policyReply } from "./fixtures/memory-policy-fixture";
 import { meterFixture, meterReply } from "./fixtures/meter-fixture";
+import { SweepSwitchFixture } from "./fixtures/settings-learning-fixture";
+
+// After the harness install: the panel's Base UI modules load with the DOM.
+const { SweeperSwitchesPanel } = await import(
+  "@/sweeper/sweeper-switches-panel"
+);
 
 // Deterministic DOM/socket DTO fixtures. These are not production-daemon child proof.
 afterEach(cleanup);
@@ -1346,5 +1355,61 @@ describe("WCAG contrast of applied theme tokens (NFR-019 item 2)", () => {
             `${mark.where}: ${mark.attribute} = ${mark.ratio.toFixed(2)}:1`,
         ),
     ).toEqual([]);
+  });
+});
+
+// Switch-catalogue Lane C (SRS 7.3 L624 "global governor OFF가 우선"): the
+// Sweeper switch group says it is held while Agent Resource Control is
+// committed OFF (read through governor_get_switch); the switches stay
+// operable and keep their own committed values.
+describe("Sweeper held while Agent Resource Control is paused", () => {
+  const HELD = "Held: Agent Resource Control is paused. No new cleanup starts.";
+  async function panel(enabled: boolean) {
+    const native = new NativeFixture();
+    native.governor = reply(state(enabled, 7));
+    const sweep = new SweepSwitchFixture();
+    const view = render(
+      createElement(SweeperSwitchesPanel, {
+        sweep: sweep.client,
+        open: true,
+        firstRunStorage: null,
+        governor: native.client,
+      }),
+    );
+    await settle();
+    return { view, sweep, native };
+  }
+
+  test("a committed OFF shows the held line while every switch stays operable", async () => {
+    const { view, sweep, native } = await panel(false);
+    expect(
+      native.calls.filter((call) => call.command === "governor_get_switch"),
+    ).toHaveLength(1);
+    expect(view.getByText(HELD)).toBeDefined();
+    const processes = view.getByRole("switch", {
+      name: "Kill Orphan Agent Processes",
+    });
+    expect(processes.getAttribute("aria-checked")).toBe("true");
+    for (const control of view.getAllByRole("switch"))
+      expect(control.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(processes);
+    await settle();
+    expect(sweep.sets()).toHaveLength(1);
+    expect(sweep.sets()[0]?.args).toEqual({
+      request: expect.objectContaining({
+        key: "sweeper.processes",
+        enabled: false,
+      }),
+    });
+    expect(processes.getAttribute("aria-checked")).toBe("false");
+    expect(view.getByText(HELD)).toBeDefined();
+  });
+
+  test("ON shows no held line", async () => {
+    const { view } = await panel(true);
+    expect(
+      view.getByRole("switch", { name: "Kill Orphan Agent Processes" }),
+    ).toBeDefined();
+    expect(view.queryByText(HELD)).toBeNull();
   });
 });

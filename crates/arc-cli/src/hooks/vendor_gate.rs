@@ -17,6 +17,17 @@
 //! so a missing or older daemon costs no connect. An unreachable daemon, a
 //! peer that did not negotiate the operation or any invalid reply proceeds
 //! (today's fail-open behaviour).
+//!
+//! Switch-catalogue Lane A (SRS 7.3 L625, "minimal plugin forwarding /
+//! original command passthrough"): with the vendor's switch ON, the same
+//! session then reads the global Governor switch (`governor.enabled`,
+//! `policy.get_switch`). Committed OFF gives the adapter's Governor-OFF
+//! pass-through response (`VendorAdapter::governor_off_exit`; Claude Code and
+//! Codex: exit 0 with no output), so the installed hook forwards no admission
+//! request and the vendor runs its original command once, unchanged. An
+//! adapter without one (Cursor, whose Guard already answers its documented
+//! allow for a paused Governor and starts nothing, ADR-006 D2) is not asked.
+//! An unreadable Governor switch proceeds, as above.
 use super::Vendor;
 use arc_ipc::{
     client::{advertisement, Continuity, Session},
@@ -32,7 +43,12 @@ use std::{
 pub(super) fn gate(vendor: Vendor, _event: &[u8]) -> Option<ExitCode> {
     let socket = arc_core::socket_path().ok()?;
     let deadline = Instant::now() + Duration::from_millis(wire::HOOK_READ_BUDGET_MS);
-    (read(&socket, vendor.id(), deadline) == Some(false)).then(|| pass_through(vendor))
+    let adapter = vendor.adapter();
+    let governor_exit = adapter.governor_off_exit();
+    match read(&socket, vendor.id(), governor_exit.is_some(), deadline)? {
+        Off::Vendor => Some(pass_through(vendor)),
+        Off::Governor => governor_exit,
+    }
 }
 
 /// The exit status of the vendor's documented "no decision" response, from
@@ -41,9 +57,20 @@ fn pass_through(vendor: Vendor) -> ExitCode {
     vendor.adapter().switch_off_exit()
 }
 
-/// The committed switch, or `None` when it cannot be read from the
-/// advertising daemon before `deadline`.
-fn read(socket: &Path, vendor: VendorId, deadline: Instant) -> Option<bool> {
+/// Which committed switch withholds the event from ARC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Off {
+    /// The vendor's own plugin switch (VND-007).
+    Vendor,
+    /// The global Governor switch (SRS 7.3 L625).
+    Governor,
+}
+
+/// The switch committed OFF, the vendor's first; `None` when both are ON or
+/// either cannot be read from the advertising daemon before `deadline`. The
+/// Governor switch is read only when `governor` is set (the adapter has a
+/// Governor-OFF pass-through response).
+fn read(socket: &Path, vendor: VendorId, governor: bool, deadline: Instant) -> Option<Off> {
     let holder = advertisement::holder(socket, wire::ADVERTISEMENT)?;
     let continuity = Continuity::default();
     let mut session =
@@ -55,9 +82,28 @@ fn read(socket: &Path, vendor: VendorId, deadline: Instant) -> Option<bool> {
     let mut request = Request::new("arc-plugin-switch", wire::OPERATION_GET);
     request.payload = serde_json::to_value(&query).ok()?;
     let value = session.exchange(&request, &|| false).ok()?;
-    wire::decode_state(&value, &query)
+    if !wire::decode_state(&value, &query).ok()?.enabled {
+        return Some(Off::Vendor);
+    }
+    (governor && !governor_enabled(&mut session)?).then_some(Off::Governor)
+}
+
+/// The committed global Governor switch over the same authenticated session.
+fn governor_enabled(session: &mut Session) -> Option<bool> {
+    use arc_ipc::governor::{
+        decode_switch_read_result, GetGovernorSwitchRequest, GovernorSwitchKey,
+        OPERATION_GET_SWITCH,
+    };
+    let query = GetGovernorSwitchRequest {
+        key: GovernorSwitchKey::GovernorEnabled,
+        mutation_id: None,
+    };
+    let mut request = Request::new("arc-plugin-governor", OPERATION_GET_SWITCH);
+    request.payload = serde_json::to_value(&query).ok()?;
+    let value = session.exchange(&request, &|| false).ok()?;
+    decode_switch_read_result(&value, &query)
         .ok()
-        .map(|state| state.enabled)
+        .map(|result| result.switch.enabled)
 }
 
 #[cfg(test)]
@@ -108,10 +154,12 @@ mod tests {
         let listener = UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();
         let deadline = Instant::now() + Duration::from_millis(wire::HOOK_READ_BUDGET_MS);
-        assert_eq!(read(&socket, VendorId::Cursor, deadline), None);
+        for governor in [false, true] {
+            assert_eq!(read(&socket, VendorId::Codex, governor, deadline), None);
+        }
         // An advertisement file nobody locks advertises nothing.
         std::fs::write(directory.0.join(wire::ADVERTISEMENT), b"").unwrap();
-        assert_eq!(read(&socket, VendorId::Cursor, deadline), None);
+        assert_eq!(read(&socket, VendorId::Codex, true, deadline), None);
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
@@ -119,7 +167,14 @@ mod tests {
         assert_eq!(pass_through(Vendor::Cursor), ExitCode::FAILURE);
         for vendor in [Vendor::Claude, Vendor::Codex] {
             assert_eq!(pass_through(vendor), ExitCode::SUCCESS);
+            // SRS 7.3 L625: the same pass-through while the Governor is OFF.
+            assert_eq!(
+                vendor.adapter().governor_off_exit(),
+                Some(ExitCode::SUCCESS)
+            );
         }
+        // Cursor's Guard answers a paused Governor itself (ADR-006 D2 allow).
+        assert_eq!(Vendor::Cursor.adapter().governor_off_exit(), None);
         // Every registered vendor has a switch, read under its own id.
         assert_eq!(Vendor::ALL.map(Vendor::id), wire::SWITCHABLE);
     }

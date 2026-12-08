@@ -27,3 +27,5 @@ mod platform;
 mod runtime_metrics;
 #[path = "../src/sweep/mod.rs"]
 mod sweep;
+#[path = "../src/switch_effects/mod.rs"]
+mod switch_effects;

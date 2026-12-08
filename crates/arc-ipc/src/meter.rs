@@ -13,6 +13,7 @@ pub mod footprint;
 pub mod job_tree;
 pub mod job_tree_quality;
 pub mod learning_effect;
+pub mod measurement;
 pub mod pressure_alerts;
 pub mod quality;
 pub mod responsiveness;

@@ -2,7 +2,6 @@ import type { Widen } from "@/locale/localized-catalog";
 import type {
   policySwitchLabelsEn,
   settingsMessagesEn,
-  unavailableSettingLabelsEn,
 } from "@/settings/settings-messages";
 
 export const policySwitchLabelsKo: Widen<typeof policySwitchLabelsEn> = {
@@ -12,11 +11,6 @@ export const policySwitchLabelsKo: Widen<typeof policySwitchLabelsEn> = {
   "learning.enabled": "로컬 워크로드 학습",
   "notifications.critical_pressure": "리소스 압력 알림",
   "diagnostics.local": "로컬 진단 정보 보관",
-};
-
-export const unavailableSettingLabelsKo: Widen<
-  typeof unavailableSettingLabelsEn
-> = {
   "meter.enabled": "에이전트 사용량 측정",
   "traffic.enabled": "Build 및 Test 트래픽 제어",
   "traffic.detect_build": "Build 감지",
@@ -45,8 +39,19 @@ export const settingsMessagesKo: Widen<typeof settingsMessagesEn> = {
     "꺼짐: ARC가 리소스 압력 알림을 기록하지 않습니다. 켜짐: 메모리 또는 디스크 압력이 위험 수준이 되면 알림을 기록하고 대시보드에 표시합니다.",
   diagnosticsHelp:
     "꺼짐: ARC가 새 진단 항목을 기록하지 않으며, 이미 보관된 항목은 삭제되지 않습니다. 켜짐: 오류와 거부된 작업을 민감한 정보를 가린 작은 로그로 이 Mac의 ARC 데이터 폴더에 보관합니다. 아무것도 전송하지 않습니다.",
-  notAvailableTitle: "{title}: 이 버전에서는 사용할 수 없음",
-  unavailableEntry: "{label} — 이 버전에서는 사용할 수 없음",
+  detectOffHelp:
+    "Build 및 Test 트래픽 제어가 꺼져 있는 동안에는 영향이 없습니다",
+  learningPausedHelp: "사용량 측정이 꺼져 있는 동안 일시 중지됩니다",
+  trafficOffHelp:
+    "명령이 대기열 없이 그대로 실행됩니다. 정리는 계속 실행됩니다. 모든 것을 일시 중지하려면 Agent Resource Control을 사용하세요.",
+  startupDesktopHelp:
+    "꺼짐: 로그인할 때 ARC 창과 메뉴 막대 아이콘이 열리지 않습니다. 지금 열려 있는 앱은 그대로 유지됩니다.",
+  startupDaemonHelp:
+    "꺼짐: 로그인할 때 Governor가 시작되지 않습니다. 로그아웃할 때까지는 계속 실행됩니다.",
+  cleanupNotificationsHelp:
+    "꺼짐: ARC가 정리 요약을 기록하지 않으며, 정리 카운터는 계속 갱신됩니다. 켜짐: 무언가를 삭제한 정리마다 요약이 ARC에 표시됩니다.",
+  meterHelp:
+    "꺼짐: ARC가 사용량 기록을 중단하며, 이미 기록된 데이터는 유지됩니다. 리소스 보호는 계속 실행됩니다.",
   lockedTitle: "항상 켜짐 (잠김)",
   lockedRule: "{rule} — 항상 켜짐 (잠김)",
   lockedHelp: "이 안전 정책은 설정이 아니며 끌 수 없습니다.",

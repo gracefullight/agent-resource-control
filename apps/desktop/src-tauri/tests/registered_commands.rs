@@ -307,3 +307,5 @@ mod sweep_engine;
 mod sweep_switch_refusal;
 #[path = "registered_commands_support/sweep_telemetry.rs"]
 mod sweep_telemetry;
+#[path = "registered_commands_support/switch_catalogue.rs"]
+mod switch_catalogue;

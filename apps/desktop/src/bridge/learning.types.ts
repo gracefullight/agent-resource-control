@@ -5,6 +5,7 @@
 
 import type { DiagnosticsSwitchKey } from "@/bridge/diagnostics.types";
 import type { LearnedEvidence } from "@/bridge/policy.types";
+import type { CatalogueSwitchKey } from "@/bridge/switch-catalogue.types";
 import type { NotificationSwitchKey } from "@/bridge/traffic-polish.types";
 
 // Served by policy_switch_get/policy_switch_set, in SRS 15.5 order.
@@ -16,7 +17,9 @@ export type PolicySwitchKey =
   // Phase 4 traffic polish: the resource pressure alert switch (default ON).
   | NotificationSwitchKey
   // Phase 4 closeout: Keep Local Diagnostics (default ON).
-  | DiagnosticsSwitchKey;
+  | DiagnosticsSwitchKey
+  // Switch catalogue: the eight remaining SRS 15.5 keys (default ON).
+  | CatalogueSwitchKey;
 export interface PolicySwitchState {
   key: PolicySwitchKey;
   enabled: boolean;
@@ -51,7 +54,14 @@ export type PolicySwitchMutation =
       status: "REJECTED";
       mutation_id: string;
       switch: PolicySwitchState;
-      reason: "REVISION_EXHAUSTED" | "RECEIPT_CAPACITY";
+      // LOGIN_ITEM_* only for startup.*: launchctl refused (REFUSED) or could
+      // not run / the login item is not installed (UNAVAILABLE); the stored
+      // switch is unchanged.
+      reason:
+        | "REVISION_EXHAUSTED"
+        | "RECEIPT_CAPACITY"
+        | "LOGIN_ITEM_REFUSED"
+        | "LOGIN_ITEM_UNAVAILABLE";
     };
 
 // MTR-011. Hour = 60 minute, Day = 24 hour, Week = 7 day and Month = 30 day

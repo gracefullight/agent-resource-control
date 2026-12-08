@@ -4,19 +4,29 @@
 //! `--yes`, nothing is written and the command fails with the next step.
 use super::paths::{SetupPaths, LABEL};
 use arc_ipc::plugins::VendorId;
-use std::io::{self, BufRead, Write};
+use std::{
+    io::{self, BufRead, Write},
+    path::Path,
+};
 
 /// Printed by both notices: the boundary ARC never crosses (§7.4).
 pub(super) const NEVER: &str =
     "ARC never touches your projects, browser profiles, chats or other products' plugin settings.";
 
 /// The install notice: one line per approval, at most 12 lines.
-pub(super) fn install(login_service: bool, vendors: &[VendorId]) -> String {
-    let residency = if login_service {
+pub(super) fn install(login_service: bool, vendors: &[VendorId], desktop: Option<&Path>) -> String {
+    let mut residency = if login_service {
         format!("1. Run in the background: a login service (user LaunchAgent {LABEL}) starts arc-daemon when you log in.")
     } else {
         "1. No login service (--no-login-service): ARC starts only when you open it.".to_owned()
     };
+    if let Some(app) = desktop {
+        residency.push_str(&format!(
+            "\n   Open {} when you log in (user LaunchAgent {}).",
+            app.display(),
+            arc_platform::launchctl::DESKTOP_LABEL
+        ));
+    }
     let hooks = if vendors.is_empty() {
         "3. Plugin hooks: none selected now; add one later with arcctl plugins install <vendor>."
             .to_owned()
@@ -48,13 +58,18 @@ pub(super) fn uninstall(paths: &SetupPaths, keep_history: bool) -> String {
     };
     format!(
         "ARC uninstall notice. Nothing has been removed yet. Approving removes:\n\
-         1. The login service: launchctl bootout {service}, then its plist.\n\
+         1. The login service: launchctl bootout {service}, then its plist{desktop}.\n\
          2. ARC's IPC: stops arc-daemon, then removes its socket and instance anchor.\n\
          3. ARC-only plugin hooks of every installed adapter (through arcctl plugins uninstall).\n\
          4. ARC files: the installed binaries, the ARC database and setup state.\n\
          {history}\n\
          {NEVER}\n",
-        service = paths.service()
+        service = paths.service(),
+        desktop = if paths.desktop_plist().exists() {
+            format!("; the desktop login item {}", paths.desktop_service())
+        } else {
+            String::new()
+        }
     )
 }
 
@@ -103,8 +118,15 @@ mod tests {
 
     #[test]
     fn notices_state_every_approval_within_twelve_lines_and_default_to_no() {
-        let text = install(true, &[VendorId::ClaudeCode]);
+        let text = install(
+            true,
+            &[VendorId::ClaudeCode],
+            Some(Path::new("/Applications/ARC.app")),
+        );
         assert!(text.lines().count() <= 12, "{text}");
+        assert!(text.contains(
+            "Open /Applications/ARC.app when you log in (user LaunchAgent dev.arc.desktop)."
+        ));
         for phrase in [
             "login service",
             "Measure local CPU",
@@ -116,8 +138,8 @@ mod tests {
         ] {
             assert!(text.contains(phrase), "{phrase}: {text}");
         }
-        assert!(install(false, &[]).contains("No login service"));
-        assert!(install(false, &[]).contains("none selected"));
+        assert!(install(false, &[], None).contains("No login service"));
+        assert!(install(false, &[], None).contains("none selected"));
         for (answer, approval) in [
             ("y\n", Approval::Approved),
             ("YES\n", Approval::Approved),

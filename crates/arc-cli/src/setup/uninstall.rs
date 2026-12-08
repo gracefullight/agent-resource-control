@@ -6,7 +6,10 @@
 //! transactional uninstalls; remove the IPC socket and instance anchor and
 //! ARC's files. Running managed jobs are counted, never signalled. A step
 //! that fails is named, the command exits non-zero, and a re-run finishes
-//! the job; with nothing left, a re-run is a no-op success.
+//! the job; with nothing left, a re-run is a no-op success. The desktop
+//! login item `dev.arc.desktop` (switch catalogue Lane B), when present, is
+//! booted out and removed beside the login service; the running app is
+//! never stopped.
 use super::{
     daemon,
     diagnostic::{self, Outcome},
@@ -46,6 +49,7 @@ pub(super) fn run(yes: bool, dry_run: bool, keep_history: bool) -> Result<(), St
     // The daemon removes its own socket when it stops; count that removal.
     let socket_present = paths.socket.exists();
     remove_login_service(&paths, &mut outcome, &mut failures);
+    let desktop_removed = remove_desktop_login_item(&paths, &mut failures);
     let stopped = match daemon::stop(&paths) {
         Ok(stopped) => {
             outcome.daemon_stopped = stopped == daemon::Stopped::Stopped;
@@ -76,7 +80,10 @@ pub(super) fn run(yes: bool, dry_run: bool, keep_history: bool) -> Result<(), St
             ));
         }
     }
-    print!("{}", summary(&paths, &outcome, keep_history));
+    print!(
+        "{}",
+        summary(&paths, &outcome, keep_history, desktop_removed)
+    );
     if failures.is_empty() {
         Ok(())
     } else {
@@ -96,6 +103,15 @@ fn plan(paths: &SetupPaths) -> String {
             paths.launchctl.display(),
             paths.service(),
             paths.plist.display()
+        );
+    }
+    if paths.desktop_plist().exists() {
+        let _ = writeln!(
+            text,
+            "  run {} bootout {}, then remove {}",
+            paths.launchctl.display(),
+            paths.desktop_service(),
+            paths.desktop_plist().display()
         );
     }
     let _ = writeln!(
@@ -134,6 +150,35 @@ fn remove_login_service(paths: &SetupPaths, outcome: &mut Outcome, failures: &mu
             refused.sentence(),
             paths.plist.display()
         )),
+    }
+}
+
+/// The desktop login item, when present: bootout (the open app keeps
+/// running), then its plist. Returns whether it was removed.
+fn remove_desktop_login_item(paths: &SetupPaths, failures: &mut Vec<String>) -> bool {
+    let plist = paths.desktop_plist();
+    if !plist.exists() {
+        return false;
+    }
+    match launch_agent::bootout_desktop(paths) {
+        Ok(()) => match files::remove_file(&plist) {
+            Ok(_) => true,
+            Err(error) => {
+                failures.push(format!(
+                    "SETUP_PLIST_REMOVE_FAILED\nCannot remove {} ({error}).",
+                    plist.display()
+                ));
+                false
+            }
+        },
+        Err(refused) => {
+            failures.push(format!(
+                "SETUP_BOOTOUT_FAILED\n{}; the desktop login item plist {} was kept.",
+                refused.sentence(),
+                plist.display()
+            ));
+            false
+        }
     }
 }
 
@@ -317,8 +362,9 @@ fn yes_no(value: bool) -> &'static str {
     }
 }
 
-fn summary(paths: &SetupPaths, outcome: &Outcome, keep_history: bool) -> String {
-    let nothing = !outcome.login_service_removed
+fn summary(paths: &SetupPaths, outcome: &Outcome, keep_history: bool, desktop: bool) -> String {
+    let nothing = !desktop
+        && !outcome.login_service_removed
         && !outcome.daemon_stopped
         && !outcome.socket_removed
         && !outcome.anchor_removed
@@ -335,6 +381,9 @@ fn summary(paths: &SetupPaths, outcome: &Outcome, keep_history: bool) -> String 
         "  Login service: {}",
         yes_no(outcome.login_service_removed)
     );
+    if desktop {
+        let _ = writeln!(text, "  Desktop login item: yes");
+    }
     let _ = writeln!(text, "  Daemon stopped: {}", yes_no(outcome.daemon_stopped));
     let _ = writeln!(
         text,

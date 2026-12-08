@@ -53,6 +53,7 @@ fn classifications() -> Vec<Classification> {
         InvocationLimit,
         NestingLimit,
         WorkLimit,
+        DetectionDisabledBySwitch,
     ];
     let mut values = Vec::new();
     for classification in [

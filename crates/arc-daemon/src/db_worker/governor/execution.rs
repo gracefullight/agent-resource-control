@@ -58,11 +58,37 @@ pub(crate) fn execute(
             let starts = crate::sweep::start_guard::exclusive();
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let _control = provider.try_control().ok_or(E::Busy)?;
-            let result = state::set_switch(&tx, &request, jobs::now())?;
-            let master = arc_storage::governor::get_switch(&tx)?.enabled;
-            tx.commit()?;
+            // Switch-catalogue contract: a lane's pre-commit effect, then
+            // the CAS, then confirm or compensate (`crate::switch_effects`).
+            let prepared = match crate::switch_effects::before_commit(&tx, &request)? {
+                Ok(prepared) => prepared,
+                Err(refused) => return Ok(Value::Set(refused)),
+            };
+            let undo = |prepared: Option<crate::switch_effects::Prepared>| {
+                if let Some(prepared) = prepared {
+                    prepared.compensate();
+                }
+            };
+            let committed = state::set_switch(&tx, &request, jobs::now()).and_then(|result| {
+                let master = arc_storage::governor::get_switch(&tx)?.enabled;
+                Ok((result, master))
+            });
+            let (result, master) = match committed {
+                Ok(value) => value,
+                Err(error) => {
+                    undo(prepared);
+                    return Err(error);
+                }
+            };
+            if let Err(error) = tx.commit() {
+                undo(prepared);
+                return Err(error.into());
+            }
             starts.publish(master);
             drop(starts);
+            if let Some(prepared) = prepared {
+                prepared.after_commit(connection, &result);
+            }
             crate::sweep::refresh_health(connection);
             crate::sweep::telemetry::after_switch_commit(connection);
             Ok(Value::Set(result))

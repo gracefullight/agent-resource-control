@@ -21,6 +21,9 @@ pub(super) enum Admission {
     Superseded {
         newer: JobId,
     },
+    /// Switch catalogue: the class's `traffic.detect_*` switch is committed
+    /// OFF; the daemon wrote nothing (`catalogue_switch::detection_off`).
+    DetectionDisabled,
 }
 #[derive(Clone, Copy)]
 pub(super) struct AdmissionPeer<'a> {
@@ -213,6 +216,15 @@ where
                     return Ok(Admission::Superseded {
                         newer: newer_job_id,
                     })
+                }
+                // Only the first reply to a new enqueue, which wrote nothing.
+                JobResult::Bypassed {
+                    reason: arc_ipc::traffic::BypassReason::Unknown,
+                } if !waited
+                    && !possibly_committed
+                    && matches!(&request, JobRequest::Enqueue { .. }) =>
+                {
+                    return Ok(Admission::DetectionDisabled)
                 }
                 JobResult::Cancelled {} => return Err(Failure::Cancelled),
                 JobResult::NotFound {} if waited || matches!(initial, JobRequest::Poll { .. }) => {

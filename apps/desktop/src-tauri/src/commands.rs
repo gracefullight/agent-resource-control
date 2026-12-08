@@ -16,6 +16,7 @@ pub mod plugins;
 pub mod pressure_alerts;
 pub mod savings;
 pub mod sweep;
+pub mod switch_catalogue;
 pub mod vendor_resources;
 
 #[tauri::command(rename_all = "snake_case")]

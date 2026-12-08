@@ -11,6 +11,8 @@
 //! request payload is empty.
 use crate::ERROR_INVALID_REQUEST;
 use serde::{Deserialize, Serialize};
+
+pub mod login_items;
 use serde_json::Value;
 use std::{fs, io, io::Read, path::Path};
 

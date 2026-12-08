@@ -4,6 +4,12 @@ import type { SavingsReport } from "@/bridge/savings.types";
 import type { VendorResources } from "@/bridge/vendor-resources.types";
 import { RecordedTime, type TimeFormat } from "@/components/recorded-time";
 import type { RecordedSection } from "@/dashboard/desktop-refresh-state";
+import { meterMeasurementMessages as pm } from "@/dashboard/meter-measurement-messages";
+import {
+  type MeterMeasurementReader,
+  measurementPaused,
+  useMeterMeasurement,
+} from "@/dashboard/meter-measurement-state";
 import {
   type MeterSection,
   meterFieldStale,
@@ -127,6 +133,11 @@ interface DesktopMeterProps extends TimeFormat {
   pressureAlert?: ReactNode;
   // NFR-006: the clock of ui.sample_to_render_ms (default: the wall clock).
   renderClock?: RenderClock;
+  // Switch catalogue (meter.enabled): the meter_measurement read, re-read on
+  // each received sample (default: the registered bridge command; null:
+  // never read). While measurement is paused one status line replaces the
+  // values, never zeros.
+  measurement?: MeterMeasurementReader | null;
 }
 export function DesktopMeter({
   section,
@@ -135,9 +146,15 @@ export function DesktopMeter({
   learningEffect,
   pressureAlert,
   renderClock,
+  measurement: measurementReader,
   ...format
 }: DesktopMeterProps) {
   const s = section.value?.data;
+  const measurement = useMeterMeasurement(
+    measurementReader,
+    section.value?.received_at_ms ?? null,
+  );
+  const paused = measurementPaused(measurement);
   const renderDelay = useSampleToRenderDelay(section.value, renderClock);
   const fields = s ? meterFields(s) : [];
   const partial = fields.some((f) => f.reading.availability !== "available");
@@ -164,6 +181,7 @@ export function DesktopMeter({
       : "";
   const announcement = [
     section.restarted ? mm.restart : "",
+    paused ? pm.status : "",
     status,
     partial ? mm.partial : "",
     pressureText,
@@ -214,148 +232,170 @@ export function DesktopMeter({
       {section.loading && s && (
         <p className="text-xs text-muted-foreground">{mm.loading}</p>
       )}
-      {s && (
-        <div className="mt-3 space-y-2 text-xs text-muted-foreground">
-          <p>
-            {message(mm.cadence, {
-              mode:
-                s.cadence.mode === "pressure"
-                  ? mm.pressureMode
-                  : mm[s.cadence.mode],
-              seconds: s.cadence.interval_ms / 1000,
-            })}
-          </p>
-          <dl className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <dt>{mm.sampled}</dt>
-              <dd>
-                <RecordedTime
-                  label={mm.sampled}
-                  milliseconds={s.sampled_at_ms}
-                  {...format}
-                />
-              </dd>
-            </div>
-            <div>
-              <dt>{mm.received}</dt>
-              <dd>
-                <RecordedTime
-                  label={mm.received}
-                  milliseconds={section.value?.received_at_ms ?? null}
-                  {...format}
-                />
-              </dd>
-            </div>
-          </dl>
-          {renderDelay !== null && (
-            <p>{message(mm.renderDelay, { ms: renderDelay })}</p>
+      {paused ? (
+        <div className="mt-3 space-y-1">
+          <p className="text-sm">{pm.paused}</p>
+          {measurement.paused_since_ms !== null && (
+            <RecordedTime
+              label={pm.pausedAt}
+              milliseconds={measurement.paused_since_ms}
+              {...format}
+            />
           )}
         </div>
-      )}
-      <section aria-labelledby="host-meter-heading" className="mt-5">
-        <h3 id="host-meter-heading" className="font-medium">
-          {mm.host}
-        </h3>
-        <dl className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {row(mm.cpu, s?.host.cpu_utilization, "percent")}
-          {row(mm.ram, s?.host.memory_available_bytes, "GiB")}
-          {row(mm.pressure, pressure, "level")}
-          {row(mm.swap, s?.host.swap_used_bytes, "GiB")}
-        </dl>
-        {cpuInterval && (
-          <div className="mt-3 space-y-1 text-xs text-muted-foreground">
-            <p>
-              {message(mm.interval, {
-                seconds: (cpuInterval.elapsed_ms / 1000).toFixed(3),
-                cpus: cpuInterval.logical_cpu_count,
-              })}
-            </p>
-            <p>{mm.denominator}</p>
-            <p>{message(mm.elapsed, { ms: cpuInterval.elapsed_ms })}</p>
-            <RecordedTime
-              label={mm.intervalStart}
-              milliseconds={cpuInterval.started_at_ms}
-              {...format}
-            />
-            <RecordedTime
-              label={mm.intervalEnd}
-              milliseconds={cpuInterval.ended_at_ms}
-              {...format}
-            />
-          </div>
-        )}
-        <p className="mt-3 text-xs text-muted-foreground">{mm.ramHelp}</p>
-        <section aria-labelledby="filesystem-meter-heading" className="mt-4">
-          <h4 id="filesystem-meter-heading" className="text-sm font-medium">
-            {mm.filesystem}
-          </h4>
-          <p className="mt-1 break-all text-sm">
-            {fs?.identity
-              ? `${fs.identity.mount_point} · ${fs.identity.filesystem_type}`
-              : m.unknown}
-          </p>
-          {fs?.identity && <FilesystemDetails snapshot={s} />}
-          <dl className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {row(mm.capacity, fs?.capacity_bytes, "GiB")}
-            {row(mm.free, fs?.free_bytes, "GiB")}
-            {row(mm.availableSpace, fs?.available_bytes, "GiB")}
-            {row(mm.diskPressure, fs?.pressure, "level")}
-          </dl>
-          <p className="mt-3 text-xs text-muted-foreground">{mm.diskPolicy}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {mm.filesystemHelp}
-          </p>
-        </section>
-      </section>
-      <section aria-labelledby="daemon-meter-heading" className="mt-5">
-        <h3 id="daemon-meter-heading" className="font-medium">
-          {mm.daemon}
-        </h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {mm.cumulativeHelp}
-        </p>
-        <p className="text-xs text-muted-foreground">{mm.accounting}</p>
-        <dl className="mt-3 grid gap-4 sm:grid-cols-3">
-          {row(mm.cumulative, s?.daemon.cpu_core_seconds, "core_seconds")}
-          {row(mm.rss, s?.daemon.rss_bytes, "MiB")}
-          {row(
-            mm.peak,
-            s?.daemon.observed_peak_rss_bytes,
-            "MiB",
-            mm.peakObserved,
+      ) : (
+        <>
+          {s && (
+            <div className="mt-3 space-y-2 text-xs text-muted-foreground">
+              <p>
+                {message(mm.cadence, {
+                  mode:
+                    s.cadence.mode === "pressure"
+                      ? mm.pressureMode
+                      : mm[s.cadence.mode],
+                  seconds: s.cadence.interval_ms / 1000,
+                })}
+              </p>
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <dt>{mm.sampled}</dt>
+                  <dd>
+                    <RecordedTime
+                      label={mm.sampled}
+                      milliseconds={s.sampled_at_ms}
+                      {...format}
+                    />
+                  </dd>
+                </div>
+                <div>
+                  <dt>{mm.received}</dt>
+                  <dd>
+                    <RecordedTime
+                      label={mm.received}
+                      milliseconds={section.value?.received_at_ms ?? null}
+                      {...format}
+                    />
+                  </dd>
+                </div>
+              </dl>
+              {renderDelay !== null && (
+                <p>{message(mm.renderDelay, { ms: renderDelay })}</p>
+              )}
+            </div>
           )}
-        </dl>
-        <p className="mt-3 text-xs text-muted-foreground">{mm.rssHelp}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{mm.peakHelp}</p>
-        <dl className="mt-2 text-xs">
-          <dt>{mm.peakStarted}</dt>
-          <dd>
-            <RecordedTime
-              label={mm.peakStarted}
-              milliseconds={s?.daemon.peak_observation_started_at_ms ?? null}
-              {...format}
-            />
-          </dd>
-        </dl>
-      </section>
-      <VendorResourcesPanel section={vendorResources} />
-      <SavingsPanel section={savings} />
-      {learningEffect}
-      <dl className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-3">
-        {[
-          m.disk,
-          ...(savings.value ? [] : [m.reclaimed]),
-          ...(vendorResources.value ? [] : [m.agents]),
-          m.runningTotal,
-          m.queuedTotal,
-          m.usage,
-        ].map((label) => (
-          <div key={label}>
-            <dt className="text-sm text-muted-foreground">{label}</dt>
-            <dd className="font-medium">{m.unknown}</dd>
-          </div>
-        ))}
-      </dl>
+          <section aria-labelledby="host-meter-heading" className="mt-5">
+            <h3 id="host-meter-heading" className="font-medium">
+              {mm.host}
+            </h3>
+            <dl className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {row(mm.cpu, s?.host.cpu_utilization, "percent")}
+              {row(mm.ram, s?.host.memory_available_bytes, "GiB")}
+              {row(mm.pressure, pressure, "level")}
+              {row(mm.swap, s?.host.swap_used_bytes, "GiB")}
+            </dl>
+            {cpuInterval && (
+              <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+                <p>
+                  {message(mm.interval, {
+                    seconds: (cpuInterval.elapsed_ms / 1000).toFixed(3),
+                    cpus: cpuInterval.logical_cpu_count,
+                  })}
+                </p>
+                <p>{mm.denominator}</p>
+                <p>{message(mm.elapsed, { ms: cpuInterval.elapsed_ms })}</p>
+                <RecordedTime
+                  label={mm.intervalStart}
+                  milliseconds={cpuInterval.started_at_ms}
+                  {...format}
+                />
+                <RecordedTime
+                  label={mm.intervalEnd}
+                  milliseconds={cpuInterval.ended_at_ms}
+                  {...format}
+                />
+              </div>
+            )}
+            <p className="mt-3 text-xs text-muted-foreground">{mm.ramHelp}</p>
+            <section
+              aria-labelledby="filesystem-meter-heading"
+              className="mt-4"
+            >
+              <h4 id="filesystem-meter-heading" className="text-sm font-medium">
+                {mm.filesystem}
+              </h4>
+              <p className="mt-1 break-all text-sm">
+                {fs?.identity
+                  ? `${fs.identity.mount_point} · ${fs.identity.filesystem_type}`
+                  : m.unknown}
+              </p>
+              {fs?.identity && <FilesystemDetails snapshot={s} />}
+              <dl className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {row(mm.capacity, fs?.capacity_bytes, "GiB")}
+                {row(mm.free, fs?.free_bytes, "GiB")}
+                {row(mm.availableSpace, fs?.available_bytes, "GiB")}
+                {row(mm.diskPressure, fs?.pressure, "level")}
+              </dl>
+              <p className="mt-3 text-xs text-muted-foreground">
+                {mm.diskPolicy}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {mm.filesystemHelp}
+              </p>
+            </section>
+          </section>
+          <section aria-labelledby="daemon-meter-heading" className="mt-5">
+            <h3 id="daemon-meter-heading" className="font-medium">
+              {mm.daemon}
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {mm.cumulativeHelp}
+            </p>
+            <p className="text-xs text-muted-foreground">{mm.accounting}</p>
+            <dl className="mt-3 grid gap-4 sm:grid-cols-3">
+              {row(mm.cumulative, s?.daemon.cpu_core_seconds, "core_seconds")}
+              {row(mm.rss, s?.daemon.rss_bytes, "MiB")}
+              {row(
+                mm.peak,
+                s?.daemon.observed_peak_rss_bytes,
+                "MiB",
+                mm.peakObserved,
+              )}
+            </dl>
+            <p className="mt-3 text-xs text-muted-foreground">{mm.rssHelp}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{mm.peakHelp}</p>
+            <dl className="mt-2 text-xs">
+              <dt>{mm.peakStarted}</dt>
+              <dd>
+                <RecordedTime
+                  label={mm.peakStarted}
+                  milliseconds={
+                    s?.daemon.peak_observation_started_at_ms ?? null
+                  }
+                  {...format}
+                />
+              </dd>
+            </dl>
+          </section>
+          <VendorResourcesPanel section={vendorResources} />
+          <SavingsPanel section={savings} />
+          {learningEffect}
+          <dl className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-3">
+            {[
+              m.disk,
+              ...(savings.value ? [] : [m.reclaimed]),
+              ...(vendorResources.value ? [] : [m.agents]),
+              m.runningTotal,
+              m.queuedTotal,
+              m.usage,
+            ].map((label) => (
+              <div key={label}>
+                <dt className="text-sm text-muted-foreground">{label}</dt>
+                <dd className="font-medium">{m.unknown}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
       <p className="mt-2 text-xs text-muted-foreground">{m.metricReason}</p>
       <p className="mt-1 text-xs text-muted-foreground">{m.globalJobsReason}</p>
     </section>

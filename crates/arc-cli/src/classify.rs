@@ -24,6 +24,8 @@ pub(crate) fn run(
     let result = classify(socket, &input, context, arc_ipc::locality::now_ms)?;
     // Supported script invocations use the same bounded project analysis as exec.
     let (result, analysis) = workspace::refine(socket, &input, result, diagnostics);
+    // Switch-catalogue gate: after refinement, shared with exec and hook-exec.
+    let result = crate::exec::detection_gate::apply(socket, result);
     let mut value = serde_json::to_value(result).map_err(|_| super::IPC_ERROR)?;
     if json && diagnostics {
         // Explicitly requested only; ordinary output keeps its four fields.

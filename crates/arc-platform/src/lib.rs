@@ -9,6 +9,8 @@ pub mod host_profile;
 #[cfg(unix)]
 pub mod job_lineage;
 #[cfg(unix)]
+pub mod launchctl;
+#[cfg(unix)]
 pub mod open_files;
 pub mod power;
 #[cfg(unix)]

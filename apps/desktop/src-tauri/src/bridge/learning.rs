@@ -34,15 +34,17 @@ fn invalid() -> DesktopError {
 
 /// The switches the `policy_switch_*` commands serve: the POLICY keys and,
 /// since the Phase 4 traffic-polish contract, `notifications.critical_pressure`;
-/// since the Phase 4 closeout contract, `diagnostics.local`.
+/// since the Phase 4 closeout contract, `diagnostics.local`; since the
+/// switch-catalogue contract, `GovernorSwitchKey::CATALOGUE`.
 fn served(key: GovernorSwitchKey) -> bool {
     GovernorSwitchKey::POLICY.contains(&key)
         || GovernorSwitchKey::NOTIFICATIONS.contains(&key)
         || GovernorSwitchKey::DIAGNOSTICS.contains(&key)
+        || GovernorSwitchKey::CATALOGUE.contains(&key)
 }
 
 impl DesktopBridge {
-    /// Read one served switch (`POLICY`, `NOTIFICATIONS` or `DIAGNOSTICS`).
+    /// Read one served switch (`POLICY`, `NOTIFICATIONS`, `DIAGNOSTICS` or `CATALOGUE`).
     pub async fn policy_switch_get_async(
         &self,
         key: GovernorSwitchKey,

@@ -87,6 +87,8 @@ mod native;
 mod plugin_switch;
 #[path = "fixtures/plugins_daemon.rs"]
 mod plugins_daemon;
+#[path = "binary/switch_catalogue.rs"]
+mod switch_catalogue;
 
 #[test]
 fn fixture_driver_can_compile_the_frozen_dispatch_interface() {

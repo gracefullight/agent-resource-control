@@ -170,9 +170,12 @@ async fn checked_pass(
     match (check_and_record(&config).await, &config.executable) {
         (Ok(()), Some(executable)) => {
             let mode = super::scan::Mode::Sweep;
-            let outcome = pass::pass(client, executable, deadline, background, mode)
-                .await
-                .map(|(result, _)| result);
+            let outcome = super::summary::around(client, SweepKind::Docker, background, async {
+                pass::pass(client, executable, deadline, background, mode)
+                    .await
+                    .map(|(result, _)| result)
+            })
+            .await;
             super::telemetry::record_outcome(client, SweepKind::Docker, background, outcome).await
         }
         (verdict, _) => {

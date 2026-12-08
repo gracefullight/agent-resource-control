@@ -57,7 +57,8 @@ pub(super) fn run(
     if json {
         println!("{}", json!(reply));
     } else {
-        print!("{}", text(&reply));
+        let paused = super::measurement::paused_line(socket).unwrap_or_default();
+        print!("{paused}{}", text(&reply));
     }
     Ok(())
 }

@@ -93,103 +93,32 @@ pub enum GovernorSwitchKey {
     #[serde(rename = "diagnostics.local")]
     #[cfg_attr(test, ts(skip))]
     LocalDiagnostics,
-}
-
-impl GovernorSwitchKey {
-    /// The Phase 3 sweep and usage-statistics keys, in SRS 15.5 order.
-    pub const SWEEP: [Self; 15] = [
-        Self::SweeperEnabled,
-        Self::SweeperScanOnly,
-        Self::SweeperProjectRoots,
-        Self::SweeperBuildArtifacts,
-        Self::SweeperDependencyDirs,
-        Self::SweeperDocker,
-        Self::SweeperDockerNamedVolumes,
-        Self::TelemetryEnabled,
-        Self::SweeperWorktrees,
-        Self::SweeperBrowsers,
-        Self::SweeperProcesses,
-        Self::SweeperConversations,
-        Self::SweeperCache,
-        Self::SweeperSharedCache,
-        Self::SweeperDiskPressure,
-    ];
-    /// The Phase 4 learning keys, in SRS 15.5 order.
-    pub const LEARNING: [Self; 2] = [Self::TrafficAdaptive, Self::LearningEnabled];
-    /// The Traffic and learning keys the desktop's `policy_switch_*` bridge
-    /// commands serve, in SRS 15.5 order.
-    pub const POLICY: [Self; 4] = [
-        Self::TrafficAdaptive,
-        Self::ForegroundPriority,
-        Self::StartRateControl,
-        Self::LearningEnabled,
-    ];
-    /// The notification keys, in SRS 15.5 order.
-    pub const NOTIFICATIONS: [Self; 1] = [Self::CriticalPressureAlerts];
-    /// The local diagnostics keys, in SRS 15.5 order.
-    pub const DIAGNOSTICS: [Self; 1] = [Self::LocalDiagnostics];
-    /// The SRS 15.5 initial value; a missing row reads as this at revision 0.
-    pub const fn default_enabled(self) -> bool {
-        !matches!(
-            self,
-            Self::SweeperScanOnly
-                | Self::SweeperProjectRoots
-                | Self::SweeperDependencyDirs
-                | Self::SweeperDockerNamedVolumes
-                | Self::SweeperSharedCache
-        )
-    }
-    pub const fn is_sweep(self) -> bool {
-        !matches!(
-            self,
-            Self::GovernorEnabled
-                | Self::StartRateControl
-                | Self::LearningEnabled
-                | Self::TrafficAdaptive
-                | Self::ForegroundPriority
-                | Self::CriticalPressureAlerts
-                | Self::LocalDiagnostics
-        )
-    }
-    /// `learning.enabled` or `traffic.adaptive` (Phase 4).
-    pub const fn is_learning(self) -> bool {
-        matches!(self, Self::LearningEnabled | Self::TrafficAdaptive)
-    }
-    /// A key on the Phase 4 receipt-less compare-and-set route.
-    pub const fn is_phase4(self) -> bool {
-        self.is_learning()
-            || matches!(
-                self,
-                Self::ForegroundPriority | Self::CriticalPressureAlerts | Self::LocalDiagnostics
-            )
-    }
-    /// The stored `policy_states.key`, equal to the wire name.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::GovernorEnabled => "governor.enabled",
-            Self::StartRateControl => "traffic.start_rate_control",
-            Self::SweeperEnabled => "sweeper.enabled",
-            Self::SweeperScanOnly => "sweeper.scan_only",
-            Self::SweeperProjectRoots => "sweeper.project_roots",
-            Self::SweeperBuildArtifacts => "sweeper.build_artifacts",
-            Self::SweeperDependencyDirs => "sweeper.dependency_dirs",
-            Self::SweeperDocker => "sweeper.docker",
-            Self::SweeperDockerNamedVolumes => "sweeper.docker_named_volumes",
-            Self::TelemetryEnabled => "telemetry.enabled",
-            Self::SweeperWorktrees => "sweeper.worktrees",
-            Self::SweeperBrowsers => "sweeper.browsers",
-            Self::SweeperProcesses => "sweeper.processes",
-            Self::SweeperConversations => "sweeper.conversations",
-            Self::SweeperCache => "sweeper.cache",
-            Self::SweeperSharedCache => "sweeper.shared_cache",
-            Self::SweeperDiskPressure => "sweeper.disk_pressure",
-            Self::LearningEnabled => "learning.enabled",
-            Self::TrafficAdaptive => "traffic.adaptive",
-            Self::ForegroundPriority => "traffic.foreground_priority",
-            Self::CriticalPressureAlerts => "notifications.critical_pressure",
-            Self::LocalDiagnostics => "diagnostics.local",
-        }
-    }
+    /// The SRS 15.5 switch catalogue (L2126-L2131, L2151-L2153), default ON,
+    /// on the same receipt-less compare-and-set route; see `switch_catalogue`.
+    #[serde(rename = "meter.enabled")]
+    #[cfg_attr(test, ts(skip))]
+    MeterEnabled,
+    #[serde(rename = "traffic.enabled")]
+    #[cfg_attr(test, ts(skip))]
+    TrafficEnabled,
+    #[serde(rename = "traffic.detect_build")]
+    #[cfg_attr(test, ts(skip))]
+    DetectBuild,
+    #[serde(rename = "traffic.detect_test")]
+    #[cfg_attr(test, ts(skip))]
+    DetectTest,
+    #[serde(rename = "traffic.detect_lint")]
+    #[cfg_attr(test, ts(skip))]
+    DetectLint,
+    #[serde(rename = "startup.daemon")]
+    #[cfg_attr(test, ts(skip))]
+    StartupDaemon,
+    #[serde(rename = "startup.desktop")]
+    #[cfg_attr(test, ts(skip))]
+    StartupDesktop,
+    #[serde(rename = "notifications.cleanup")]
+    #[cfg_attr(test, ts(skip))]
+    CleanupNotifications,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -339,6 +268,14 @@ pub enum GovernorConflictReason {
 pub enum GovernorRejectionReason {
     RevisionExhausted,
     ReceiptCapacity,
+    /// `startup.*` only (switch-catalogue contract): launchctl ran and refused
+    /// the enable/disable; the stored switch is unchanged (SRS 15.7).
+    #[cfg_attr(test, ts(skip))]
+    LoginItemRefused,
+    /// `startup.*` only: launchctl could not be run or the login item is not
+    /// installed; the stored switch is unchanged (SRS 15.7).
+    #[cfg_attr(test, ts(skip))]
+    LoginItemUnavailable,
 }
 
 /// Only committed acknowledgments and confirmed no-effect outcomes belong here.

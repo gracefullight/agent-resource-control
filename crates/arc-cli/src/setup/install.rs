@@ -6,7 +6,9 @@
 //! running arcctl into the user-scope prefix; initialize the database and
 //! protocol version; write the LaunchAgent and `bootstrap gui/<uid>` it;
 //! install the selected adapters through `arcctl plugins install`; record
-//! the mode in the setup state file; print the summary.
+//! the mode in the setup state file; print the summary. With
+//! `--desktop-app <APP>`, the desktop login item `dev.arc.desktop` is
+//! written after the login service (switch catalogue Lane B).
 use super::{
     daemon, files, full, launch_agent, least_privilege, notice,
     notice::Approval,
@@ -31,6 +33,7 @@ pub(super) struct Request {
     pub(super) trusted_key: Option<PathBuf>,
     pub(super) vendors: Vec<VendorId>,
     pub(super) bundle: Option<PathBuf>,
+    pub(super) desktop_app: Option<PathBuf>,
 }
 
 pub(super) fn run(request: &Request) -> Result<(), String> {
@@ -39,7 +42,12 @@ pub(super) fn run(request: &Request) -> Result<(), String> {
         verify(manifest, request.trusted_key.as_deref())?;
     }
     let sources = sources(request)?;
-    let notice = notice::install(!request.no_login_service, &request.vendors);
+    let desktop = desktop_app(request)?;
+    let notice = notice::install(
+        !request.no_login_service,
+        &request.vendors,
+        desktop.as_deref(),
+    );
     if request.dry_run {
         print!("{notice}{}", plan(&paths, request, &sources));
         println!("Dry run: nothing was written.");
@@ -70,6 +78,18 @@ fn verify(manifest: &Path, trusted_key: Option<&Path>) -> Result<(), String> {
             refusal.reason.as_str(),
             refusal.path,
             refusal.detail
+        )),
+    }
+}
+
+/// `--desktop-app`: an absolute path to an existing app directory.
+fn desktop_app(request: &Request) -> Result<Option<PathBuf>, String> {
+    match &request.desktop_app {
+        None => Ok(None),
+        Some(app) if app.is_absolute() && app.is_dir() => Ok(Some(app.clone())),
+        Some(app) => Err(format!(
+            "SETUP_DESKTOP_APP_INVALID\n--desktop-app {} must be the absolute path of the installed desktop app (a directory such as /Applications/ARC.app). Nothing was written.",
+            app.display()
         )),
     }
 }
@@ -144,6 +164,9 @@ fn plan(paths: &SetupPaths, request: &Request, sources: &Sources) -> String {
             paths.plist.display()
         );
     }
+    if request.desktop_app.is_some() {
+        let _ = writeln!(text, "  write {}", paths.desktop_plist().display());
+    }
     for vendor in &request.vendors {
         let _ = writeln!(
             text,
@@ -173,6 +196,12 @@ fn install(paths: &SetupPaths, request: &Request, sources: &Sources) -> Result<(
     }
     let schema = daemon::initialize(paths)?;
     let (status, service) = login_service(paths, request.no_login_service)?;
+    if let Some(app) = &request.desktop_app {
+        let plist = launch_agent::desktop_plist(app);
+        let target = paths.desktop_plist();
+        files::write_atomic(&target, plist.as_bytes(), 0o644)
+            .map_err(|e| write_failed(&target, e))?;
+    }
     let mut adapter_failures = Vec::new();
     for vendor in &request.vendors {
         if crate::plugins::install_user_scope(*vendor, false) != ExitCode::SUCCESS {
@@ -261,6 +290,13 @@ fn summary(
         names.join(", ")
     );
     let _ = writeln!(text, "  Login service: {service}");
+    if request.desktop_app.is_some() {
+        let _ = writeln!(
+            text,
+            "  Desktop login item: {} (opens at your next login)",
+            paths.desktop_plist().display()
+        );
+    }
     let _ = writeln!(
         text,
         "  Database: {} (schema {schema}, protocol 1)",

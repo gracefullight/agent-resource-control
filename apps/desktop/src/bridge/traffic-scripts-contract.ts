@@ -89,6 +89,7 @@ const reasons: Record<
     "INVOCATION_LIMIT",
     "NESTING_LIMIT",
     "WORK_LIMIT",
+    "DETECTION_DISABLED_BY_SWITCH",
   ],
 };
 export function isTrafficClassification(

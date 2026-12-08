@@ -6,6 +6,7 @@ import {
 import type { ReactNode } from "react";
 import { RecordedTime, type TimeFormat } from "@/components/recorded-time";
 import { Button } from "@/components/ui/button";
+import { CleanupSummaryStatus } from "@/dashboard/cleanup-summary-status";
 import { DesktopMeter } from "@/dashboard/desktop-meter";
 import type { DashboardSnapshot } from "@/dashboard/desktop-refresh-controller";
 import { GovernorMasterSwitch } from "@/dashboard/governor-master-switch";
@@ -124,6 +125,12 @@ export function DesktopDashboard({
             })}
           </p>
         )}
+        {/* notifications.cleanup: the newest cleanup summary. */}
+        <CleanupSummaryStatus
+          open={visible}
+          refreshKey={snapshot.meter.value?.received_at_ms ?? null}
+          {...format}
+        />
         <p className="mt-2 text-xs text-muted-foreground">{m.healthScope}</p>
         {!snapshot.active && <p className="mt-2 text-sm">{m.paused}</p>}
         <GovernorMasterSwitch

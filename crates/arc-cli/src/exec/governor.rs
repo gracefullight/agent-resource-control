@@ -297,6 +297,18 @@ pub(super) fn prepare_with_facts(
             continuity,
             release_id: None,
         }),
+        Ok(Admission::DetectionDisabled) => {
+            witness.discard(); // SRS 15.5 L2129-L2131: UNKNOWN/OBSERVE, unqueued.
+            super::preparation::prepare(
+                socket,
+                id,
+                observer,
+                arc_ipc::Classification::detection_disabled(),
+                deadline,
+                signals,
+            )
+            .map(Mode::Legacy)
+        }
         Ok(Admission::Duplicate) => {
             // The daemon recorded nothing under this run's id: no job, queue
             // entry or permit exists that the witness could ever recover.
@@ -409,8 +421,10 @@ pub(super) fn repoll(
         _ => unreachable!(),
     };
     *mode = match admission {
-        // A poll carries no event key, so it is never a duplicate delivery.
+        // A poll carries no event key and writes no new job, so it is never a
+        // duplicate delivery or a detection bypass.
         Admission::Unconfirmed
+        | Admission::DetectionDisabled
         | Admission::Duplicate
         | Admission::Joined { .. }
         | Admission::Superseded { .. } => {

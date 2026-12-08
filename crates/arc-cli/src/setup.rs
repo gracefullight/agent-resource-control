@@ -20,7 +20,9 @@
 //! gui/<uid>`; never sudo, never a system domain. Without it (the flag, or a
 //! refusal) ARC is installed in least-privilege mode.
 use arc_ipc::plugins::VendorId;
-use arc_ipc::setup::{LeastPrivilegeReason, ReducedCapability, SetupMode, SetupStatus};
+use arc_ipc::setup::{
+    login_items::LoginItems, LeastPrivilegeReason, ReducedCapability, SetupMode, SetupStatus,
+};
 use clap::Subcommand;
 use std::{path::PathBuf, process::ExitCode};
 
@@ -61,6 +63,10 @@ pub(crate) enum SetupCommand {
         /// Also copy this arc-desktop bundle into the user-scope prefix
         #[arg(long, value_name = "DIR")]
         bundle: Option<PathBuf>,
+        /// Start this installed desktop app at login (a user LaunchAgent
+        /// dev.arc.desktop; Settings > Show ARC in Menu Bar / Tray)
+        #[arg(long, value_name = "APP")]
+        desktop_app: Option<PathBuf>,
     },
     /// Remove ARC completely after showing what it will remove
     Uninstall {
@@ -101,6 +107,7 @@ pub(crate) fn run(command: SetupCommand) -> ExitCode {
             trusted_key,
             vendors,
             bundle,
+            desktop_app,
         } => install::run(&install::Request {
             yes,
             dry_run,
@@ -109,6 +116,7 @@ pub(crate) fn run(command: SetupCommand) -> ExitCode {
             trusted_key,
             vendors,
             bundle,
+            desktop_app,
         }),
         SetupCommand::Uninstall {
             yes,
@@ -178,15 +186,53 @@ pub(super) fn reason_sentence(reason: LeastPrivilegeReason) -> &'static str {
     }
 }
 
+/// `setup status --json`: the state file's [`SetupStatus`] plus the two
+/// login items (switch-catalogue contract; `startup.daemon`,
+/// `startup.desktop`), observed from the plists under HOME.
+#[derive(serde::Serialize)]
+struct StatusReport<'a> {
+    #[serde(flatten)]
+    status: &'a SetupStatus,
+    login_items: LoginItems,
+}
+
 fn status(json: bool) -> Result<(), String> {
     let status = least_privilege_section()?;
+    let home = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute());
+    let login_items = LoginItems::observe(home.as_deref());
     if json {
-        let text = serde_json::to_string(&status).map_err(|_| "LOCAL_PREPARATION_FAILED")?;
+        let report = StatusReport {
+            status: &status,
+            login_items,
+        };
+        let text = serde_json::to_string(&report).map_err(|_| "LOCAL_PREPARATION_FAILED")?;
         println!("{text}");
         return Ok(());
     }
-    print!("{}", status_text(&status));
+    // The login items follow the mode line; the recovery line stays last.
+    let text = status_text(&status);
+    let (mode, rest) = text.split_once('\n').unwrap_or((&text, ""));
+    print!("{mode}\n{}{rest}", login_items_text(&login_items));
     Ok(())
+}
+
+/// The two login items in the human `setup status` (switch catalogue).
+fn login_items_text(items: &LoginItems) -> String {
+    let state = |installed: Option<bool>| match installed {
+        Some(true) => "installed",
+        Some(false) => "not installed",
+        None => "unknown (HOME is not set)",
+    };
+    format!(
+        "Login item {}: {} (Start Governor at Login)\nLogin item {}: {} (Show ARC in Menu Bar / Tray)\n",
+        items.daemon.label,
+        state(items.daemon.plist_installed),
+        items.desktop.label,
+        state(items.desktop.plist_installed),
+    )
 }
 
 fn status_text(status: &SetupStatus) -> String {
@@ -232,6 +278,20 @@ mod tests {
             status_text(&SetupStatus::not_installed()).ends_with("Install: arcctl setup install\n")
         );
         assert!(parse_vendor("claude-code").is_ok());
+        // One label set: the status report and the launchctl helper agree.
+        assert_eq!(
+            arc_ipc::setup::login_items::DAEMON_LABEL,
+            arc_platform::launchctl::DAEMON_LABEL
+        );
+        assert_eq!(
+            arc_ipc::setup::login_items::DESKTOP_LABEL,
+            arc_platform::launchctl::DESKTOP_LABEL
+        );
         assert!(parse_vendor("nope").unwrap_err().contains("claude-code"));
+        assert_eq!(
+            login_items_text(&LoginItems::observe(None)),
+            "Login item dev.arc.daemon: unknown (HOME is not set) (Start Governor at Login)\n\
+             Login item dev.arc.desktop: unknown (HOME is not set) (Show ARC in Menu Bar / Tray)\n"
+        );
     }
 }

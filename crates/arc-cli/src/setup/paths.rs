@@ -8,11 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The LaunchAgent label, the plist's file stem.
-pub(super) const LABEL: &str = "dev.arc.daemon";
-/// Explicit launchctl configuration (tests point it at a stub).
-pub(super) const LAUNCHCTL_VARIABLE: &str = "ARC_LAUNCHCTL";
-pub(super) const DEFAULT_LAUNCHCTL: &str = "/bin/launchctl";
+/// The LaunchAgent label, the plist's file stem, and the launchctl
+/// configuration: shared with the daemon through `arc_platform::launchctl`.
+pub(super) use arc_platform::launchctl::DAEMON_LABEL as LABEL;
 /// The redacted uninstall diagnostic kept by `--keep-history`, beside the
 /// database.
 pub(super) const DIAGNOSTIC_FILE: &str = "uninstall-diagnostic.json";
@@ -47,15 +45,8 @@ impl SetupPaths {
             .map(PathBuf::from)
             .filter(|home| home.is_absolute())
             .ok_or("SETUP_HOME_UNSET\nHOME must name this account's absolute home directory.")?;
-        let launchctl = match env::var_os(LAUNCHCTL_VARIABLE).filter(|v| !v.is_empty()) {
-            Some(path) => PathBuf::from(path),
-            None => PathBuf::from(DEFAULT_LAUNCHCTL),
-        };
-        if !launchctl.is_absolute() {
-            return Err(format!(
-                "SETUP_LAUNCHCTL_INVALID\n{LAUNCHCTL_VARIABLE} must be an absolute path to launchctl; unset it to use {DEFAULT_LAUNCHCTL}."
-            ));
-        }
+        let launchctl = arc_platform::launchctl::configured()
+            .map_err(|fix| format!("SETUP_LAUNCHCTL_INVALID\n{fix}"))?;
         let unavailable = |what: &str, error: std::io::Error| {
             format!("SETUP_PATH_UNAVAILABLE\nCannot locate the ARC {what} ({error}). Set HOME, or {} and {}.", arc_core::ARC_DB_PATH, arc_core::ARC_SOCKET_PATH)
         };
@@ -72,6 +63,14 @@ impl SetupPaths {
         }
         if !default_socket {
             environment.push((arc_core::ARC_SOCKET_PATH, socket.clone()));
+        }
+        // The daemon drives `startup.*` through the same launchctl, so an
+        // explicitly configured one is carried into the login service.
+        if overridden(arc_platform::launchctl::LAUNCHCTL_VARIABLE) {
+            environment.push((
+                arc_platform::launchctl::LAUNCHCTL_VARIABLE,
+                launchctl.clone(),
+            ));
         }
         // SAFETY: geteuid has no preconditions or side effects.
         let uid = unsafe { libc::geteuid() };
@@ -92,12 +91,24 @@ impl SetupPaths {
 
     /// `gui/<uid>`, the only launchd domain ARC uses.
     pub(super) fn domain(&self) -> String {
-        format!("gui/{}", self.uid)
+        arc_platform::launchctl::domain(self.uid)
     }
 
     /// `gui/<uid>/dev.arc.daemon`, ARC's own service target.
     pub(super) fn service(&self) -> String {
-        format!("{}/{LABEL}", self.domain())
+        arc_platform::launchctl::service(self.uid, LABEL)
+    }
+
+    /// `$HOME/Library/LaunchAgents/dev.arc.desktop.plist`, the desktop
+    /// app's login item (`startup.desktop`), beside the daemon's plist.
+    pub(super) fn desktop_plist(&self) -> PathBuf {
+        self.plist
+            .with_file_name(format!("{}.plist", arc_platform::launchctl::DESKTOP_LABEL))
+    }
+
+    /// `gui/<uid>/dev.arc.desktop`.
+    pub(super) fn desktop_service(&self) -> String {
+        arc_platform::launchctl::service(self.uid, arc_platform::launchctl::DESKTOP_LABEL)
     }
 
     pub(super) fn daemon(&self) -> PathBuf {

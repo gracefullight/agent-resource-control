@@ -24,6 +24,8 @@ export const sweeperSwitchMessagesKo: Widen<typeof sweeperSwitchMessagesEn> = {
   title: "Sweeper 스위치",
   intro:
     "각 스위치는 ARC가 확인한 설정을 보여 줍니다. 변경은 ARC가 수락한 뒤에만 표시됩니다.",
+  governorHeld:
+    "보류됨: Agent Resource Control이 일시 중지되어 새 정리를 시작하지 않습니다.",
   projectRootsLabel: "내 프로젝트 폴더 정리",
   projectRoots:
     "아래 프로젝트 폴더 섹션에 등록한 폴더를 따르며 여기서는 전환할 수 없습니다.",
@@ -51,6 +53,10 @@ export const sweeperSwitchMessagesKo: Widen<typeof sweeperSwitchMessagesEn> = {
       "변경되지 않음: 이 스위치가 다른 곳(예: arcctl)에서 변경되었습니다. 현재 설정을 표시합니다.",
     MUTATION_ID_CONFLICT:
       "변경되지 않음: ARC가 이 요청으로 이미 다른 변경을 기록했습니다. 현재 설정을 표시합니다.",
+    LOGIN_ITEM_REFUSED:
+      "변경되지 않음: macOS(launchctl)가 이 로그인 항목의 변경을 거부했습니다. 아무것도 바뀌지 않았습니다.",
+    LOGIN_ITEM_UNAVAILABLE:
+      "변경되지 않음: ARC가 launchctl에 접근하지 못했거나 로그인 항목이 설치되어 있지 않습니다. arcctl setup status를 실행해 확인해 주세요. 아무것도 바뀌지 않았습니다.",
   },
   busy: "변경되지 않음: ARC가 바빠서 변경을 적용하지 못했습니다. 다시 시도해 주세요.",
   outcomeUnknown:

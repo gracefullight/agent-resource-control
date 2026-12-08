@@ -1,7 +1,8 @@
-//! Agent Test commands on the hook route (AT-TRF-05, AT-TRF-06).
+//! Agent Test commands on the hook route (AT-TRF-05, AT-TRF-06), and the
+//! Lint literal `cargo clippy` (switch-catalogue Lane A, SRS 7.3 L622).
 //!
 //! Registered from `hooks.rs`, after the stage and container rewrites. Each
-//! literal in the table is rewritten, as an exact whole command, to one
+//! literal in the tables is rewritten, as an exact whole command, to one
 //! `<arcctl> hook-exec -- <command>` child and its argv is accepted by
 //! `hook-exec`. Every other source and argv is left to today's behaviour: an
 //! argument, a redirection, extra whitespace or a path-qualified program is
@@ -13,9 +14,18 @@ use std::ffi::{OsStr, OsString};
 /// Whole Test commands managed through the hook, one argv per entry.
 const LITERALS: &[&[&str]] = &[&["cargo", "test"], &["bun", "run", "test"]];
 
+/// Switch-catalogue Lane A (SRS 7.3 L622, 15.5 L2131): the whole Lint
+/// command managed the same way, so Build, Test and Lint each have the
+/// `hook-exec` and installed-hook routes.
+const LINT_LITERALS: &[&[&str]] = &[&["cargo", "clippy"]];
+
+fn literals() -> impl Iterator<Item = &'static &'static [&'static str]> {
+    LITERALS.iter().chain(LINT_LITERALS)
+}
+
 /// Test argv accepted by `hook-exec` in addition to the existing literals.
 pub(super) fn literal_argv(argv: &[OsString]) -> bool {
-    LITERALS.iter().any(|literal| {
+    literals().any(|literal| {
         argv.len() == literal.len()
             && argv
                 .iter()
@@ -30,7 +40,7 @@ pub(super) fn rewrite(
     context: &HookContext,
     surface: Option<&VerifiedSurface>,
 ) -> Option<String> {
-    if !LITERALS.iter().any(|literal| literal.join(" ") == command) {
+    if !literals().any(|literal| literal.join(" ") == command) {
         return None;
     }
     surface?;
@@ -64,6 +74,8 @@ mod tests {
             "/usr/local/bin/cargo test",
             "CARGO_TERM_COLOR=never cargo test",
             "vitest",
+            "cargo clippy --workspace",
+            "cargo clippy -- -D warnings",
         ] {
             assert_eq!(rewrite(source, &context, Some(&surface)), None, "{source}");
         }
@@ -97,7 +109,8 @@ mod tests {
             executable: Some(executable.clone()),
         };
         let surface = VerifiedSurface;
-        for literal in LITERALS {
+        assert_eq!(LINT_LITERALS, [&["cargo", "clippy"][..]]);
+        for literal in literals() {
             let source = literal.join(" ");
             let expected = format!(
                 "'{}' hook-exec -- {source}",

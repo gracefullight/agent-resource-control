@@ -6,6 +6,7 @@
 //! and current-client execution route. Legacy capability/result shapes stay intact.
 mod execution;
 mod switch;
+mod switch_catalogue;
 mod wire;
 pub use execution::*;
 pub use switch::*;

@@ -23,6 +23,9 @@
 //!   signature's statistics after each fold (POL-014); its versions are
 //!   recorded at each learned window step and its rebuild costs at ranking
 //!   time, where the producing job is joined (births arrive after exit).
+//! - Switch catalogue Lane B (`meter.enabled`, SRS 15.5 L2127): while the
+//!   committed switch is OFF ([`measuring`] is false) neither hook records
+//!   anything; the Meter writers that call them record nothing either.
 use crate::jobs::JobResult;
 use arc_core::meter::MemoryPressure;
 use arc_ipc::{
@@ -62,6 +65,20 @@ pub struct RunningSample<'a> {
     pub now_ms: u64,
 }
 
+/// Whether usage measurement is recording: the committed `meter.enabled`
+/// (default ON). Every Meter writer (job process-tree samples and their
+/// terminal reports, job Meter reports, usage rollups and these learning
+/// hooks) reads it in its own transaction and records nothing while it is
+/// OFF, keeping the data already recorded. Host pressure sampling for
+/// admission is in memory and never reads it.
+pub fn measuring(connection: &Connection) -> JobResult<bool> {
+    Ok(super::state(
+        connection,
+        arc_ipc::governor::GovernorSwitchKey::MeterEnabled,
+    )?
+    .enabled)
+}
+
 pub(crate) fn isolated(
     connection: &Connection,
     apply: impl FnOnce() -> JobResult<()>,
@@ -97,6 +114,9 @@ pub fn completion(
     now_ms: u64,
 ) -> JobResult<()> {
     isolated(connection, || {
+        if !measuring(connection)? {
+            return Ok(());
+        }
         let gate = super::gate(connection)?;
         if !gate.learning_active() {
             return crate::learning_stats::record_terminal_disabled(connection, job_id, now_ms);
@@ -140,6 +160,9 @@ pub fn running(
     now_ms: u64,
 ) -> JobResult<()> {
     isolated(connection, || {
+        if !measuring(connection)? {
+            return Ok(());
+        }
         let Some((job, signature)) = job_and_signature(connection, job_id)? else {
             return Ok(());
         };

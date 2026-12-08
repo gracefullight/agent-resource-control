@@ -220,10 +220,12 @@ pub fn expected_plist(rig: &Rig) -> String {
          \t<key>EnvironmentVariables</key>\n\t<dict>\n\
          \t\t<key>ARC_DB_PATH</key>\n\t\t<string>{}</string>\n\
          \t\t<key>ARC_SOCKET_PATH</key>\n\t\t<string>{}</string>\n\
+         \t\t<key>ARC_LAUNCHCTL</key>\n\t\t<string>{}</string>\n\
          \t</dict>\n</dict>\n</plist>\n",
         rig.prefix().join("arc-daemon").display(),
         rig.daemon.database().display(),
         rig.daemon.fixture.socket.display(),
+        rig.daemon.bin.join("launchctl").display(),
     )
 }
 

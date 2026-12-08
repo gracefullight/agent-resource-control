@@ -16,6 +16,7 @@ mod exec {
     mod capture;
     mod ci_context;
     mod descriptors;
+    pub(crate) mod detection_gate;
     mod endpoint_context;
     mod entry;
     mod event_key;
@@ -79,7 +80,6 @@ mod exec {
             },
         )
     }
-
     // The production run path with an injected clock around endpoint classification.
     pub(crate) fn delayed_capture_exec(argv: Vec<std::ffi::OsString>) -> std::process::ExitCode {
         use std::{

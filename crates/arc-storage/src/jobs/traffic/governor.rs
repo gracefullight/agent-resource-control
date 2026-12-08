@@ -39,15 +39,24 @@ pub fn prepare(connection: &Connection, id: &JobId, now: u64) -> JobResult<bool>
         return Ok(false);
     }
     let switch = crate::governor::get_switch(connection)?;
+    // Switch catalogue: the master, `traffic.enabled` and the class's
+    // `traffic.detect_*` must all be ON for admission and queueing.
+    let admits = switch.enabled
+        && super::catalogue_switch::traffic_admits(connection, job.classification.classification)?;
     if mode.unreserved {
-        if switch.enabled && mode.release_id.is_none() {
+        if admits && mode.release_id.is_none() {
             connection.execute("UPDATE governor_jobs SET mode='SCHEDULED',switch_revision=?2,unreserved_at_ms=NULL,previous_generation=NULL WHERE job_id=?1",params![id.as_str(),switch.revision as i64])?;
             reset_queue(connection, &job, now)?;
             return Ok(false);
         }
         return Ok(true);
     }
-    if switch.enabled || entry.root.is_some() {
+    if admits || entry.root.is_some() {
+        return Ok(false);
+    }
+    // With the Governor ON, a Traffic switch OFF never releases a permit a
+    // job already holds; only a job still waiting runs unreserved (L623).
+    if switch.enabled && entry.state != "QUEUED" {
         return Ok(false);
     }
     let unsafe_release:bool=connection.query_row("SELECT EXISTS(SELECT 1 FROM audit_events WHERE id=?1 AND event_type='TRAFFIC_LAUNCH_FENCE') OR EXISTS(SELECT 1 FROM traffic_entries WHERE root_job_id=?2 AND state IN ('RESERVED','RUNNING','RETAINED'))",params![format!("traffic-launch-{}",id.as_str()),id.as_str()],|r|r.get(0))?;

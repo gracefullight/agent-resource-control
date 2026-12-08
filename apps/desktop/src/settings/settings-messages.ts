@@ -1,14 +1,14 @@
 // Phase 4 Lane C (AT-GUI-02, ADR-004, DEC-020): the switch-only Settings
-// catalogue. Labels are the SRS 15.5 UI labels. Only keys the daemon
-// implements are switches; every other SRS 15.5 key is plain text, never a
-// control, and the locked safety policies are text. Limits, windows and
-// thresholds are tuned internally and are never inputs.
+// catalogue. Labels are the SRS 15.5 UI labels. Every SRS 15.5 key is a
+// daemon-confirmed switch (the switch catalogue keys are served by
+// policy_switch_get/set like the other policy keys); the locked safety
+// policies are plain text, never controls. Limits, windows and thresholds
+// are tuned internally and are never inputs.
 import type { PolicySwitchKey } from "@/bridge/learning.types";
-import { labelled, localized } from "@/locale/localized-catalog";
+import { localized } from "@/locale/localized-catalog";
 import {
   policySwitchLabelsKo,
   settingsMessagesKo,
-  unavailableSettingLabelsKo,
 } from "@/settings/settings-messages.ko";
 
 export const policySwitchLabelsEn: Readonly<Record<PolicySwitchKey, string>> = {
@@ -18,6 +18,14 @@ export const policySwitchLabelsEn: Readonly<Record<PolicySwitchKey, string>> = {
   "learning.enabled": "Learn Local Workloads",
   "notifications.critical_pressure": "Resource Pressure Alerts",
   "diagnostics.local": "Keep Local Diagnostics",
+  "meter.enabled": "Measure Agent Usage",
+  "traffic.enabled": "Control Build & Test Traffic",
+  "traffic.detect_build": "Detect Builds",
+  "traffic.detect_test": "Detect Tests",
+  "traffic.detect_lint": "Detect Lint & Typecheck",
+  "notifications.cleanup": "Cleanup Summary Notifications",
+  "startup.daemon": "Start Governor at Login",
+  "startup.desktop": "Show ARC in Menu Bar / Tray",
 };
 export const POLICY_SWITCH_LABELS = localized(
   "policySwitchLabels",
@@ -26,6 +34,11 @@ export const POLICY_SWITCH_LABELS = localized(
 );
 
 export const TRAFFIC_SWITCH_KEYS: readonly PolicySwitchKey[] = [
+  "meter.enabled",
+  "traffic.enabled",
+  "traffic.detect_build",
+  "traffic.detect_test",
+  "traffic.detect_lint",
   "traffic.adaptive",
   "traffic.foreground_priority",
   "traffic.start_rate_control",
@@ -41,47 +54,18 @@ export const PRESSURE_ALERT_SWITCH_KEYS: readonly PolicySwitchKey[] = [
 export const DIAGNOSTICS_SWITCH_KEYS: readonly PolicySwitchKey[] = [
   "diagnostics.local",
 ];
+// The GC group's cleanup summary notification switch (SRS 15.5).
+export const CLEANUP_NOTIFICATION_SWITCH_KEYS: readonly PolicySwitchKey[] = [
+  "notifications.cleanup",
+];
+// The login items (SRS 15.5): launchctl may refuse or be unavailable.
+export const STARTUP_SWITCH_KEYS: readonly PolicySwitchKey[] = [
+  "startup.daemon",
+  "startup.desktop",
+];
 export const TELEMETRY_SWITCH_KEYS: readonly "telemetry.enabled"[] = [
   "telemetry.enabled",
 ];
-
-// SRS 15.5 keys without a daemon switch in this version, by group.
-const UNAVAILABLE_KEYS = {
-  traffic: [
-    "meter.enabled",
-    "traffic.enabled",
-    "traffic.detect_build",
-    "traffic.detect_test",
-    "traffic.detect_lint",
-  ],
-  gc: ["notifications.cleanup"],
-  system: ["startup.daemon", "startup.desktop"],
-} as const;
-export type UnavailableSettingKey =
-  (typeof UNAVAILABLE_KEYS)[keyof typeof UNAVAILABLE_KEYS][number];
-
-export const unavailableSettingLabelsEn: Readonly<
-  Record<UnavailableSettingKey, string>
-> = {
-  "meter.enabled": "Measure Agent Usage",
-  "traffic.enabled": "Control Build & Test Traffic",
-  "traffic.detect_build": "Detect Builds",
-  "traffic.detect_test": "Detect Tests",
-  "traffic.detect_lint": "Detect Lint & Typecheck",
-  "notifications.cleanup": "Cleanup Summary Notifications",
-  "startup.daemon": "Start Governor at Login",
-  "startup.desktop": "Show ARC in Menu Bar / Tray",
-};
-const unavailableSettingLabels = localized(
-  "unavailableSettingLabels",
-  unavailableSettingLabelsEn,
-  unavailableSettingLabelsKo,
-);
-export const UNAVAILABLE_SETTINGS = {
-  traffic: labelled(UNAVAILABLE_KEYS.traffic, unavailableSettingLabels),
-  gc: labelled(UNAVAILABLE_KEYS.gc, unavailableSettingLabels),
-  system: labelled(UNAVAILABLE_KEYS.system, unavailableSettingLabels),
-} as const;
 
 export const settingsMessagesEn = {
   title: "Settings",
@@ -101,8 +85,18 @@ export const settingsMessagesEn = {
     "Off: ARC records no resource pressure alert. On: a critical memory or disk pressure alert is recorded and shown in the Dashboard.",
   diagnosticsHelp:
     "Off: ARC writes no new diagnostics entry; entries already kept are not deleted. On: ARC keeps a small redacted log of errors and refused operations in the ARC data folder on this Mac. Nothing is sent.",
-  notAvailableTitle: "{title}: Not available in this version",
-  unavailableEntry: "{label} — Not available in this version",
+  detectOffHelp: "No effect while Build & Test Traffic control is off",
+  learningPausedHelp: "Paused while usage measurement is off",
+  trafficOffHelp:
+    "Commands run unchanged without queueing. Cleanup keeps running. To pause everything, use Agent Resource Control.",
+  startupDesktopHelp:
+    "Off: ARC's window and menu bar icon will not open at login. The app that is open now stays open.",
+  startupDaemonHelp:
+    "Off: the Governor will not start at login. It keeps running until you log out.",
+  cleanupNotificationsHelp:
+    "Off: ARC records no cleanup summary; cleanup counters still update. On: a summary of each cleanup that deleted something is shown in ARC.",
+  meterHelp:
+    "Off: ARC stops recording usage; data already recorded is kept. Resource protection keeps running.",
   lockedTitle: "Always on (locked)",
   lockedRule: "{rule} — Always on (locked)",
   lockedHelp:

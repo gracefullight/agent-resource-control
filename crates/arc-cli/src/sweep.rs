@@ -26,6 +26,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{json, Value};
 use std::{os::unix::net::UnixStream, path::Path, time::Duration};
 
+mod cleanup_summary;
 mod docker;
 mod history;
 mod metrics;
@@ -86,6 +87,11 @@ pub(crate) enum SweepCommand {
     Telemetry {
         #[command(subcommand)]
         command: TelemetryCommand,
+    },
+    /// Show recorded cleanup summaries (Cleanup Summary Notifications)
+    CleanupSummary {
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -356,6 +362,7 @@ pub(crate) fn run(socket: &Path, command: SweepCommand) -> Result<(), String> {
             }
             Ok(())
         }
+        SweepCommand::CleanupSummary { json } => cleanup_summary::run(socket, json),
     }
 }
 

@@ -471,7 +471,7 @@ rows that hold external items only are in
 - **ADR-011** — 1. **HOST** the declared Bun, TS7, React19, Tailwind4, basecn, Phosphor and Biome stack is maintained. Complete.
 - **R-004** — 1. **HOST** macOS admission fallback; 2. **EXTERNAL** Windows and Linux capability/hard-limit behavior. Blocked; only item 2 remains. Item 1: `traffic_cli::measurement::two_real_builds_queue_fifo_and_bypass_remote_and_unknown_while_full`.
 - **R-007** — 1. **HOST** PID/start-time identity evidence; 2. **HOST** Reaper revalidation before acting on a reused PID. Complete.
-- **R-018** — 1. **HOST** pinned dependencies and Rust/TS agreement; 2. **HOST** native no-bundle build smoke; 3. **EXTERNAL** multi-OS smoke. Partial.
+- **R-018** — 1. **HOST** pinned dependencies and Rust/TS agreement; 2. **HOST** native no-bundle build smoke; 3. **EXTERNAL** multi-OS smoke. Blocked (switch-catalogue integration): item 2 is `arc-desktop --test tray_resources` `measure::built_desktop_starts_tray_only_with_zero_webview_windows_and_measured_rss`; Remaining: 3 (EXTERNAL).
 
 ## Phase 0 Reaper safety, ownership and recovery
 
@@ -7784,3 +7784,394 @@ all ten rows are **Blocked**; no row has an untested HOST item.
   `setup_lifecycle::r_019_least_privilege_for_the_flag_and_a_refusing_launchctl_and_a_failed_bootout_rerun`;
   item 4: `lifecycle.test.ts` "least-privilege banner (R-019)". Remaining:
   5 (EXTERNAL). **Blocked.**
+
+## §15.5 switch catalogue and §7.3 Governor clauses
+
+Finite lists for the thirteen selected rows (eight §15.5 toggle keys, the
+`governor.enabled` row and four Governor clauses), opened at workspace HEAD
+3066fde3 by the contract task. Each list is derived only from the SRS lines
+it cites: §15.5 L2122-L2160, §7.3 L620-L626, §15.4 L2107-L2120, §7.1-§7.2
+L599-L619, §15.7 L2178-L2186 and AT-GUI-02 L3018-L3024. `HOST` means a
+production-path test on this macOS host can prove it: built `arcctl`, a real
+`arc-daemon`, the registered desktop bridge commands or the listed Bun files,
+in a temporary HOME with an explicit PATH, offline build/test/lint stubs,
+fixture-installed hooks and a launchctl stub recording argv. `EXTERNAL`
+means only: a real login or launchd bootstrap of the account, delivery
+through the OS notification centre, a signed app bundle or SMAppService
+registration, and Windows or Linux. The seam is frozen in
+`.arc-verify/switch-catalogue/contract.md`. Planned named test submodules:
+Lane A `crates/arc-cli/tests/binary/switch_catalogue.rs` (`arc-cli --test
+binary`, module `switch_catalogue`), Lane B
+`crates/arc-cli/tests/setup_lifecycle/login_items.rs` (`arc-cli --test
+setup_lifecycle`), Lane C
+`crates/arc-daemon/tests/sweep_global_off/cleanup_master.rs` (`arc-daemon
+--test sweep_global_off`), and the contract's table-driven tests: `arc-storage`
+lib test `learning::catalogue_tests` and the Bun file
+`apps/desktop/tests/dashboard.test.ts`.
+
+Status at the contract (wave 1): no row status changed. The wave-3
+integration task records each item's named passing test under
+"Outcomes (wave 3 integration)" at the end of this section. A row whose
+only remaining items are EXTERNAL is Blocked and names them. Wave 3 added
+item 5 to each `traffic.detect_*` list: Lane A's test asserts it, and the
+list had ended at item 4.
+
+#### Shared switch items (S1-S7)
+
+Every switch row below (`traffic.enabled`, the three `traffic.detect_*`
+keys, `meter.enabled`, `startup.daemon`, `startup.desktop`,
+`notifications.cleanup`, `governor.enabled`) lists "S1-S7" as one HOST item.
+S1-S3 are proven for all eight new keys by the contract task's table-driven
+tests (`learning::catalogue_tests`, `dashboard.test.ts`); the lanes prove the
+key-specific items.
+
+1. **S1** — absent from storage, the key reads its §15.5 default at
+   revision 0 (L2126-L2155).
+2. **S2** — `policy.set_switch` is compare-and-set: a stale revision is
+   refused and nothing changes (L2184).
+3. **S3** — each committed change writes exactly one `policy.changed` row;
+   a refusal writes none (L2184).
+4. **S4** — turning the key OFF never signals or terminates a running job
+   (L623, L2116 "기존 Job 유지").
+5. **S5** — the desktop Settings view shows the key as a working switch:
+   committed state only after the acknowledgement, the previous state
+   restored and the cause shown on refusal (L2184, AT-GUI-02 L3021-L3024).
+6. **S6** — no numeric input exists for the key (AT-GUI-02 L3024).
+7. **S7** — remote CI exclusion, active-session protection,
+   personal-browser protection, owner proof and main-Worktree protection
+   stay locked text and are not weakened in either switch state (L2157).
+   No new key shows the Sweeper first-ON notice: L2159 and L2185 apply to
+   Auto Sweep and project roots only.
+
+#### `traffic.enabled` — Control Build & Test Traffic (L2128)
+
+1. **HOST** — S1-S7, default ON (L2128). Contract task and Lane A.
+2. **HOST** — OFF: a new Build, Test or Lint/Typecheck job gets no
+   admission or queue hold; its original command runs once with arguments,
+   cwd, environment, streams and exit status unchanged, and no permit is
+   held (L2128 "local job admission/queue"). Lane A.
+3. **HOST** — OFF: the job is still recorded for the Meter while
+   `meter.enabled` is ON (L2127). Lane A.
+4. **HOST** — OFF leaves running jobs and existing permits as they are
+   (L623). Lane A.
+5. **HOST** — ON restores admission for the next job (L2128). Lane A.
+
+#### `traffic.detect_build` — Detect Builds (L2129)
+
+1. **HOST** — S1-S7, default ON (L2129). Contract task and Lane A.
+2. **HOST** — OFF: a build command is not classified Build; it is recorded
+   UNKNOWN/OBSERVE and passes through once, unchanged, without queueing
+   (L2129 "Build 분류"). Lane A.
+3. **HOST** — OFF: Test and Lint/Typecheck commands still queue (L2130,
+   L2131). Lane A.
+4. **HOST** — `arcctl classify` names the switch as the reason, and the gate
+   applies after client-side refinement, so `arcctl classify`, `arcctl
+   exec`, `hook-exec` and the installed hook agree (L2129). Lane A.
+5. **HOST** — ON again restores the class: `arcctl classify` and a
+   refined script report it again and the next job is admitted on a permit
+   (L2129). Lane A.
+
+#### `traffic.detect_test` — Detect Tests (L2130)
+
+1. **HOST** — S1-S7, default ON (L2130). Contract task and Lane A.
+2. **HOST** — OFF: a test command is recorded UNKNOWN/OBSERVE and passes
+   through once, unchanged, without queueing (L2130 "Test 분류"). Lane A.
+3. **HOST** — OFF: Build and Lint/Typecheck commands still queue (L2129,
+   L2131). Lane A.
+4. **HOST** — the same four routes agree and `arcctl classify` names the
+   switch (L2130). Lane A.
+5. **HOST** — ON again restores the class: `arcctl classify` and a
+   refined script report it again and the next job is admitted on a permit
+   (L2130). Lane A.
+
+#### `traffic.detect_lint` — Detect Lint & Typecheck (L2131)
+
+1. **HOST** — S1-S7, default ON (L2131). Contract task and Lane A.
+2. **HOST** — OFF: a lint or typecheck command is recorded UNKNOWN/OBSERVE
+   and passes through once, unchanged, without queueing (L2131
+   "lint/typecheck 분류"). Lane A.
+3. **HOST** — OFF: Build and Test commands still queue (L2129, L2130).
+   Lane A.
+4. **HOST** — the same four routes agree and `arcctl classify` names the
+   switch (L2131). Lane A.
+5. **HOST** — ON again restores the class: `arcctl classify` and a
+   refined script report it again and the next job is admitted on a permit
+   (L2131). Lane A.
+
+#### §7.3 L622 — stop new Build/Test/Lint admission/queue (L622; L2116)
+
+1. **HOST** — with `governor.enabled` committed OFF, a named test per class
+   (Build, Test, Lint/Typecheck) on each route (`arcctl exec`, `hook-exec`,
+   the installed hook) shows no admission and no queue hold, and the
+   original command runs once, unchanged (L622, L2116 "새 Job scheduling
+   ... 중단"). Lane A.
+2. **HOST** — no permit is held for those jobs and a job already running
+   when OFF is committed is not signalled (L623). Lane A.
+
+#### §7.3 L625 — minimal plugin forwarding/original command passthrough (L625)
+
+1. **HOST** — with the global Governor switch OFF and each vendor's plugin
+   switch ON, an installed Claude Code hook forwards no admission request
+   and the original command runs once, unchanged (L625). Lane A.
+2. **HOST** — the same for an installed Codex hook (L625). Lane A.
+3. **EXTERNAL** — the same on Windows and Linux. Other vendors' live
+   sessions are not required.
+
+#### `meter.enabled` — Measure Agent Usage (L2127)
+
+1. **HOST** — S1-S7, default ON (L2127). Contract task and Lane B.
+2. **HOST** — OFF: no new job Meter reading, usage rollup or learning sample
+   is recorded, and existing data is kept (L2127 "usage 계측/집계"). Lane B.
+3. **HOST** — OFF: host pressure sampling needed for admission safety
+   continues, so Traffic still holds jobs under pressure (L2127, L2128).
+   Lane B.
+4. **HOST** — OFF: the typed Meter read, `arcctl meter` JSON and the desktop
+   Meter view report "measurement paused", not zero (L2127). Lane B.
+5. **HOST** — ON resumes recording on the next sample (L2127, L608).
+   Lane B.
+
+Scope notes (wave 3; none of these is a closing item): while OFF, the
+TRF-016 reservation raise, which is computed from per-job RSS samples,
+also pauses; host-pressure admission does not. Native vendor process
+attribution (MTR-007, `arc-daemon/src/process_attribution.rs`) is not one
+of the three writers that item 2 lists and keeps recording. `rollup.rs`
+also skips raw retention and bucket expiry while OFF, so raw rows older
+than 72 h stay until ON (consistent with "existing data is kept").
+
+#### `startup.daemon` — Start Governor at Login (L2151)
+
+1. **HOST** — S1-S7, default ON (L2151). Contract task and Lane B.
+2. **HOST** — the key controls ARC's user LaunchAgent written by `arcctl
+   setup install` (L604, L614, L2117). Lane B.
+3. **HOST** — OFF runs `launchctl disable gui/<uid>/<label>` through the
+   configured launchctl executable and the running daemon stays alive;
+   ON runs `launchctl enable` (L2151 "사용자 서비스 시작"). Lane B.
+4. **HOST** — when launchctl refuses, the stored switch is unchanged and
+   the refusal cause is returned (L2184). Lane B.
+5. **HOST** — `arcctl setup status` reports the login item's state
+   (L2151). Lane B.
+6. **EXTERNAL** — a real login or launchd bootstrap of the account starting
+   or not starting the daemon (L614, L2117); Windows and Linux (L604).
+
+#### `startup.desktop` — Show ARC in Menu Bar / Tray (L2152)
+
+1. **HOST** — S1-S7, default ON (L2152). Contract task and Lane B.
+2. **HOST** — `arcctl setup install` writes a user LaunchAgent that starts
+   the installed desktop app at login when a desktop app path is
+   configured; `arcctl setup uninstall` removes it (L2117, L2152). Lane B.
+3. **HOST** — OFF runs `launchctl disable` and ON runs `launchctl enable`
+   for that label through the configured launchctl executable (L2152
+   "UI 자동 시작"). Lane B.
+4. **HOST** — a launchctl refusal leaves the stored switch unchanged and
+   returns the cause (L2184). Lane B.
+5. **HOST** — `arcctl setup status` reports the item (L2152). Lane B.
+6. **EXTERNAL** — a real login starting the app (L2117); a signed app
+   bundle or SMAppService registration; Windows and Linux.
+
+#### `notifications.cleanup` — Cleanup Summary Notifications (L2153)
+
+1. **HOST** — S1-S7, default ON (L2153). Contract task and Lane C.
+2. **HOST** — ON: a GC pass with at least one VERIFIED delete records one
+   deduplicated cleanup summary (count per kind; reclaimed bytes measured
+   or labelled estimate), served by a typed read, `arcctl` JSON and a
+   registered bridge command, and shown in-app (L2120 "알림 ON인 경우 요약
+   표시", L2153 "디스크 회수 요약"). Lane C.
+3. **HOST** — OFF: `gc.*` counters still update and no summary is recorded
+   (L2120 "조용히 Counter 업데이트"). Lane C.
+4. **HOST** — a scan-only pass records no summary (L2144, L2120). Lane C.
+5. **EXTERNAL** — delivery through the OS notification centre.
+
+#### `governor.enabled` — Agent Resource Control (L2126)
+
+1. **HOST** — S1-S7, default ON (L2126). Contract task and Lane C.
+2. **HOST** — OFF stops new admission per the §7.3 L622 list items 1-2
+   (L2126 "모든 제어"). Lane A.
+3. **HOST** — OFF stops new destructive GC per the §7.3 L624 list items 1-4
+   (L2126 "자동 정리의 master enable"). Lane C.
+4. **HOST** — OFF minimizes plugin forwarding per the §7.3 L625 list items
+   1-2 (L625). Lane A.
+
+#### §7.3 L624 — global OFF stops new destructive GC (L624; L2116)
+
+1. **HOST** — with `governor.enabled` committed OFF before a pass, every
+   sweeper kind switch ON, `sweeper.scan_only` OFF and eligible fixtures
+   present, the browser kind starts no destructive step: nothing deleted,
+   no ledger row enters DELETING (L624 "global governor OFF가 우선"). Lane C.
+2. **HOST** — the same for the process kind: no signal sent (L624). Lane C.
+3. **HOST** — the same for the conversation, cache and container artifact
+   kinds: no file deleted, no ledger row enters DELETING (L624, L2116 "GC
+   중단"). Lane C.
+4. **HOST** — after ON, the next pass proceeds for those kinds (L2126).
+   Lane C.
+
+#### §15.5 — `governor.enabled` master / default ON (L2126)
+
+1. **HOST** — absent, the key reads ON at revision 0 (L2126). Contract task.
+2. **HOST** — full master scope: the `governor.enabled` row items 2-4
+   (L2126 "모든 제어 및 자동 정리의 master enable"). Lanes A and C.
+3. **HOST** — OFF is a switch with acknowledgement-then-commit and rollback
+   on refusal, and the locked safety policies stay locked (L2157, L2184).
+   Contract task.
+
+#### Outcomes (wave 3 integration)
+
+The integration task (task-5) mapped every item to a named test over the
+merged lanes (task-2 Lane A, task-3 Lane B, task-4 Lane C) on workspace
+HEAD 3066fde3, uncommitted. "Passing" means the test passed in the runner's
+check of its lane and in task-5's targeted runs; the runner's final check
+gives the full execution evidence. Abbreviations:
+
+- **A**: `arc-cli --test binary`
+  `switch_catalogue::lane_a_switches_on_the_user_job_path`, one test that
+  runs four named cases on one daemon: `traffic::traffic_enabled_off_…`,
+  `detect::each_detect_switch_records_only_its_class_unknown_observe_on_every_route`,
+  `governor_off::l622_…` and `governor_off::l625_…`.
+- **CT**: `arc-storage` lib
+  `learning::catalogue_tests::catalogue_keys_default_on_at_revision_0_cas_and_one_policy_changed_row_per_change`.
+- **RC**: `arc-desktop --test registered_commands`
+  `switch_catalogue::switch_catalogue_keys_and_reads_are_registered_and_typed`
+  (catalogue keys read and set through the registered bridge; the cleanup
+  summary and Meter measurement reads, including a stored, non-empty
+  summary).
+- **D5**: `dashboard.test.ts` "switch catalogue keys" › "$key is a switch
+  with its label, changes only after the daemon acknowledges it, rolls back
+  with its cause, and never opens the Sweeper notice" (all eight keys).
+- **D6**: `dashboard.test.ts` "Settings has only switches: no textbox,
+  spinbutton, combobox or slider, no unavailable text, and the locked
+  policies stay text" and "with every catalogue key committed OFF the locked
+  policies stay locked text and no numeric input appears".
+- **LB**: `arc-cli --test setup_lifecycle`.
+- **LC**: `arc-daemon --test sweep_global_off`
+  `cleanup_master::master_kinds::l624_master_off_holds_every_remaining_kind_and_cleanup_summaries_follow_their_switch`.
+
+For the eight new keys, S1-S3 are CT. Each Lane A and Lane B test also
+checks revision 1 at OFF, revision 2 at ON and one `policy.changed` row per
+change. S5 is D5 plus RC, and S6-S7 are D6.
+
+- `traffic.enabled`: **Complete**. 1: CT, D5, D6, RC; S4 and 4: A (the
+  `traffic` case: the holder stays RUNNING with its ACTIVE permit, never
+  signalled). 2: A (Build and Lint through `arcctl exec`, Test through
+  `hook-exec`: each runs unqueued with no permit, `UNRESERVED`, and the
+  same argv, cwd, environment, streams and exit status as a run without
+  ARC; no installed-hook run for this key) and `arc-storage` lib
+  `jobs::traffic::catalogue_switch::tests::each_switch_withholds_admission_only_for_its_own_classes`.
+  3: A (one Meter row per job). 5: A (the next Test queues, then gets a
+  permit).
+- `traffic.detect_build`, `traffic.detect_test`, `traffic.detect_lint`:
+  **Complete** each. 1: CT, D5, D6, RC. 2-5 and S4: A (the `detect` case
+  runs once per key: UNKNOWN/OBSERVE with `DETECTION_DISABLED_BY_SWITCH`
+  and zero queue entries or permits on `arcctl exec`, `hook-exec` and the
+  installed Claude Code hook; `arcctl classify` agrees, including a
+  project script refined client-side; the other two classes queue and then
+  get a permit; ON detects and admits again), plus `arc-cli` bin
+  `exec::governor::admission::tests::only_an_uncommitted_unknown_bypass_of_a_new_enqueue_is_detection_disabled`.
+- §7.3 L622: **Complete**. 1-2: A, case
+  `governor_off::l622_governor_off_admits_and_queues_no_build_test_or_lint_job_on_any_route`.
+  Build, Test and Lint on `arcctl exec` and `hook-exec` run unqueued with
+  no permit and match a run without ARC. On the installed hook route
+  (Claude Code for Build and Lint, Codex for Test), the hook exits 0 with no
+  output and no ARC table changes. Over the vendor's whole tool call
+  (`Rig::tool_call`), the hook starts no stub and the command it leaves
+  starts the stub exactly once, with argv, cwd, environment, streams and
+  exit status equal to a run without ARC. The holder keeps its ACTIVE
+  permit and is not signalled.
+- §7.3 L625: **Blocked**. 1-2: A (the `governor_off::l625` case: with each
+  plugin switch ON and the Governor committed OFF, the installed Claude
+  Code and Codex hooks exit 0 with no output, including Claude Code's
+  SessionStart, and change no ARC table; over each vendor's whole tool call
+  (`Rig::tool_call`) the hook starts no stub and the command it leaves
+  starts the stub exactly once, equal in argv, cwd, environment, streams
+  and exit status to a run without ARC; full name
+  `governor_off::l625_governor_off_installed_claude_code_and_codex_hooks_forward_nothing`)
+  and `arc-cli` bin
+  `hooks::vendor_gate::tests::an_unadvertised_socket_is_never_queried_and_the_hook_proceeds`.
+  Remaining: 3 (EXTERNAL: Windows and Linux).
+- `meter.enabled`: **Complete**. 1: CT, D5, D6, RC. 2, 5 and S4: LB
+  `login_items::meter::meter_enabled_off_pauses_job_readings_reports_and_learning_keeps_data_pressure_and_jobs_and_on_resumes`
+  and
+  `login_items::meter::meter_enabled_off_pauses_usage_rollups_and_keeps_raw_rows_then_on_rolls_them_up`.
+  3: the first LB test (the pressure reading keeps publishing) and
+  `arc-cli --test pressure_alerts`
+  `meter_paused::meter_enabled_off_a_critical_reading_still_holds_a_new_job_and_normal_admits_it`
+  (added in wave 3: with metering paused, a Critical reading QUEUES a new
+  `arcctl exec` job with a `memory_pressure` wait and no permit, Normal
+  admits it on a permit, and the job adds no Meter sample). 4: the first LB
+  test (`arcctl meter measurement --json` reports `enabled:false` with the
+  pause time), RC, and `meter.test.ts` "Meter measurement paused
+  (meter.enabled)" (no zero value cell).
+- `startup.daemon` and `startup.desktop`: **Blocked** each. 1: CT, D5
+  (including the `LOGIN_ITEM_*` causes), D6, RC. 2-5 and S4: LB
+  `login_items::startup::startup_switches_drive_launchctl_disable_enable_and_refusals_roll_back`.
+  It covers: `setup install --desktop-app` writes `dev.arc.desktop.plist`
+  and bootstraps only the daemon; `setup status` reports both login items;
+  OFF and ON issue exactly `launchctl disable|enable gui/<uid>/<label>`
+  through the configured stub; a refusal returns `LOGIN_ITEM_REFUSED` with
+  value and revision unchanged and no audit row; a running managed job is
+  never signalled; uninstall boots out and removes the desktop item. 4 is
+  also covered by
+  `login_items::switch_catalogue_seam_lane_b_login_items_keys_and_measurement_before_install`
+  (`LOGIN_ITEM_UNAVAILABLE` before install). Wave 3 makes `setup install`
+  carry an explicit `ARC_LAUNCHCTL` into the daemon plist's
+  `EnvironmentVariables` (LB `nfr_016_install_uninstall_round_trip_…`
+  compares the plist byte for byte). Citation: launchctl(1), `enable |
+  disable service-target` ("persists across boots"), from `man 1 launchctl`
+  on this host and https://keith.github.io/xcode-man-pages/launchctl.1.html,
+  in `crates/arc-platform/src/launchctl.rs`. Remaining: 6 (EXTERNAL: a real
+  login or launchd bootstrap of the account; for `startup.desktop` also a
+  signed app bundle or SMAppService registration; Windows and Linux).
+- `notifications.cleanup`: **Blocked**. 1: CT, D5, D6, RC. 2-4 and S4: LC
+  (on one daemon, each kind's first destructive pass after ON records
+  exactly one summary for that kind, measured or labelled estimate; the
+  managed job is never signalled), `sweep_global_off`
+  `cleanup_master::switch_catalogue_seam_lane_c_cleanup_summary_read_follows_its_own_switch`,
+  the `cleanup_summaries` checks LC runs (the typed read equals `arcctl
+  sweep cleanup-summary --json`; a pass with no delete and a scan-only pass
+  record none; OFF updates `gc.conversation.removed` without a summary),
+  `arc-storage` lib `cleanup_summary::tests::*`, RC (bridge transport of a
+  stored summary) and `dashboard.test.ts` "Cleanup summary view
+  (notifications.cleanup)". Remaining: 5 (EXTERNAL: OS notification-centre
+  delivery).
+- `governor.enabled`: **Complete**. 1: S1-S2 `arc-storage --test
+  governor_runtime`
+  `default_noop_replay_conflict_rollback_and_historical_readback`; S3
+  `arc-daemon --test traffic_policy`
+  `pol_004_every_policy_change_writes_before_and_after_audit` (pause and
+  resume each write one audit row); S4 A (`governor_off::l622`) and LC; S5
+  `governor.test.ts` "Governor master switch" G02-G05 and "saved OFF resumes
+  with Enter and stays Paused until a committed acknowledgment"; S6-S7 D6.
+  2: §7.3 L622 above (A, `governor_off::l622_…`). 3: §7.3 L624 below
+  (LC and the cache test). 4: §7.3 L625 items 1-2 above (A,
+  `governor_off::l625_…`).
+- §7.3 L624: **Complete**. 1-4: LC, which covers browser, process,
+  conversation and container artifact (Docker) on one daemon, and
+  `sweep_global_off`
+  `cleanup_master::master_kinds::l624_master_off_keeps_an_inactive_owned_cache_and_on_removes_it`, which
+  covers cache. With `governor.enabled` committed OFF, every kind switch ON
+  and scan-only OFF, each pass reports gate `governor off`: no new
+  `gc.delete.started` row, no row in DELETING, files and containers intact,
+  and no signal or destructive engine call. After ON, the next pass
+  deletes. `governor.test.ts` "Sweeper held while Agent Resource Control is
+  paused" shows the held line in-app.
+- §15.5 `governor.enabled` master / default ON: **Complete**. 1: the
+  `governor.enabled` S1 test. 2: `governor.enabled` items 2-4 (A cases
+  `governor_off::l622_…` and `governor_off::l625_…`, LC and the cache
+  test). 3: `governor.test.ts` G02-G05 and D6.
+
+Independent QA (`.arc-verify/switch-catalogue/qa.md`) named two blocking
+findings. Both are resolved in this tree:
+- **B1** (the installed-hook leg of L622 item 1 and L625 items 1-2, and so
+  `governor.enabled` items 2 and 4 and master item 2). The old assertions
+  re-ran the raw command apart from the hook. task-2's repair replaced them
+  with `Rig::tool_call` (`crates/arc-cli/tests/binary/switch_catalogue/rig.rs`),
+  which counts stub starts across the whole tool call. The runner then
+  passed A, with the `binary` target at 165 tests in 14.53 s. The four rows
+  keep the statuses above.
+- **B2** (`meter.enabled` item 3). This is the wave-3 `pressure_alerts`
+  `meter_paused` test cited above.
+
+Not selected, but closed by an existing test: R-018 item 2 (native
+no-bundle build smoke) is `arc-desktop --test tray_resources`
+`measure::built_desktop_starts_tray_only_with_zero_webview_windows_and_measured_rss`.
+Cargo builds the native `arc-desktop` binary with no bundle, and the test
+launches it tray-only in a temporary HOME. R-018 moves Partial → Blocked,
+with Remaining: 3 (EXTERNAL multi-OS smoke).

@@ -16,6 +16,7 @@ pub const EARLIEST: u32 = 6;
 /// How to undo one migration: its version and the statements removing
 /// exactly what it added. Extend this list with every new migration.
 const UNDO: &[(u32, &str)] = &[
+    (23, "DROP TABLE cleanup_summaries;"),
     (
         22,
         "ALTER TABLE policy_adaptive_windows DROP COLUMN power_reason;
@@ -230,7 +231,7 @@ mod tests {
         let schema = assess_schema(&connection).unwrap();
         assert_eq!(
             (schema.status, schema.applied_version),
-            (SchemaStatus::Compatible, Some(22))
+            (SchemaStatus::Compatible, Some(23))
         );
         assert_eq!(
             connection

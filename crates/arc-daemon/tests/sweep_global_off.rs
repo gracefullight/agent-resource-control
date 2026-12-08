@@ -15,12 +15,79 @@
 //!   files, the stub's destructive call log and the completed-delete audit
 //!   stay unchanged while OFF; after ON each fresh and each resumed start
 //!   reaches its effect.
-#[path = "sweep_global_off/lab.rs"]
+//!
+//! Switch-catalogue Lane C (`cleanup_master` and its children): the same
+//! master switch over the browser, process, conversation, cache and
+//! container-artifact kinds, and the `notifications.cleanup` summary,
+//! through built `arcctl` and a real daemon on the arc-cli sweep support
+//! modules, reused below by path.
+
+/// The reused arc-cli sweep support names the built CLI with
+/// `env!("CARGO_BIN_EXE_arcctl")`, which only arc-cli targets define. Here
+/// it is the sibling `arcctl` of the daemon under test (the same workspace
+/// CLI prerequisite as `runtime::Fixture::cli`); every other name is the
+/// compiler's own `env!`.
+macro_rules! env {
+    ("CARGO_BIN_EXE_arcctl") => {
+        $crate::arcctl()
+    };
+    ($name:literal) => {
+        ::core::env!($name)
+    };
+}
+
+/// The built `arcctl` next to the daemon under test.
+fn arcctl() -> &'static str {
+    static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let path = sweep_daemon::daemon_binary().with_file_name("arcctl");
+        assert!(
+            path.is_file(),
+            "workspace CLI prerequisite: {}. With the same CARGO_TARGET_DIR, run cargo build -p arc-cli --bin arcctl",
+            path.display()
+        );
+        path.to_str().unwrap().to_owned()
+    })
+}
+
+#[path = "../../arc-cli/tests/sweep_browsers/lab.rs"]
+mod browser_lab;
+#[path = "../../arc-cli/tests/sweep_caches/rig.rs"]
+mod cache_rig;
+#[allow(clippy::duplicate_mod)] // Also inside `runtime`.
+#[path = "support/child_watchdog.rs"]
+mod child_watchdog;
+#[path = "sweep_global_off/cleanup_master.rs"]
+mod cleanup_master;
+#[path = "../../arc-cli/tests/sweep_conversations/lab.rs"]
+mod conversation_lab;
+#[allow(dead_code)]
+#[path = "../../arc-cli/tests/sweep_docker/support.rs"]
+mod docker_support;
+#[allow(clippy::duplicate_mod)]
+#[path = "support/instrumentation.rs"]
+mod instrumentation;
+/// The project lab, under the name the cache rig imports.
+#[path = "../../arc-cli/tests/sweep_project/lab.rs"]
 mod lab;
+#[path = "../../arc-cli/tests/sweep_docker/local_exec.rs"]
+mod local_exec;
+#[allow(clippy::duplicate_mod, dead_code)]
+#[path = "support/native_fixture.rs"]
+mod native;
+#[path = "sweep_global_off/lab.rs"]
+mod off_lab;
+#[allow(dead_code)]
+#[path = "../../arc-cli/tests/sweep_processes/lab.rs"]
+mod process_lab;
 #[path = "support/runtime.rs"]
 #[allow(dead_code)] // Shared native support has broader helpers.
 mod runtime;
+#[path = "../../arc-cli/tests/sweep_docker/stub.rs"]
+mod stub;
 mod support;
+#[path = "../../arc-cli/tests/fixtures/sweep_daemon.rs"]
+mod sweep_daemon;
 
 use arc_ipc::{
     governor::{GovernorSwitchKey, SetGovernorSwitchRequest},
@@ -156,14 +223,14 @@ fn global_off_seam_the_ledger_fence_refuses_new_claims_and_delete_starts_until_o
     assert_eq!(delete_starts(connection), 1);
 }
 
-fn completed_deletes(lab: &lab::Lab) -> i64 {
+fn completed_deletes(lab: &off_lab::Lab) -> i64 {
     lab.count("SELECT count(*) FROM audit_events WHERE event_type='gc.delete.completed'")
 }
 
 /// No new destructive effect: the fixture files, the volume, the engine's
 /// destructive calls and the completed-delete audit are as before.
 fn unchanged(
-    lab: &lab::Lab,
+    lab: &off_lab::Lab,
     files: &[(PathBuf, Vec<u8>)],
     volume: &str,
     calls: &[String],
@@ -180,15 +247,15 @@ fn unchanged(
 /// Run one `kind` pass, hold it at `point`, commit and read back OFF, then
 /// release it and return the pass result.
 fn off_at_barrier(
-    lab: &lab::Lab,
+    lab: &off_lab::Lab,
     kind: &'static str,
     point: &str,
     held: impl FnOnce(),
 ) -> arc_ipc::sweep::RunResult {
     lab.arm(point);
     let socket = lab.f.socket.clone();
-    let pass = std::thread::spawn(move || lab::run_at(&socket, kind));
-    lab::until(point, || lab.reached(point) || pass.is_finished());
+    let pass = std::thread::spawn(move || off_lab::run_at(&socket, kind));
+    off_lab::until(point, || lab.reached(point) || pass.is_finished());
     assert!(lab.reached(point), "{kind} pass ended before {point}");
     held();
     lab.governor(false);
@@ -199,12 +266,12 @@ fn off_at_barrier(
 /// Restart with `rows` left DELETING. Each start in `points` (one per lane)
 /// is held at its barrier by restart reconciliation; OFF commits and is
 /// read back, then they are released. A new pass is then gated.
-fn resumed_off(lab: &mut lab::Lab, rows: &[String], points: &[&str]) {
+fn resumed_off(lab: &mut off_lab::Lab, rows: &[String], points: &[&str]) {
     for point in points {
         lab.arm(point);
     }
     lab.start();
-    lab::until("resumed starts at their barriers", || {
+    off_lab::until("resumed starts at their barriers", || {
         points.iter().all(|point| lab.reached(point))
     });
     lab.governor(false);
@@ -228,7 +295,7 @@ fn resumed_off(lab: &mut lab::Lab, rows: &[String], points: &[&str]) {
 
 /// Scan only: record the current candidates ELIGIBLE without deleting. A
 /// root registered here (`register`) is first scanned with Scan Only on.
-fn record(lab: &lab::Lab, register: Option<&std::path::Path>) {
+fn record(lab: &off_lab::Lab, register: Option<&std::path::Path>) {
     lab.set(GovernorSwitchKey::SweeperScanOnly, true);
     if let Some(root) = register {
         lab.register(root);
@@ -245,22 +312,22 @@ const CACHE: &str = "resource_id IN (SELECT id FROM resource_objects \
 #[test]
 fn global_off_blocks_project_and_docker_starts() {
     let _serial = support::serial();
-    let mut lab = lab::Lab::prepare();
+    let mut lab = off_lab::Lab::prepare();
     lab.start();
     // The first retention tick's Docker pass prunes the BuildKit cache: the
     // first start after boot follows the committed switch (ON).
-    lab::until("first Docker pass", || {
-        lab.destructive() == [lab::PRUNE_CALL]
+    off_lab::until("first Docker pass", || {
+        lab.destructive() == [off_lab::PRUNE_CALL]
     });
     let work = lab.home.join("work");
     std::fs::create_dir_all(&work).unwrap();
     let work = work.canonicalize().unwrap();
     let app = work.join("app");
-    let files = lab::stale_repository(&lab.home, &app);
+    let files = off_lab::stale_repository(&lab.home, &app);
     let target = app.join("target");
     let volume = lab.stale_volume(40);
     record(&lab, Some(&work));
-    let mut calls = vec![lab::PRUNE_CALL.to_owned()];
+    let mut calls = vec![off_lab::PRUNE_CALL.to_owned()];
     let completed = completed_deletes(&lab);
     unchanged(&lab, &files, &volume, &calls, completed);
     lab.stop();
@@ -279,11 +346,14 @@ fn global_off_blocks_project_and_docker_starts() {
     assert!(std::fs::symlink_metadata(&target).is_err());
     let docker = lab.run("docker");
     assert_eq!(docker.deleted, 1, "{docker:?}");
-    calls.extend([format!("volume rm {volume}"), lab::PRUNE_CALL.to_owned()]);
+    calls.extend([
+        format!("volume rm {volume}"),
+        off_lab::PRUNE_CALL.to_owned(),
+    ]);
     assert_eq!(lab.destructive(), calls);
     let completed = completed_deletes(&lab);
     // New stale candidates for the next trials.
-    let files = lab::stale_target(&app);
+    let files = off_lab::stale_target(&app);
     let volume = lab.stale_volume(41);
     record(&lab, None);
     unchanged(&lab, &files, &volume, &calls, completed);
@@ -330,7 +400,7 @@ fn global_off_blocks_project_and_docker_starts() {
     assert_eq!(project.deleted, 1, "{project:?}");
     assert!(std::fs::symlink_metadata(&target).is_err());
     lab.run("docker");
-    calls.push(lab::PRUNE_CALL.to_owned());
+    calls.push(off_lab::PRUNE_CALL.to_owned());
     assert_eq!(lab.destructive(), calls);
     assert_eq!(completed_deletes(&lab), completed + 3);
     lab.stop();

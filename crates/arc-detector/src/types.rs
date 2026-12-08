@@ -264,6 +264,11 @@ pub enum Reason {
     TscWatch,
     #[serde(rename = "CARGO_WATCH")]
     CargoWatch,
+    /// Switch-catalogue contract (SRS 15.5 L2129-L2131): the command's
+    /// class detection is turned OFF by `traffic.detect_build`,
+    /// `traffic.detect_test` or `traffic.detect_lint`; UNKNOWN/OBSERVE.
+    #[serde(rename = "DETECTION_DISABLED_BY_SWITCH")]
+    DetectionDisabledBySwitch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -321,6 +326,11 @@ impl Classification {
     }
     pub(crate) fn unknown(reason: Reason) -> Self {
         Self::new(JobClass::Unknown, reason)
+    }
+    /// The UNKNOWN/OBSERVE record of a command whose class detection a
+    /// `traffic.detect_*` switch turned OFF (switch-catalogue contract).
+    pub fn detection_disabled() -> Self {
+        Self::unknown(Reason::DetectionDisabledBySwitch)
     }
     /// Validate the complete wire combination before displaying untrusted IPC data.
     pub fn is_consistent(&self) -> bool {
@@ -421,6 +431,7 @@ impl Classification {
             || self.is_catalogue_tool()
             || crate::long_lease::is_long_lease(&self)
             || self.classification == JobClass::Typecheck
+            || self.reason == Reason::DetectionDisabledBySwitch
         {
             Self::unknown(Reason::UnresolvedCommand)
         } else {

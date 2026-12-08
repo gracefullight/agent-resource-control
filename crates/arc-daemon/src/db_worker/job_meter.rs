@@ -1,4 +1,9 @@
 //! Authenticated terminal reports/readbacks on the existing finite DB queue.
+//!
+//! Switch catalogue Lane B: while `meter.enabled` is committed OFF a
+//! terminal report is not recorded (no Meter reading, no learning sample);
+//! the receipt says `unchanged`, and the job's command and exit status were
+//! never affected (`arcctl exec` ignores the delivery result).
 use super::{jobs, DbClient};
 use arc_core::process_identity::{probe, probe_live, IdentityStatus, ProcessIdentity};
 use arc_ipc::meter::{
@@ -19,6 +24,11 @@ pub(crate) fn execute(connection: &mut rusqlite::Connection, operation: Operatio
     match operation {
         Operation::Report(report) => {
             let now = jobs::now();
+            match arc_storage::learning::observe::measuring(connection) {
+                Ok(true) => {}
+                Ok(false) => return Value::Report(Ok(paused(&report))),
+                Err(error) => return Value::Report(Err(error.into())),
+            }
             let receipt = job_meter::report(connection, &report, now);
             let accepted = receipt
                 .as_ref()
@@ -38,6 +48,17 @@ pub(crate) fn execute(connection: &mut rusqlite::Connection, operation: Operatio
         Operation::Summary(id) => Value::Summary(job_meter::summary(connection, &id, jobs::now())),
     }
 }
+/// The receipt of a report received while measurement is paused: nothing
+/// was recorded.
+fn paused(report: &JobMeterReport) -> ReportReceipt {
+    ReportReceipt {
+        schema_version: arc_core::job_meter::JOB_METER_SCHEMA_VERSION,
+        job_id: report.job_id.clone(),
+        report_id: report.report_id.clone(),
+        disposition: ReportDisposition::Unchanged,
+    }
+}
+
 pub(crate) async fn handle(
     client: DbClient,
     input: JobMeterRequest,

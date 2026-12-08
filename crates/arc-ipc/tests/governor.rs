@@ -53,14 +53,14 @@ fn default_read_optional_timestamp_and_strict_owner_control_payloads() {
         Value::Null,
         json!([]),
         json!({}),
-        json!({"key":"meter.enabled"}),
+        json!({"key":"governor.unknown"}),
         json!({"key":"governor.enabled","extra":true}),
     ] {
         assert!(decode_get_switch(&payload).is_err(), "{payload}");
     }
     for (field, value) in [
         ("extra", json!(true)),
-        ("key", json!("meter.enabled")),
+        ("key", json!("governor.unknown")),
         ("enabled", json!(0)),
         ("expected_revision", json!(-1)),
         ("expected_revision", json!(0.5)),

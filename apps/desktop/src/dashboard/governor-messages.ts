@@ -24,9 +24,9 @@ export const governorMessagesEn = {
   unknownOutcome:
     "Current setting confirmed. The earlier change’s outcome is unknown.",
   activeHelp:
-    "Pause scheduling to let supported waiting work proceed. Running work and usage measurement continue.",
+    "Pause scheduling to let supported waiting work proceed. Running work and usage measurement continue. Automatic cleanup keeps running.",
   pausedHelp:
-    "Scheduling paused. Supported waiting jobs can proceed without resubmitting. Running jobs and usage measurement continue.",
+    "Scheduling paused. Supported waiting jobs can proceed without resubmitting. Running jobs and usage measurement continue. No new cleanup starts while paused.",
   resumeHelp:
     "Resuming restores admission rules; waiting work starts when those rules permit.",
   lastConfirmed: "Last confirmed setting",

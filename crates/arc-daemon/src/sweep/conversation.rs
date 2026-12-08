@@ -89,9 +89,12 @@ async fn sweep(
             deadline,
             background,
         };
-        pass::pass(&ctx, super::scan::Mode::Sweep)
-            .await
-            .map(|(result, _)| result)
+        super::summary::around(client, pass::KIND, background, async {
+            pass::pass(&ctx, super::scan::Mode::Sweep)
+                .await
+                .map(|(result, _)| result)
+        })
+        .await
     };
     super::telemetry::record_outcome(client, KIND, background, outcome).await
 }

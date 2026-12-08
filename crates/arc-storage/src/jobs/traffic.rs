@@ -6,6 +6,7 @@
 //! operation is keyed by the original job ID and never launches a child.
 
 mod admission;
+pub mod catalogue_switch;
 mod coalesce;
 pub mod decision_history;
 mod diagnostics;

@@ -11,8 +11,10 @@ import {
 import { STALE_AFTER_MS } from "@/dashboard/desktop-refresh-controller";
 import { initializeLocale } from "@/locale/active-locale";
 import { catalogLeaves } from "@/locale/localized-catalog";
-import { UNAVAILABLE_SETTINGS } from "@/settings/settings-messages";
-import { SWEEPER_SWITCHES } from "@/sweeper/sweeper-switch-messages";
+import {
+  SWEEPER_SWITCH_MESSAGES,
+  SWEEPER_SWITCHES,
+} from "@/sweeper/sweeper-switch-messages";
 import infoCases from "../../../crates/arc-daemon/tests/plugins_descriptors/catalogue-info-cases.json";
 import {
   A,
@@ -54,6 +56,12 @@ import {
 
 // After the harness install: one shared DOM exists before user-event loads.
 const { default: userEvent } = await import("@testing-library/user-event");
+const { createSwitchCatalogueClient } = await import(
+  "@/bridge/switch-catalogue-client"
+);
+const { CleanupSummaryStatus } = await import(
+  "@/dashboard/cleanup-summary-status"
+);
 
 afterEach(cleanup);
 
@@ -1144,6 +1152,19 @@ describe("Sweeper & Privacy project folder settings (SWP-026 item 7)", () => {
   });
 });
 
+// The eight switch catalogue keys (SRS 15.5) with their labels; all default
+// ON at revision 0.
+const CATALOGUE = [
+  { key: "meter.enabled", label: "Measure Agent Usage" },
+  { key: "traffic.enabled", label: "Control Build & Test Traffic" },
+  { key: "traffic.detect_build", label: "Detect Builds" },
+  { key: "traffic.detect_test", label: "Detect Tests" },
+  { key: "traffic.detect_lint", label: "Detect Lint & Typecheck" },
+  { key: "notifications.cleanup", label: "Cleanup Summary Notifications" },
+  { key: "startup.daemon", label: "Start Governor at Login" },
+  { key: "startup.desktop", label: "Show ARC in Menu Bar / Tray" },
+] as const;
+
 // Phase 4 Lane C (AT-GUI-02, ADR-004, DEC-020, G-09): the switch-only
 // Settings destination on the registered bridge commands.
 describe("Settings switch-only catalogue (AT-GUI-02)", () => {
@@ -1188,8 +1209,11 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
     ]);
     const switches = settings.getAllByRole("switch");
     // governor.enabled + 4 policy keys + the writable sweeper keys + telemetry
-    // + the resource pressure alert switch + the local diagnostics switch.
-    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1 + 1 + 1);
+    // + the resource pressure alert switch + the local diagnostics switch
+    // + the eight switch catalogue keys.
+    expect(switches).toHaveLength(
+      1 + 4 + SWEEPER_SWITCHES.length + 1 + 1 + 1 + CATALOGUE.length,
+    );
     const names = switches.map((s) => s.getAttribute("aria-labelledby"));
     expect(new Set(names).size).toBe(switches.length);
     for (const label of [
@@ -1199,6 +1223,7 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
       "Share Anonymous Usage Statistics",
       "Resource Pressure Alerts",
       "Keep Local Diagnostics",
+      ...CATALOGUE.map((c) => c.label),
     ])
       expect(settings.getByRole("switch", { name: label })).toBeDefined();
     // Every policy key was read through policy_switch_get, never sweep.
@@ -1207,14 +1232,17 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
         .filter((c) => c.command === "policy_switch_get")
         .map((c) => (c.args as { key: string }).key)
         .sort(),
-    ).toEqual([
-      "diagnostics.local",
-      "learning.enabled",
-      "notifications.critical_pressure",
-      "traffic.adaptive",
-      "traffic.foreground_priority",
-      "traffic.start_rate_control",
-    ]);
+    ).toEqual(
+      [
+        "diagnostics.local",
+        "learning.enabled",
+        "notifications.critical_pressure",
+        "traffic.adaptive",
+        "traffic.foreground_priority",
+        "traffic.start_rate_control",
+        ...CATALOGUE.map((c) => c.key),
+      ].sort(),
+    );
     // ADR-004 / DEC-020: no CPU%, TTL, window or GB input anywhere, hidden
     // destinations included.
     for (const role of ["spinbutton", "slider"] as const)
@@ -1226,44 +1254,6 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
     ).toHaveLength(0);
     expect(settings.queryAllByRole("textbox")).toHaveLength(0);
     expect(settings.queryAllByRole("combobox")).toHaveLength(0);
-    // Unimplemented keys are text with no switch role.
-    const unavailable = [
-      ...UNAVAILABLE_SETTINGS.traffic,
-      ...UNAVAILABLE_SETTINGS.gc,
-      ...UNAVAILABLE_SETTINGS.system,
-    ];
-    // diagnostics.local is a working switch, no longer text.
-    expect(unavailable.map((u): string => u.key)).not.toContain(
-      "diagnostics.local",
-    );
-    expect(
-      settings.queryByText(
-        "Keep Local Diagnostics — Not available in this version",
-      ),
-    ).toBeNull();
-    // notifications.critical_pressure is a working switch, no longer text.
-    expect(unavailable.map((u): string => u.key)).not.toContain(
-      "notifications.critical_pressure",
-    );
-    expect(
-      settings.queryByText(
-        "Resource Pressure Alerts — Not available in this version",
-      ),
-    ).toBeNull();
-    // traffic.foreground_priority is a working switch, no longer text.
-    const unavailableKeys: readonly string[] = unavailable.map((u) => u.key);
-    expect(unavailableKeys).not.toContain("traffic.foreground_priority");
-    expect(
-      settings.queryByText(
-        "Prioritize Foreground Work — Not available in this version",
-      ),
-    ).toBeNull();
-    for (const { label } of unavailable) {
-      expect(
-        settings.getByText(`${label} — Not available in this version`),
-      ).toBeDefined();
-      expect(settings.queryByRole("switch", { name: label })).toBeNull();
-    }
     // The locked safety policies are text, never controls.
     const locked = within(
       settings.getByRole("list", { name: "Always on (locked)" }),
@@ -1274,6 +1264,285 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
       expect(rule.textContent).toEndWith("Always on (locked)");
       expect(within(rule).queryAllByRole("switch")).toHaveLength(0);
     }
+  });
+
+  // The eight switch catalogue keys are confirmed switches on
+  // policy_switch_get/set: acknowledgement, rollback, dependent help lines
+  // and no input other than a switch.
+  describe("switch catalogue keys", () => {
+    const LOGIN_ITEM_CAUSES: [string, string][] = [
+      [
+        "LOGIN_ITEM_REFUSED",
+        "Not changed: macOS (launchctl) refused to change this login item. Nothing was changed.",
+      ],
+      [
+        "LOGIN_ITEM_UNAVAILABLE",
+        "Not changed: ARC could not reach launchctl or the login item is not installed. Run arcctl setup status. Nothing was changed.",
+      ],
+    ];
+    const reply = (
+      learning: LearningFixture,
+      status: "COMMITTED" | "CONFLICT" | "REJECTED",
+      reason: string | null,
+      daemon?: { enabled: boolean; revision: number },
+    ) =>
+      learning.setReplies.push((request) => {
+        if (daemon) learning.switches.set(request.key, daemon);
+        else if (status === "COMMITTED")
+          learning.switches.set(request.key, {
+            enabled: request.enabled,
+            revision: learning.state(request.key).revision + 1,
+          });
+        return {
+          data:
+            status === "COMMITTED"
+              ? {
+                  status,
+                  mutation_id: request.mutation_id,
+                  switch: learning.state(request.key),
+                  changed: true,
+                  replayed: false,
+                }
+              : {
+                  status,
+                  mutation_id: request.mutation_id,
+                  switch: learning.state(request.key),
+                  reason,
+                },
+          received_at_ms: T,
+        };
+      });
+
+    test.each(CATALOGUE)(
+      "$key is a switch with its label, changes only after the daemon acknowledges it, rolls back with its cause, and never opens the Sweeper notice",
+      async ({ key, label }) => {
+        const learning = new LearningFixture();
+        const { settings, view } = await openSettings({
+          learning,
+          acknowledged: false,
+        });
+        const causes = SWEEPER_SWITCH_MESSAGES.causes;
+        const control = settings.getByRole("switch", { name: label });
+        expect(control.getAttribute("aria-checked")).toBe("true");
+        expect(status(control)?.textContent).toBe("On");
+        expect(status(control)?.getAttribute("role")).toBe("status");
+
+        // Ack-then-commit: busy with the confirmed value until COMMITTED.
+        const answer = deferred<unknown>();
+        learning.setReplies.push((request) =>
+          answer.promise.then(() => {
+            learning.switches.set(request.key, { enabled: false, revision: 1 });
+            return {
+              data: {
+                status: "COMMITTED",
+                mutation_id: request.mutation_id,
+                switch: learning.state(request.key),
+                changed: true,
+                replayed: false,
+              },
+              received_at_ms: T,
+            };
+          }),
+        );
+        await view.user.click(control);
+        await settle();
+        expect(control.getAttribute("aria-busy")).toBe("true");
+        expect(control.getAttribute("aria-checked")).toBe("true");
+        expect(status(control)?.textContent).toBe("Applying…");
+        expect(learning.sets()).toEqual([
+          expect.objectContaining({
+            key,
+            enabled: false,
+            expected_revision: 0,
+          }),
+        ]);
+        await act(async () => answer.resolve(undefined));
+        await settle();
+        expect(control.getAttribute("aria-busy")).toBe("false");
+        expect(control.getAttribute("aria-checked")).toBe("false");
+        expect(status(control)?.textContent).toBe("Off");
+
+        // Rollback: a REJECTED reply carries the unchanged stored switch
+        // (still OFF at revision 1) and its cause.
+        const refusals: [string, string][] = [
+          ["RECEIPT_CAPACITY", causes.RECEIPT_CAPACITY],
+          ...(key.startsWith("startup.") ? LOGIN_ITEM_CAUSES : []),
+        ];
+        for (const [reason, cause] of refusals) {
+          reply(learning, "REJECTED", reason);
+          await view.user.click(control);
+          await settle();
+          expect(control.getAttribute("aria-busy")).toBe("false");
+          expect(control.getAttribute("aria-checked")).toBe("false");
+          expect(status(control)?.getAttribute("role")).toBe("status");
+          expect(status(control)?.textContent).toBe(cause);
+          expect(learning.sets().at(-1)).toEqual(
+            expect.objectContaining({
+              key,
+              enabled: true,
+              expected_revision: 1,
+            }),
+          );
+        }
+
+        // A CONFLICT restores the daemon's committed switch from the reply.
+        reply(learning, "CONFLICT", "REVISION_CONFLICT", {
+          enabled: true,
+          revision: 4,
+        });
+        await view.user.click(control);
+        await settle();
+        expect(control.getAttribute("aria-checked")).toBe("true");
+        expect(status(control)?.textContent).toBe(causes.REVISION_CONFLICT);
+        // The next write carries the daemon's revision.
+        reply(learning, "COMMITTED", null);
+        await view.user.click(control);
+        await settle();
+        expect(learning.sets().at(-1)).toEqual(
+          expect.objectContaining({
+            key,
+            enabled: false,
+            expected_revision: 4,
+          }),
+        );
+        expect(control.getAttribute("aria-checked")).toBe("false");
+
+        // Not a Sweeper key: no first-run notice and no sweep write.
+        expect(
+          settings.queryByText(SWEEPER_SWITCH_MESSAGES.noticeTitle),
+        ).toBeNull();
+        expect(view.sweep.sets()).toHaveLength(0);
+      },
+    );
+
+    test("Settings has only switches: no textbox, spinbutton, combobox or slider, no unavailable text, and the locked policies stay text", async () => {
+      const { settings, view } = await openSettings();
+      for (const role of [
+        "textbox",
+        "spinbutton",
+        "combobox",
+        "slider",
+      ] as const)
+        expect(settings.queryAllByRole(role, { hidden: true })).toHaveLength(0);
+      for (const role of ["spinbutton", "slider"] as const)
+        expect(view.queryAllByRole(role, { hidden: true })).toHaveLength(0);
+      expect(settings.queryByText(/Not available in this version/)).toBeNull();
+      const locked = within(
+        settings.getByRole("list", { name: "Always on (locked)" }),
+      );
+      for (const rule of SWEEPER_SWITCH_MESSAGES.locked) {
+        const item = locked.getByText(`${rule} — Always on (locked)`);
+        expect(item.closest("[role=switch]")).toBeNull();
+        expect(within(item).queryAllByRole("switch")).toHaveLength(0);
+      }
+      expect(locked.queryAllByRole("switch")).toHaveLength(0);
+      expect(settings.queryByRole("switch", { name: /Always on/ })).toBeNull();
+    });
+
+    test("with every catalogue key committed OFF the locked policies stay locked text and no numeric input appears", async () => {
+      const learning = new LearningFixture();
+      for (const { key } of CATALOGUE)
+        learning.switches.set(key, { enabled: false, revision: 1 });
+      const { settings, view } = await openSettings({ learning });
+      for (const { label } of CATALOGUE)
+        expect(
+          settings
+            .getByRole("switch", { name: label })
+            .getAttribute("aria-checked"),
+        ).toBe("false");
+      for (const role of [
+        "textbox",
+        "spinbutton",
+        "combobox",
+        "slider",
+      ] as const)
+        expect(settings.queryAllByRole(role, { hidden: true })).toHaveLength(0);
+      for (const role of ["spinbutton", "slider"] as const)
+        expect(view.queryAllByRole(role, { hidden: true })).toHaveLength(0);
+      const locked = within(
+        settings.getByRole("list", { name: "Always on (locked)" }),
+      );
+      for (const rule of SWEEPER_SWITCH_MESSAGES.locked) {
+        const item = locked.getByText(`${rule} — Always on (locked)`);
+        expect(item.closest("[role=switch]")).toBeNull();
+      }
+      expect(locked.queryAllByRole("switch")).toHaveLength(0);
+    });
+
+    test("the dependent help lines show only while their parent switch is committed OFF, and the always-on help lines always show", async () => {
+      const learning = new LearningFixture();
+      const { settings, view } = await openSettings({ learning });
+      const detectHelp = "No effect while Build & Test Traffic control is off";
+      const trafficHelp =
+        "Commands run unchanged without queueing. Cleanup keeps running. To pause everything, use Agent Resource Control.";
+      const learningHelp = "Paused while usage measurement is off";
+      const always = [
+        "Off: ARC's window and menu bar icon will not open at login. The app that is open now stays open.",
+        "Off: the Governor will not start at login. It keeps running until you log out.",
+        "Off: ARC records no cleanup summary; cleanup counters still update. On: a summary of each cleanup that deleted something is shown in ARC.",
+        "Off: ARC stops recording usage; data already recorded is kept. Resource protection keeps running.",
+      ];
+      const expectHelp = (shown: {
+        detect: boolean;
+        traffic: boolean;
+        learning: boolean;
+      }) => {
+        expect(settings.queryAllByText(detectHelp)).toHaveLength(
+          shown.detect ? 3 : 0,
+        );
+        expect(settings.queryAllByText(trafficHelp)).toHaveLength(
+          shown.traffic ? 1 : 0,
+        );
+        expect(settings.queryAllByText(learningHelp)).toHaveLength(
+          shown.learning ? 1 : 0,
+        );
+        for (const line of always)
+          expect(settings.getAllByText(line)).toHaveLength(1);
+      };
+      const toggle = async (label: string) => {
+        await view.user.click(settings.getByRole("switch", { name: label }));
+        await settle();
+      };
+      expectHelp({ detect: false, traffic: false, learning: false });
+
+      // A detector OFF is not its parent: nothing appears.
+      await toggle("Detect Builds");
+      expectHelp({ detect: false, traffic: false, learning: false });
+      await toggle("Detect Builds");
+
+      // Build & Test Traffic control OFF shows the three detector lines and
+      // its own explanation; ON hides them again.
+      await toggle("Control Build & Test Traffic");
+      expect(
+        settings
+          .getByRole("switch", { name: "Control Build & Test Traffic" })
+          .getAttribute("aria-checked"),
+      ).toBe("false");
+      expectHelp({ detect: true, traffic: true, learning: false });
+      for (const label of [
+        "Detect Builds",
+        "Detect Tests",
+        "Detect Lint & Typecheck",
+      ])
+        expect(
+          settings
+            .getByRole("switch", { name: label })
+            .getAttribute("aria-describedby"),
+        ).toContain(" ");
+      await toggle("Control Build & Test Traffic");
+      expectHelp({ detect: false, traffic: false, learning: false });
+
+      // Usage measurement OFF pauses learning and says so.
+      await toggle("Measure Agent Usage");
+      expectHelp({ detect: false, traffic: false, learning: true });
+      expect(
+        settings
+          .getByRole("switch", { name: "Learn Local Workloads" })
+          .getAttribute("aria-describedby"),
+      ).toContain(" ");
+      await toggle("Measure Agent Usage");
+      expectHelp({ detect: false, traffic: false, learning: false });
+    });
   });
 
   test("Learning OFF is shown only after the acknowledgement, is busy while pending and pauses adaptive windows", async () => {
@@ -1971,8 +2240,10 @@ describe("Settings switch-only catalogue (AT-GUI-02)", () => {
     await settle();
     const settings = within(view.getByRole("region", { name: "Settings" }));
     const switches = settings.getAllByRole("switch");
-    // ... + telemetry + pressure alerts + local diagnostics.
-    expect(switches).toHaveLength(1 + 4 + SWEEPER_SWITCHES.length + 1 + 1 + 1);
+    // ... + telemetry + pressure alerts + local diagnostics + the catalogue.
+    expect(switches).toHaveLength(
+      1 + 4 + SWEEPER_SWITCHES.length + 1 + 1 + 1 + CATALOGUE.length,
+    );
     expect(
       switches.every(
         (control) => control.getAttribute("aria-disabled") !== "true",
@@ -2899,4 +3170,219 @@ describe("G-10 install routes in the Plugins view", () => {
       expect(plugins.queryAllByRole("link")).toHaveLength(0);
     },
   );
+});
+
+// notifications.cleanup (switch-catalogue Lane C; SRS 15.4 L2120, SRS 15.5
+// L2153): the newest cleanup summary through sweep_cleanup_summary, one
+// role=status entry modelled on the pressure alert.
+describe("Cleanup summary view (notifications.cleanup)", () => {
+  const AT = Date.UTC(2026, 10, 30, 12, 34, 56);
+  const LABEL = "Cleanup summary";
+  type Count = { kind: string; deleted: number };
+  const summary = (
+    id: number,
+    at: number,
+    counts: Count[],
+    bytes: number,
+    basis: "measured" | "estimate",
+  ) => ({
+    id,
+    recorded_at_ms: at,
+    counts,
+    reclaimed_bytes: bytes,
+    bytes_basis: basis,
+  });
+  const reply = (enabled: boolean, summaries: unknown[]) => () => ({
+    schema_version: 1,
+    enabled,
+    summaries,
+  });
+  class SummaryFixture {
+    commands: string[] = [];
+    reply: () => unknown = reply(true, []);
+    client = createSwitchCatalogueClient(async (command) => {
+      this.commands.push(command);
+      return { data: await this.reply(), received_at_ms: T };
+    });
+  }
+  const props = (fixture: SummaryFixture, refreshKey: number) => ({
+    client: fixture.client,
+    open: true,
+    refreshKey,
+    locale: "en-US",
+    timeZone: "UTC",
+  });
+  async function mount(fixture: SummaryFixture) {
+    const view = render(createElement(CleanupSummaryStatus, props(fixture, T)));
+    await settle();
+    return view;
+  }
+  const entry = (view: ReturnType<typeof render>) =>
+    view.getByRole("status", { name: LABEL });
+
+  test("a measured summary is one role=status entry with the count per kind and the measured size, never an alert", async () => {
+    const fixture = new SummaryFixture();
+    fixture.reply = reply(true, [
+      summary(
+        2,
+        AT,
+        [
+          { kind: "browser", deleted: 3 },
+          { kind: "cache", deleted: 2 },
+        ],
+        1_288_490_189,
+        "measured",
+      ),
+      summary(
+        1,
+        AT - 60_000,
+        [{ kind: "process", deleted: 1 }],
+        10,
+        "estimate",
+      ),
+    ]);
+    const view = await mount(fixture);
+    expect(fixture.commands).toEqual(["sweep_cleanup_summary"]);
+    expect(view.getAllByRole("status", { name: LABEL })).toHaveLength(1);
+    const text = entry(view).textContent ?? "";
+    expect(text).toMatch(
+      /^Cleaned up at Nov 30, 2026.*12:34:56.*: 3 browser profiles, 2 caches · 1\.2 GiB reclaimed$/,
+    );
+    expect(text).not.toContain("estimate");
+    // Only the newest summary is shown.
+    expect(text).not.toContain("process");
+    expect(view.queryAllByRole("alert")).toHaveLength(0);
+  });
+
+  test("an estimated reclaim is labelled an estimate and one deletion reads singular", async () => {
+    const fixture = new SummaryFixture();
+    fixture.reply = reply(true, [
+      summary(4, AT, [{ kind: "docker", deleted: 1 }], 4096, "estimate"),
+    ]);
+    const view = await mount(fixture);
+    expect(entry(view).textContent).toMatch(
+      /: 1 Docker item · about 4\.0 KiB reclaimed \(estimate\)$/,
+    );
+  });
+
+  test("an identical refresh reads again once and changes nothing in the live region", async () => {
+    const fixture = new SummaryFixture();
+    fixture.reply = reply(true, [
+      summary(5, AT, [{ kind: "conversation", deleted: 2 }], 2048, "measured"),
+    ]);
+    const view = await mount(fixture);
+    const status = entry(view);
+    expect(status.textContent).toContain(
+      "2 chat histories · 2.0 KiB reclaimed",
+    );
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) =>
+      mutations.push(...records),
+    );
+    observer.observe(status, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    try {
+      view.rerender(createElement(CleanupSummaryStatus, props(fixture, T + 1)));
+      await settle();
+      expect(fixture.commands).toHaveLength(2);
+      expect([...mutations, ...observer.takeRecords()]).toHaveLength(0);
+      expect(entry(view)).toBe(status);
+    } finally {
+      observer.disconnect();
+    }
+  });
+
+  test("OFF is a quiet note that never shows an earlier summary as current; none or a failed read renders nothing", async () => {
+    const off = new SummaryFixture();
+    off.reply = reply(false, [
+      summary(9, AT, [{ kind: "cache", deleted: 1 }], 512, "measured"),
+    ]);
+    const quiet = await mount(off);
+    expect(quiet.queryByRole("status", { name: LABEL })).toBeNull();
+    expect(
+      quiet.getByText(
+        "Cleanup summaries are off. Cleanup counters still update; no summary is recorded.",
+      ),
+    ).toBeDefined();
+    expect(quiet.queryByText(/Cleaned up/)).toBeNull();
+    quiet.unmount();
+
+    const none = await mount(new SummaryFixture());
+    expect(none.container.textContent).toBe("");
+    none.unmount();
+
+    const failed = new SummaryFixture();
+    failed.reply = () => {
+      throw { code: "unavailable", retryable: true };
+    };
+    const view = await mount(failed);
+    expect(view.container.textContent).toBe("");
+    expect(view.queryAllByRole("alert")).toHaveLength(0);
+  });
+
+  test("the Korean catalog names each kind with its count and labels an estimate", async () => {
+    initializeLocale({ language: "ko-KR" });
+    try {
+      const fixture = new SummaryFixture();
+      fixture.reply = reply(true, [
+        summary(
+          6,
+          AT,
+          [
+            { kind: "browser", deleted: 3 },
+            { kind: "process", deleted: 1 },
+          ],
+          4096,
+          "estimate",
+        ),
+      ]);
+      const view = await mount(fixture);
+      const text =
+        view.getByRole("status", { name: "정리 요약" }).textContent ?? "";
+      expect(text).toContain("브라우저 프로필 3개, 프로세스 1개");
+      expect(text).toContain("약 4.0 KiB 회수(추정치)");
+    } finally {
+      initializeLocale({ language: "en-US" });
+    }
+  });
+
+  test("the Dashboard shows the summary read through the registered sweep_cleanup_summary command", async () => {
+    const host = window as unknown as {
+      __TAURI_INTERNALS__?: { invoke(command: string): Promise<unknown> };
+    };
+    const commands: string[] = [];
+    host.__TAURI_INTERNALS__ = {
+      invoke: async (command) => {
+        commands.push(command);
+        if (command !== "sweep_cleanup_summary")
+          throw { code: "unavailable", retryable: false };
+        return {
+          data: reply(true, [
+            summary(
+              7,
+              AT,
+              [{ kind: "conversation", deleted: 1 }],
+              900,
+              "measured",
+            ),
+          ])(),
+          received_at_ms: T,
+        };
+      },
+    };
+    try {
+      const view = mountDesktop(new NativeFixture());
+      await settle();
+      expect(commands).toContain("sweep_cleanup_summary");
+      const dashboard = within(view.getByRole("region", { name: "Dashboard" }));
+      expect(
+        dashboard.getByRole("status", { name: LABEL }).textContent,
+      ).toMatch(/: 1 chat history · 900 B reclaimed$/);
+    } finally {
+      delete host.__TAURI_INTERNALS__;
+    }
+  });
 });

@@ -332,6 +332,11 @@ impl VendorAdapter for Cursor {
     fn no_answer_exit(&self) -> ExitCode {
         ExitCode::FAILURE
     }
+    /// Cursor's Guard answers a paused Governor with its documented allow and
+    /// starts nothing (ADR-006 D2), so the gate does not replace it.
+    fn governor_off_exit(&self) -> Option<ExitCode> {
+        None
+    }
     fn identity_tag(&self) -> &'static str {
         super::super::event_key::CURSOR
     }

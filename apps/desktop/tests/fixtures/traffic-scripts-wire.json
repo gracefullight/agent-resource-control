@@ -287,6 +287,12 @@
       "locality": "UNKNOWN",
       "reason": "WORK_LIMIT",
       "uncertainty": "OBSERVE"
+    },
+    {
+      "classification": "UNKNOWN",
+      "locality": "UNKNOWN",
+      "reason": "DETECTION_DISABLED_BY_SWITCH",
+      "uncertainty": "OBSERVE"
     }
   ],
   "generatedFrom": "Rust arc-ipc::traffic::diagnostics; explicit test-only export",

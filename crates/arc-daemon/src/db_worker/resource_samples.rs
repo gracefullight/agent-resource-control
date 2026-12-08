@@ -116,6 +116,13 @@ pub(crate) async fn record(client: &DbClient, record: Record, end: Instant) -> b
 
 fn running(connection: &mut rusqlite::Connection, now_ms: u64) -> Result<Pass, JobError> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !arc_storage::learning::observe::measuring(&tx)? {
+        tx.commit()?;
+        return Ok(Pass {
+            running: Vec::new(),
+            awaiting_waited: false,
+        });
+    }
     let awaiting_waited = finalize(&tx, now_ms)?;
     let running = {
         let mut statement = tx.prepare(
@@ -191,6 +198,9 @@ pub(crate) fn finalize_waited(
     now_ms: u64,
 ) -> Result<(), JobError> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !arc_storage::learning::observe::measuring(&tx)? {
+        return Ok(());
+    }
     let stored: Option<String> = tx
         .query_row(
             "SELECT s.process_tree_json
@@ -250,7 +260,7 @@ fn write(connection: &mut rusqlite::Connection, record: &Record) -> Result<bool,
         )
         .optional()?
         .is_some();
-    if !current {
+    if !current || !arc_storage::learning::observe::measuring(&tx)? {
         return Ok(false);
     }
     {

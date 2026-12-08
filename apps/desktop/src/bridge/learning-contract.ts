@@ -13,6 +13,7 @@ import type {
   TrendResult,
 } from "@/bridge/learning.types";
 import { isLearnedEvidence } from "@/bridge/policy-contract";
+import { isCatalogueSwitchKey } from "@/bridge/switch-catalogue-contract";
 import { isNotificationSwitchKey } from "@/bridge/traffic-polish-contract";
 
 const record = (v: unknown): v is Record<string, unknown> =>
@@ -38,14 +39,15 @@ export const POLICY_SWITCH_KEYS: readonly PolicySwitchKey[] = [
   "traffic.start_rate_control",
   "learning.enabled",
 ];
-// policy_switch_get/policy_switch_set also serve notifications.critical_pressure
-// and diagnostics.local (default ON like every POLICY key); neither is one of
-// the POLICY keys itself.
+// policy_switch_get/policy_switch_set also serve notifications.critical_pressure,
+// diagnostics.local and the eight switch catalogue keys (default ON like every
+// POLICY key); none of them is one of the POLICY keys itself.
 export function isPolicySwitchKey(v: unknown): v is PolicySwitchKey {
   return (
     (typeof v === "string" && (POLICY_SWITCH_KEYS as string[]).includes(v)) ||
     isNotificationSwitchKey(v) ||
-    isDiagnosticsSwitchKey(v)
+    isDiagnosticsSwitchKey(v) ||
+    isCatalogueSwitchKey(v)
   );
 }
 // Every POLICY key defaults ON (SRS 15.5).
@@ -107,7 +109,12 @@ export function isPolicySwitchMutation(
     v.status === "CONFLICT"
       ? ["REVISION_CONFLICT", "MUTATION_ID_CONFLICT"]
       : v.status === "REJECTED"
-        ? ["REVISION_EXHAUSTED", "RECEIPT_CAPACITY"]
+        ? [
+            "REVISION_EXHAUSTED",
+            "RECEIPT_CAPACITY",
+            "LOGIN_ITEM_REFUSED",
+            "LOGIN_ITEM_UNAVAILABLE",
+          ]
         : null;
   return (
     reasons !== null &&

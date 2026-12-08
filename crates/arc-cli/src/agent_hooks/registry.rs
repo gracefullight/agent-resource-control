@@ -284,6 +284,13 @@ pub(crate) trait VendorAdapter: Sync {
         self.no_answer_exit()
     }
 
+    /// The pass-through status while the global Governor switch is committed
+    /// OFF (SRS 7.3 L625: no admission request is forwarded), or `None` when
+    /// the adapter answers that state itself.
+    fn governor_off_exit(&self) -> Option<ExitCode> {
+        Some(self.switch_off_exit())
+    }
+
     /// The adapter id framed into event keys and session digests; a domain
     /// separator, so two vendors never share an identity.
     fn identity_tag(&self) -> &'static str {

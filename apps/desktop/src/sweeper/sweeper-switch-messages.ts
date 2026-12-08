@@ -67,6 +67,9 @@ export const sweeperSwitchMessagesEn = {
   title: "Sweeper Switches",
   intro:
     "Each switch shows the setting ARC has confirmed. A change is shown only after ARC accepts it.",
+  // SRS 7.3 L624: shown while Agent Resource Control is committed OFF.
+  governorHeld:
+    "Held: Agent Resource Control is paused. No new cleanup starts.",
   projectRootsLabel: "Sweep My Project Folders",
   projectRoots:
     "Follows the folders you register in the project folders section below; it cannot be switched here.",
@@ -94,6 +97,10 @@ export const sweeperSwitchMessagesEn = {
       "Not changed: this switch was changed elsewhere (for example arcctl). Showing the current setting.",
     MUTATION_ID_CONFLICT:
       "Not changed: ARC already recorded a different change under this request. Showing the current setting.",
+    LOGIN_ITEM_REFUSED:
+      "Not changed: macOS (launchctl) refused to change this login item. Nothing was changed.",
+    LOGIN_ITEM_UNAVAILABLE:
+      "Not changed: ARC could not reach launchctl or the login item is not installed. Run arcctl setup status. Nothing was changed.",
   },
   busy: "Not changed: ARC was busy and did not apply the change. Try again.",
   outcomeUnknown:

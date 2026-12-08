@@ -3,7 +3,10 @@
 //! learning-and-foreground: the `policy.rollback` compare-and-set (Lane B,
 //! one IMMEDIATE transaction that commits), `meter.jobs_per_core_hour` and
 //! `meter.learning_effect` (Lane C). Phase 4 traffic polish:
-//! `meter.pressure_alerts` (`arc_storage::pressure_alerts::read`). A daemon without them answers
+//! `meter.pressure_alerts` (`arc_storage::pressure_alerts::read`). Switch
+//! catalogue: `sweep.cleanup_summary` (`arc_storage::cleanup_summary::read`)
+//! and `meter.measurement` (the committed `meter.enabled` switch).
+//! A daemon without them answers
 //! `UNSUPPORTED_CAPABILITY`.
 //!
 //! Called from `policy_dispatch::dispatch` on the authenticated connection;
@@ -15,7 +18,8 @@ use super::{write, Handler, Input, RuntimeLimits, Value};
 use crate::runtime_metrics::RuntimeMetrics;
 use arc_ipc::{
     learning::{self, rollback},
-    meter::{core_hours, learning_effect, pressure_alerts, trend},
+    meter::{core_hours, learning_effect, measurement, pressure_alerts, trend},
+    sweep::cleanup_summary,
     Request, Response, PROTOCOL_VERSION,
 };
 use std::{sync::Arc, time::Instant};
@@ -30,6 +34,10 @@ pub(crate) enum Query {
     CoreHours(core_hours::CoreHoursQuery),
     LearningEffect,
     PressureAlerts,
+    /// Switch catalogue: `sweep.cleanup_summary` (`notifications.cleanup`).
+    CleanupSummary,
+    /// Switch catalogue: `meter.measurement` (`meter.enabled`).
+    MeterMeasurement,
 }
 
 fn classify(request: &Request) -> Option<Result<Query, &'static str>> {
@@ -55,6 +63,12 @@ fn classify(request: &Request) -> Option<Result<Query, &'static str>> {
         }
         pressure_alerts::OPERATION_PRESSURE_ALERTS => {
             pressure_alerts::decode_request(&request.payload).map(|()| Query::PressureAlerts)
+        }
+        cleanup_summary::OPERATION_CLEANUP_SUMMARY => {
+            cleanup_summary::decode_request(&request.payload).map(|()| Query::CleanupSummary)
+        }
+        measurement::OPERATION_METER_MEASUREMENT => {
+            measurement::decode_request(&request.payload).map(|()| Query::MeterMeasurement)
         }
         _ => return None,
     })
@@ -143,6 +157,15 @@ pub(crate) fn read(
         Query::PressureAlerts => json(serde_json::to_value(arc_storage::pressure_alerts::read(
             &tx,
         )?)),
+        Query::CleanupSummary => json(serde_json::to_value(arc_storage::cleanup_summary::read(
+            &tx,
+        )?)),
+        Query::MeterMeasurement => {
+            let switch = learning::state(&tx, arc_ipc::governor::GovernorSwitchKey::MeterEnabled)?;
+            json(serde_json::to_value(
+                measurement::MeterMeasurement::of_switch(switch.enabled, switch.updated_at_ms),
+            ))
+        }
         Query::Rollback(_) => unreachable!("committed above"),
     }?;
     drop(tx);
@@ -150,6 +173,8 @@ pub(crate) fn read(
         Query::Trend(_) => trend::MAX_TREND_BYTES,
         Query::LearningEffect => learning_effect::MAX_EFFECT_BYTES,
         Query::PressureAlerts => pressure_alerts::MAX_ALERTS_BYTES,
+        Query::CleanupSummary => cleanup_summary::MAX_SUMMARY_BYTES,
+        Query::MeterMeasurement => measurement::MAX_MEASUREMENT_BYTES,
         _ => arc_ipc::learning::MAX_READ_BYTES,
     };
     (value.to_string().len() <= limit)
@@ -229,6 +254,27 @@ mod tests {
         assert_eq!(
             classify(&request(
                 pressure_alerts::OPERATION_PRESSURE_ALERTS,
+                json!({"limit": 1})
+            )),
+            Some(Err(arc_ipc::ERROR_INVALID_REQUEST))
+        );
+        assert_eq!(
+            classify(&request(
+                cleanup_summary::OPERATION_CLEANUP_SUMMARY,
+                json!({})
+            )),
+            Some(Ok(Query::CleanupSummary))
+        );
+        assert_eq!(
+            classify(&request(
+                measurement::OPERATION_METER_MEASUREMENT,
+                json!({})
+            )),
+            Some(Ok(Query::MeterMeasurement))
+        );
+        assert_eq!(
+            classify(&request(
+                cleanup_summary::OPERATION_CLEANUP_SUMMARY,
                 json!({"limit": 1})
             )),
             Some(Err(arc_ipc::ERROR_INVALID_REQUEST))

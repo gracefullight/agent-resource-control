@@ -53,6 +53,8 @@ pub(super) fn run_with_clocks(
         preserve_environment,
         now,
         delivery_now,
+        // The daemon applies `traffic.detect_*` when it registers the job
+        // (`exec::detection_gate`), so no extra connection is opened here.
         &super::metadata::classify,
     )
 }

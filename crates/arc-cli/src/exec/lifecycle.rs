@@ -14,8 +14,11 @@ pub(super) fn start_until(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<StartResult, transport::Failure> {
     use transport::Failure;
+    // The endpoint-aware operation also carries the switch-catalogue
+    // UNKNOWN/OBSERVE record of a `traffic.detect_*` switch turned OFF.
     let contextual = matches!(&input, StartRequest::Register { classification, .. }
-        if classification.is_endpoint_locality());
+        if classification.is_endpoint_locality()
+            || classification.reason == arc_detector::Reason::DetectionDisabledBySwitch);
     let operation = if contextual {
         OPERATION_JOB_START_LOCALITY
     } else {

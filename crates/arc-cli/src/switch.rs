@@ -1,7 +1,8 @@
 //! `arcctl switch get|set <key> [on|off]`: the Phase 3 sweep and
 //! usage-statistics switches and the Phase 4 `learning.enabled`,
 //! `traffic.adaptive`, `traffic.foreground_priority` and
-//! `notifications.critical_pressure` and `diagnostics.local` switches on the existing `policy.set_switch` /
+//! `notifications.critical_pressure` and `diagnostics.local` switches and
+//! the switch-catalogue keys (`GovernorSwitchKey::CATALOGUE`) on the existing `policy.set_switch` /
 //! `policy.get_switch` route (SRS 15.5). A set is a compare-and-set on the
 //! revision just read; a lost reply is reported, never retried blindly.
 use arc_ipc::governor::{
@@ -39,7 +40,7 @@ pub(crate) enum OnOff {
     Off,
 }
 
-/// The sweep, usage-statistics and Phase 4 learning keys (SRS 15.5).
+/// The sweep, usage-statistics, Phase 4 and switch-catalogue keys (SRS 15.5).
 fn keys() -> impl Iterator<Item = GovernorSwitchKey> {
     GovernorSwitchKey::SWEEP
         .into_iter()
@@ -47,6 +48,7 @@ fn keys() -> impl Iterator<Item = GovernorSwitchKey> {
         .chain([GovernorSwitchKey::ForegroundPriority])
         .chain(GovernorSwitchKey::NOTIFICATIONS)
         .chain(GovernorSwitchKey::DIAGNOSTICS)
+        .chain(GovernorSwitchKey::CATALOGUE)
 }
 
 fn parse_key(value: &str) -> Result<GovernorSwitchKey, String> {
@@ -95,6 +97,12 @@ fn rejection_message(reason: GovernorRejectionReason) -> &'static str {
         }
         GovernorRejectionReason::ReceiptCapacity => {
             "SWITCH_REJECTED: RECEIPT_CAPACITY: too many recent changes; nothing was changed. Try again shortly"
+        }
+        GovernorRejectionReason::LoginItemRefused => {
+            "SWITCH_REJECTED: LOGIN_ITEM_REFUSED: launchctl refused to change the login item; nothing was changed"
+        }
+        GovernorRejectionReason::LoginItemUnavailable => {
+            "SWITCH_REJECTED: LOGIN_ITEM_UNAVAILABLE: launchctl could not be run or the login item is not installed; nothing was changed. Run arcctl setup status"
         }
     }
 }

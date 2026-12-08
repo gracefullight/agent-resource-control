@@ -40,6 +40,8 @@ mod server;
 mod support;
 #[path = "../src/sweep/mod.rs"]
 mod sweep;
+#[path = "../src/switch_effects/mod.rs"]
+mod switch_effects;
 #[path = "../src/transport.rs"]
 mod transport;
 #[path = "../src/transport_test_support.rs"]

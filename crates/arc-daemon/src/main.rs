@@ -21,6 +21,7 @@ mod runtime_metrics;
 mod runtime_report;
 mod server;
 mod sweep;
+mod switch_effects;
 mod transport;
 
 #[cfg(test)]

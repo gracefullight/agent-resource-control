@@ -19,6 +19,8 @@ mod coordination;
 mod hook_vendor;
 #[path = "../../arc-daemon/tests/support/instrumentation.rs"]
 mod instrumentation;
+#[path = "setup_lifecycle/login_items.rs"]
+mod login_items;
 #[path = "setup_lifecycle/manifest_install.rs"]
 mod manifest_install;
 #[allow(dead_code)]
@@ -234,10 +236,15 @@ fn nfr_016_install_uninstall_round_trip_keeps_every_non_arc_byte_and_running_job
     assert_eq!(claude["enabledPlugins"]["arc@arc-local"], true);
     let full = json!({"schema_version": 1, "mode": "full", "reduced": [], "reason": null, "recovery_command": null});
     let status = rig.arcctl(&["setup", "status", "--json"]);
+    let mut reported = serde_json::from_slice::<Value>(&status.stdout).unwrap();
+    // Switch-catalogue contract: both login items; the daemon plist exists.
     assert_eq!(
-        serde_json::from_slice::<Value>(&status.stdout).unwrap(),
-        full
+        reported["login_items"],
+        json!({"daemon": {"label": "dev.arc.daemon", "plist_installed": true},
+               "desktop": {"label": "dev.arc.desktop", "plist_installed": false}})
     );
+    reported.as_object_mut().unwrap().remove("login_items");
+    assert_eq!(reported, full);
 
     // §7.1 items 8-9 on the initialized database.
     let rig = Rig {
@@ -404,10 +411,10 @@ fn r_019_least_privilege_for_the_flag_and_a_refusing_launchctl_and_a_failed_boot
     );
     assert!(!rig.plist().exists());
     let status = rig.arcctl(&["setup", "status", "--json"]);
-    assert_eq!(
-        serde_json::from_slice::<Value>(&status.stdout).unwrap(),
-        least_privilege("flag")
-    );
+    let mut reported = serde_json::from_slice::<Value>(&status.stdout).unwrap();
+    assert_eq!(reported["login_items"]["daemon"]["plist_installed"], false);
+    reported.as_object_mut().unwrap().remove("login_items");
+    assert_eq!(reported, least_privilege("flag"));
     assert_eq!(status_section(&rig), least_privilege("flag"));
     let human = stdout(&rig.arcctl(&["setup", "status"]));
     assert!(

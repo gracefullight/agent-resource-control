@@ -32,6 +32,7 @@ mod policy;
 mod pressure_alerts;
 mod savings;
 mod sweep;
+mod switch_catalogue;
 mod traffic_diagnostics;
 mod vendor_resources;
 

@@ -32,6 +32,11 @@
 //! One pass rolls at most [`MAX_RAW_BATCH`] rows. A durable partial sweep
 //! records RSS across a batch boundary, so a dense sample time has the same
 //! peak after restart as it would in one transaction.
+//!
+//! Switch catalogue Lane B (`meter.enabled`, SRS 15.5 L2127): while the
+//! committed switch is OFF a pass writes nothing (no new rollup, no raw row
+//! or bucket removed), so usage aggregation pauses and the recorded data is
+//! kept; the next pass after ON resumes it.
 use crate::jobs::JobResult;
 use rusqlite::{params, Connection, TransactionBehavior};
 
@@ -63,6 +68,13 @@ pub fn roll_up(connection: &mut Connection, now_ms: u64) -> JobResult<RollupRepo
     let raw_cutoff = now_ms.saturating_sub(RAW_RETENTION_MS);
     let cutoff = raw_cutoff - raw_cutoff % MINUTE_MS;
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !crate::learning::observe::measuring(&tx)? {
+        return Ok(RollupReport {
+            raw_rolled_up: 0,
+            buckets_expired: 0,
+            more: false,
+        });
+    }
     tx.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS rollup_batch(
            id INTEGER PRIMARY KEY, ms INTEGER NOT NULL, ts TEXT NOT NULL, job_id TEXT, rss INTEGER,

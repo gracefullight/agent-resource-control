@@ -99,6 +99,7 @@ fn switches(daemon: &PolicyDaemon) -> (Vec<Value>, Vec<Value>) {
         .chain(K::POLICY)
         .chain(K::NOTIFICATIONS)
         .chain(K::DIAGNOSTICS)
+        .chain(K::CATALOGUE)
         .map(|key| format!("'{}'", key.as_str()))
         .collect();
     let keys = keys.join(",");

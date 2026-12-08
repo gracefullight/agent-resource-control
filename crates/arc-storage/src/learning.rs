@@ -127,5 +127,8 @@ pub fn audit(
 }
 
 #[cfg(test)]
+#[path = "learning/catalogue_tests.rs"]
+mod catalogue_tests;
+#[cfg(test)]
 #[path = "learning/tests.rs"]
 mod tests;

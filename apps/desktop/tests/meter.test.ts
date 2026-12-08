@@ -1271,3 +1271,106 @@ describe("Resource controls and power hold (ADR-012, NFR-028)", () => {
     expect(unknown.view.queryByText(/%/)).toBeNull();
   });
 });
+
+// Switch catalogue Lane B (SRS 15.5 L2127 meter.enabled, SRS 15.8): while
+// measurement is paused, one status line replaces the Meter values; no
+// value cell renders (never a 0), and the next sample after ON shows the
+// values again. A failed read never invents a pause.
+describe("Meter measurement paused (meter.enabled)", () => {
+  const RECEIVED = T + 5_000;
+  const PAUSED_AT = T + 1_000;
+  const none = { value: null, loading: false, error: null, stale: false };
+  const PAUSED_LINE =
+    "Measurement paused. Earlier data is kept. Turn on Measure Agent Usage in Settings to resume.";
+  type Reply = { enabled: boolean; paused_since_ms: number | null };
+  const reader = (replies: (Reply | Error)[]) => {
+    const calls: number[] = [];
+    return {
+      calls,
+      measurement: async () => {
+        calls.push(calls.length);
+        const reply = replies[Math.min(calls.length - 1, replies.length - 1)];
+        if (reply === undefined) throw new Error("no scripted reply");
+        if (reply instanceof Error) throw reply;
+        return {
+          data: {
+            schema_version: 1 as const,
+            enabled: reply.enabled,
+            paused_since_ms: reply.paused_since_ms,
+          },
+          received_at_ms: RECEIVED,
+        };
+      },
+    };
+  };
+  const view = (
+    state: MeterReadState,
+    measurement: ReturnType<typeof reader> | null,
+  ) =>
+    createElement(DesktopMeter, {
+      section: state.section,
+      vendorResources: none,
+      savings: none,
+      measurement,
+      locale: "en-US",
+      timeZone: "UTC",
+    });
+  const region = (rendered: ReturnType<typeof render>) =>
+    within(rendered.getByRole("region", { name: "Resource availability" }));
+  const zeroCells = (rendered: ReturnType<typeof render>) =>
+    Array.from(rendered.container.querySelectorAll("dd, p")).filter((node) =>
+      /^0(\.0+)?( |$)/.test((node.textContent ?? "").trim()),
+    );
+
+  test("paused replaces every value with the paused line and its time; ON on the next sample restores them", async () => {
+    const state = new MeterReadState();
+    state.accept(meterReply(meterFixture(), RECEIVED), 0);
+    const paused = reader([
+      { enabled: false, paused_since_ms: PAUSED_AT },
+      { enabled: true, paused_since_ms: null },
+    ]);
+    const rendered = render(view(state, paused));
+    await settle();
+    const metrics = region(rendered);
+    expect(metrics.getByText(PAUSED_LINE)).toBeDefined();
+    expect(
+      metrics.getByRole("status", { name: "Resource availability" })
+        .textContent,
+    ).toContain("Measurement paused");
+    expect(metrics.getByLabelText(/Paused at/)).toBeDefined();
+    expect(metrics.queryAllByRole("definition")).toHaveLength(0);
+    expect(zeroCells(rendered)).toHaveLength(0);
+    expect(metrics.queryByText("Host")).toBeNull();
+
+    // ON: the next received sample re-reads and shows the values again.
+    state.accept(
+      meterReply(nextMeter(meterFixture()), RECEIVED + 2_000),
+      2_000,
+    );
+    rendered.rerender(view(state, paused));
+    await settle();
+    expect(paused.calls).toHaveLength(2);
+    expect(region(rendered).queryByText(PAUSED_LINE)).toBeNull();
+    expect(
+      region(rendered).queryAllByRole("definition").length,
+    ).toBeGreaterThan(0);
+  });
+
+  test("measuring, a failed read and no reader all show the values, never a guessed pause", async () => {
+    for (const measurement of [
+      reader([{ enabled: true, paused_since_ms: null }]),
+      reader([new Error("unsupported")]),
+      null,
+    ]) {
+      const state = new MeterReadState();
+      state.accept(meterReply(meterFixture(), RECEIVED), 0);
+      const rendered = render(view(state, measurement));
+      await settle();
+      expect(region(rendered).queryByText(PAUSED_LINE)).toBeNull();
+      expect(
+        region(rendered).queryAllByRole("definition").length,
+      ).toBeGreaterThan(0);
+      cleanup();
+    }
+  });
+});

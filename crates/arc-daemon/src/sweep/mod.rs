@@ -40,6 +40,9 @@
 //! safety validator is [`safety`] (Lane C) and the internal thresholds are
 //! [`internal_limits`] (`ARC_SWEEP_LIMITS_FILE`).
 //!
+//! Switch catalogue (Lane C): every kind's destructive pass records its
+//! cleanup summary through [`summary`] (`notifications.cleanup`).
+//!
 //! Phase-3-closeout contract: merged owners and their lease reconciliation
 //! are [`leases`] (Lane A); ARC-created containers stay in [`docker`]
 //! (Lane B).
@@ -57,6 +60,7 @@ pub(crate) mod project;
 pub(crate) mod safety;
 pub(crate) mod scan;
 pub(crate) mod start_guard;
+pub(crate) mod summary;
 pub(crate) mod telemetry;
 pub(crate) mod worktree;
 

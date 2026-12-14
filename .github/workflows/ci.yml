@@ -93,6 +93,12 @@ jobs:
         with:
           cache: true
 
+      # `rust-toolchain.toml` names the components, but rustup only adds them
+      # when it installs the toolchain; an image that already has 1.95.0 gets
+      # none of them.
+      - name: Install the pinned toolchain components
+        run: rustup component add --toolchain 1.95.0 rustfmt clippy
+
       - name: Rust format
         run: cargo fmt --all -- --check
 

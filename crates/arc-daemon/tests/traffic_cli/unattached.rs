@@ -5,6 +5,11 @@ use arc_ipc::{
     traffic::{JobRequest, StatusResult},
 };
 
+/// The daemon's compiled unknown-child recovery grace (120 s). The test
+/// observers sit either side of it, so a second of margin is invisible and no
+/// environment value may move it.
+const GRACE_MS: i64 = 120_000;
+
 struct ReleaseOnDrop {
     project: PathBuf,
     child: Option<ProcessIdentity>,
@@ -265,9 +270,7 @@ fn restart_retains_unknown_child_until_configured_grace_then_logs_release() {
     };
     observe_at(frozen);
     let mut command = f.command();
-    command
-        .env("ARC_IPC_PROFILE", "test")
-        .env("ARC_TRAFFIC_RECOVERY_GRACE_MS", "500");
+    command.env("ARC_IPC_PROFILE", "test");
     let mut restarted = OwnedChild::new(command.spawn().unwrap());
     f.wait_for(&mut restarted, "arc-daemon ready.");
     // Startup itself must create the retention event before any status request.
@@ -280,15 +283,15 @@ fn restart_retains_unknown_child_until_configured_grace_then_logs_release() {
     assert_eq!(events(), vec![("TRAFFIC_UNKNOWN_OWNER".to_owned(), frozen)]);
     assert!(matches!(status(&f, &id), StatusResult::Unconfirmed {}));
     assert_eq!(active(&f).1, 1);
-    observe_at(frozen + 499);
+    observe_at(frozen + GRACE_MS - 1);
     assert!(matches!(status(&f, &id), StatusResult::Unconfirmed {}));
     assert_eq!(
         active(&f).1,
         1,
-        "daemon must retain before configured grace"
+        "daemon must retain before the recovery grace"
     );
     assert_eq!(events().len(), 1);
-    observe_at(frozen + 500);
+    observe_at(frozen + GRACE_MS);
     assert_eq!(active(&f).1, 1, "clock injection must not release a permit");
     eventually(|| matches!(status(&f, &id), StatusResult::Abandoned {}));
     assert_eq!(active(&f).1, 0);
@@ -296,7 +299,7 @@ fn restart_retains_unknown_child_until_configured_grace_then_logs_release() {
         events(),
         vec![
             ("TRAFFIC_UNKNOWN_OWNER".to_owned(), frozen),
-            ("TRAFFIC_GRACE_EXPIRED".to_owned(), frozen + 500),
+            ("TRAFFIC_GRACE_EXPIRED".to_owned(), frozen + GRACE_MS),
         ]
     );
     assert_eq!(cargo_launches(&projects[0]), vec![child.pid]);

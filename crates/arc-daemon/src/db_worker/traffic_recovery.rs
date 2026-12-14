@@ -74,7 +74,7 @@ fn recover_at_start_inner(
                 }
                 traffic::reconcile_uncertain(
                     connection,
-                    &traffic::UncertainEvidence::gather(&candidate.job, jobs::now(), grace_ms()),
+                    &traffic::UncertainEvidence::gather(&candidate.job, jobs::now(), GRACE_MS),
                 )?;
                 continue;
             }
@@ -85,7 +85,7 @@ fn recover_at_start_inner(
             } else {
                 traffic::reconcile_uncertain(
                     connection,
-                    &traffic::UncertainEvidence::gather(&candidate.job, jobs::now(), grace_ms()),
+                    &traffic::UncertainEvidence::gather(&candidate.job, jobs::now(), GRACE_MS),
                 )?;
             }
         }
@@ -96,13 +96,11 @@ fn recover_at_start_inner(
     Ok(())
 }
 
-fn grace_ms() -> u64 {
-    std::env::var("ARC_TRAFFIC_RECOVERY_GRACE_MS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| *value > 0 && *value <= arc_ipc::jobs::MAX_TIMESTAMP)
-        .unwrap_or(120_000)
-}
+/// The grace an unknown child is held for after a verified dead-owner
+/// observation, before reconciliation releases the grant: 120 s. A compiled
+/// default with no daemon configuration path, like the other recovery
+/// thresholds.
+pub(crate) const GRACE_MS: u64 = 120_000;
 
 pub(crate) async fn recover(client: &DbClient, deadline: Instant) -> Result<(), &'static str> {
     let head = match call(client, Operation::Head, deadline).await? {
@@ -199,7 +197,7 @@ async fn reconcile_unknown(
     job: &arc_ipc::jobs::JobSnapshot,
     deadline: Instant,
 ) -> Result<(), &'static str> {
-    let evidence = traffic::UncertainEvidence::gather(job, jobs::now(), grace_ms());
+    let evidence = traffic::UncertainEvidence::gather(job, jobs::now(), GRACE_MS);
     match call(
         client,
         Operation::RecoverUncertain(Box::new(evidence)),

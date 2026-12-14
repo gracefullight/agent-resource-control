@@ -21,8 +21,8 @@ pub const LEVEL_UNKNOWN: &str = "UNKNOWN";
 pub const STATE_TRACKED: &str = "TRACKED";
 pub const STATE_TERMINATING: &str = "TERMINATING";
 pub const STATE_PROTECTED: &str = "PROTECTED";
-const LEASE_ACTIVE: &str = "ACTIVE";
-const LEASE_ENDED: &str = "ENDED";
+const LEASE_ACTIVE: &str = crate::births::LEASE_ACTIVE;
+const LEASE_ENDED: &str = crate::births::LEASE_ENDED;
 
 /// SRS 12.5 pipeline states, plus the durable claim that precedes a signal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

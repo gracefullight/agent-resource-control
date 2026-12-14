@@ -495,3 +495,18 @@ pub fn gc_audit(lab: &Lab, resource: &str) -> Vec<String> {
     .map(str::to_owned)
     .collect()
 }
+
+/// Wait (on observed state, with a 60 s watchdog) until the birth made by
+/// starting the orphan's resource has released its lease: the exit record
+/// ends it once the command that created the resource is gone. A pass that
+/// runs earlier only reads the resource as owned by an active lease, so it
+/// judges nothing yet.
+pub fn settled_owner_lease(lab: &Lab, orphan: &Orphan) {
+    until("owner lease settled", || {
+        let state = lab.sql(&format!(
+            "SELECT state FROM resource_leases WHERE resource_id='{}'",
+            orphan.resource
+        ));
+        (state == "ENDED").then_some(())
+    });
+}

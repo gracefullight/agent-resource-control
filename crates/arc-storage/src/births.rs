@@ -6,8 +6,11 @@
 //! row (created on first sight, or the same row on a repeat), one ACTIVE
 //! `resource_leases` row for the tracked session (`process_identity` holds
 //! the session key, else the job id; a released lease of the same holder is
-//! made ACTIVE again) and one `resource_births` row. A resource that already
-//! holds a different `device:inode` is a conflict, never overwritten.
+//! made ACTIVE again) and one `resource_births` row. A claim made by
+//! starting (`lease_open`) is recorded like any other birth: it arrives
+//! before the command exits, so a child killed while it ran still left the
+//! resource it held on record. A resource that already holds a different
+//! `device:inode` is a conflict, never overwritten.
 //!
 //! Owner merge (SWP-024): births of several sessions, of any vendor, that
 //! resolve to the same `(resource_type, resource_identity)` share the one
@@ -29,6 +32,7 @@ use arc_ipc::{
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 pub const LEASE_ACTIVE: &str = "ACTIVE";
+pub const LEASE_ENDED: &str = "ENDED";
 pub const STATE_TRACKED: &str = "TRACKED";
 
 /// One stored birth, as the lanes read it.
@@ -158,6 +162,9 @@ pub fn record(connection: &mut Connection, report: &BirthReport, now: u64) -> Jo
         Some(lease) => lease.clone(),
         None => format!("birth:{resource}:{holder}"),
     };
+    // The claim a running child makes by starting (`lease_open`) is recorded
+    // here too: it arrives before the exit, so a child killed while it ran
+    // still left the resource it held on record.
     tx.execute(
         "INSERT INTO resource_leases(id,resource_id,process_identity,acquired_at,last_heartbeat_at,state)
          VALUES(?1,?2,?3,?4,?4,?5) ON CONFLICT(id) DO UPDATE SET state=excluded.state,

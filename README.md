@@ -4,7 +4,7 @@ On macOS, `arcctl exec -- ...` runs commands directly and can use Traffic schedu
 
 Claude Code Bash, Codex Bash and Cursor Shell hooks support user and workspace installation. For local events they rewrite exactly `cargo build`, `bun run build`, `cargo test` and `bun run test`, and the few other literals listed in the guide, to ARC managed execution; a Bun command is admitted only when its `build` script is classified as BUILD or its `test` script as TEST. See the guide for setup and the supported execution surface.
 
-Contributor checks: [Rust coverage setup, command and reports](docs/rust-coverage.md).
+Contributor checks: [Rust coverage setup, command and reports](docs/rust-coverage.md). Each push and pull request runs them in the `macOS gate` and `Linux format, harness and Bun tests` jobs of `.github/workflows/ci.yml`; see [release checks](docs/releases/release-checks.md#continuous-integration) for what each job covers.
 
 Codex's local `PreToolUse`/`Bash` hook can be installed alongside Claude Code:
 

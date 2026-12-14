@@ -18,7 +18,12 @@
 use arc_ipc::{
     client::Session,
     jobs::{JobId, ProcessIdentity},
-    sweep::birth::{self, BirthEvent, BirthReport, BirthSource, Recognizer, OPERATION_BIRTH},
+    sweep::{
+        birth::{
+            self, BirthClaim, BirthEvent, BirthReport, BirthSource, Recognizer, OPERATION_BIRTH,
+        },
+        SweepKind,
+    },
     Request,
 };
 use std::{
@@ -82,6 +87,61 @@ fn source(hook_event: bool, usage: Option<&arc_ipc::jobs::usage::UsageFields>) -
     }
 }
 
+impl Spawned {
+    /// The first thing the managed route saw about this command, before any
+    /// exit status exists.
+    fn started_event(&self) -> BirthEvent<'_> {
+        self.event(None)
+    }
+
+    fn event(&self, exit_code: Option<i32>) -> BirthEvent<'_> {
+        BirthEvent {
+            source: self.source,
+            argv: &self.argv,
+            cwd: self.cwd.as_deref(),
+            exit_code,
+            process: self.child.as_ref(),
+            uid: self.uid,
+            executable: self.executable.as_deref(),
+            job_id: &self.job_id,
+            session_key: self.session_key.as_deref(),
+            lease_id: None,
+            record_path: self.record_path.as_deref(),
+        }
+    }
+
+    fn report(&self, kind: SweepKind, claim: BirthClaim, lease_open: bool) -> BirthReport {
+        BirthReport {
+            kind,
+            source: self.source,
+            job_id: self.job_id.clone(),
+            observer: self.observer.clone(),
+            claim,
+            uid: self.uid,
+            executable: self
+                .executable
+                .as_ref()
+                .and_then(|p| p.to_str().map(str::to_owned)),
+            session_key: self.session_key.clone(),
+            lease_id: None,
+            exit_code: None,
+            observed_at_ms: now_ms(),
+            record_path: self
+                .record_path
+                .as_ref()
+                .filter(|_| kind == SweepKind::Conversation)
+                .and_then(|p| p.to_str().map(str::to_owned)),
+            lease_open: lease_open.then_some(true),
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
 impl Observer {
     pub(super) fn spawned(
         argv: &[OsString],
@@ -96,7 +156,7 @@ impl Observer {
         let usage = super::usage_fields::scoped();
         let hook_event = super::event_key::scoped().is_some();
         let native = child.and_then(|c| arc_platform::reaper_identity::capture(c).ok());
-        Self(Some(Spawned {
+        let spawned = Spawned {
             argv: argv.to_vec(),
             job_id: job_id.clone(),
             observer: observer.clone(),
@@ -112,7 +172,13 @@ impl Observer {
                 .and_then(|u| u.session_key)
                 .map(|key| key.as_str().to_owned()),
             record_path,
-        }))
+        };
+        // A resource the child exists as is reported now, while it runs: if the
+        // wrapper is killed before the exit, the claim is already recorded.
+        for (kind, claim) in birth::observe_started(&spawned.started_event(), &RECOGNIZERS) {
+            send(&spawned.report(kind, claim, true));
+        }
+        Self(Some(spawned))
     }
 
     /// Run the recognizers on the exited command and report each claim.
@@ -120,45 +186,24 @@ impl Observer {
         let Some(s) = self.0 else {
             return;
         };
-        let event = BirthEvent {
-            source: s.source,
-            argv: &s.argv,
-            cwd: s.cwd.as_deref(),
-            exit_code: status.code().filter(|_| status.signal().is_none()),
-            process: s.child.as_ref(),
-            uid: s.uid,
-            executable: s.executable.as_deref(),
-            job_id: &s.job_id,
-            session_key: s.session_key.as_deref(),
-            lease_id: None,
-            record_path: s.record_path.as_deref(),
-        };
-        let observed_at_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        let event = s.event(status.code().filter(|_| status.signal().is_none()));
+        let mut reported = Vec::new();
         for (kind, claim) in birth::observe(&event, &RECOGNIZERS) {
-            let report = BirthReport {
-                kind,
-                source: s.source,
-                job_id: s.job_id.clone(),
-                observer: s.observer.clone(),
-                claim,
-                uid: s.uid,
-                executable: s
-                    .executable
-                    .as_ref()
-                    .and_then(|p| p.to_str().map(str::to_owned)),
-                session_key: s.session_key.clone(),
-                lease_id: None,
-                exit_code: event.exit_code,
-                observed_at_ms,
-                record_path: s
-                    .record_path
-                    .as_ref()
-                    .filter(|_| kind == arc_ipc::sweep::SweepKind::Conversation)
-                    .and_then(|p| p.to_str().map(str::to_owned)),
-            };
+            let report = s.report(kind, claim, false);
             send(&report);
+            reported.push((report.claim.resource_type, report.claim.resource_identity));
+        }
+        for (kind, claim) in birth::observe_started(&s.started_event(), &RECOGNIZERS) {
+            let started = s.report(kind, claim, true);
+            let (kind, claim) = (started.kind, started.claim);
+            // The resource the child started is reported again at exit only
+            // when no exit record already named it: it is then recorded as the
+            // command's, so nothing it created is left unclaimed if the
+            // wrapper was killed before its own start claim was delivered.
+            if reported.contains(&(claim.resource_type.clone(), claim.resource_identity.clone())) {
+                continue;
+            }
+            send(&s.report(kind, claim, false));
         }
     }
 }

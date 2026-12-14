@@ -40,6 +40,8 @@ pub(crate) struct Launch {
     pub closed_at_ms: Option<u64>,
     /// ACTIVE leases other than the owner session's own.
     pub other_leases: u64,
+    /// The owner session's own lease is ACTIVE: its child is still running.
+    pub owner_lease_active: bool,
     pub ledger: Option<LedgerRow>,
 }
 
@@ -102,6 +104,10 @@ pub(crate) fn launches(c: &Connection, now: u64) -> JobResult<Vec<Launch>> {
             None => None,
         };
         let other_leases = other_leases(c, &id, owner_lease.as_deref(), now)?;
+        let owner_lease_active = match owner_lease.as_deref() {
+            Some(lease) => lease_active(c, lease, now)?,
+            None => false,
+        };
         let ledger = gc_ledger::find(c, LAUNCH_PROCESS, &identity)?;
         launches.push(Launch {
             group: group(&evidence),
@@ -117,6 +123,7 @@ pub(crate) fn launches(c: &Connection, now: u64) -> JobResult<Vec<Launch>> {
             owner_lease,
             closed_at_ms,
             other_leases,
+            owner_lease_active,
             ledger,
         });
     }
@@ -134,6 +141,26 @@ fn closed_at(c: &Connection, session_key: &str) -> JobResult<Option<u64>> {
         .optional()?
         .flatten();
     at.map(unsigned).transpose()
+}
+
+/// A child whose own session still holds its lease is not a candidate: the
+/// session is running, so nothing has orphaned it. Such a child gets no
+/// ledger row and no candidate count (like a managed-exec child whose owner
+/// session is open), and the next pass reads it again.
+impl Launch {
+    pub(crate) fn owned_by_an_active_lease(&self) -> bool {
+        self.owner_lease_active
+    }
+}
+
+fn lease_active(c: &Connection, lease: &str, now: u64) -> JobResult<bool> {
+    let active: i64 = c.query_row(
+        "SELECT count(*) FROM resource_leases WHERE id=?1 AND state='ACTIVE'
+         AND (expires_at IS NULL OR expires_at>?2)",
+        params![lease, now as i64],
+        |r| r.get(0),
+    )?;
+    unsigned(active).map(|count| count > 0)
 }
 
 fn other_leases(c: &Connection, resource: &str, owner: Option<&str>, now: u64) -> JobResult<u64> {

@@ -1,0 +1,119 @@
+name: CI
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  # The verification host is macOS: the coverage gate measures the desktop
+  # shell, launchctl, the native Sweeper and its own 80% per-crate threshold,
+  # exactly as `mise run coverage:provision` reproduces locally.
+  gate:
+    name: macOS gate
+    runs-on: macos-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@v3
+        with:
+          cache: true
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: gate-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            gate-${{ runner.os }}-
+
+      - name: Provision pinned coverage tools
+        run: |
+          rustup component add llvm-tools-preview --toolchain 1.95.0
+          cargo +1.95.0 install cargo-llvm-cov --version 0.6.21 --locked
+          cargo +1.95.0 fetch --locked
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # Runs the workspace test suite once under instrumentation and enforces
+      # the per-crate 80% production-line threshold.
+      - name: Workspace tests and coverage gate
+        run: bun run test:coverage
+
+      - name: Harness checks on the fresh coverage receipt
+        run: |
+          receipt=$(jq -er '.reuse' .arc-verify/rust-coverage/latest.json)
+          export ARC_COVERAGE_RECEIPT="$receipt"
+          ./scripts/harness/validate.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-evidence
+          path: .arc-verify/rust-coverage
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Host-independent checks on the other supported OS: repository-file
+  # harness checks, requirement traceability and the Bun suites that read a
+  # fixture HOME rather than this machine's state.
+  layout:
+    name: Linux format, harness and Bun tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@v3
+        with:
+          cache: true
+
+      - name: Rust format
+        run: cargo fmt --all -- --check
+
+      - name: Harness checks (no coverage measurement on this host)
+        run: SKIP_COVERAGE=1 ./scripts/harness/validate.sh
+
+      - name: Requirement traceability
+        run: bun test scripts/requirements/traceability.test.ts
+
+      - name: Bun suites
+        run: |
+          bun test \
+            scripts/coverage/accounting.test.ts \
+            scripts/coverage/desktop-foundation.test.ts \
+            scripts/coverage/evidence.test.ts \
+            scripts/coverage/gate.test.ts \
+            scripts/coverage/hygiene.test.ts \
+            scripts/coverage/terminal-outcomes.test.ts \
+            scripts/coverage/traffic-accounting.test.ts \
+            scripts/harness/coverage-reuse.test.ts \
+            scripts/harness/equivalence.test.ts \
+            scripts/harness/traffic-targets.test.ts \
+            scripts/requirements/traceability-parser.test.ts \
+            scripts/requirements/traceability.test.ts

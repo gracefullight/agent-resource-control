@@ -22,7 +22,7 @@ mod native;
 #[path = "fixtures/sweep_daemon.rs"]
 mod sweep_daemon;
 
-use lab::{changes, gc_audit, Lab, PAST_GRACE_MS, PAST_TERM_GRACE_MS};
+use lab::{changes, gc_audit, settled_owner_lease, Lab, PAST_GRACE_MS, PAST_TERM_GRACE_MS};
 use serde_json::{json, Value};
 use std::os::unix::fs::MetadataExt;
 use sweep_daemon::SweepDaemon;
@@ -101,7 +101,10 @@ fn at_swp_01_graceful_orphan_gets_sigterm_first_and_the_result_is_recorded() {
     );
     assert_eq!(parts[2].len(), 64, "{joined}");
 
-    // Inside the ten-minute grace the closed session still protects it.
+    // Inside the ten-minute grace the closed session still protects it. The
+    // birth made by starting left the lease open until the exit record
+    // released it, so a late pass judges the closed session, not the lease.
+    settled_owner_lease(&lab, &orphan);
     let early = lab.run();
     assert_eq!(
         (early["protected"].clone(), early["deleted"].clone()),

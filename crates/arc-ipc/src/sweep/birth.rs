@@ -123,6 +123,26 @@ pub trait Recognizer: Sync {
     fn interested_in(&self, event: &BirthEvent<'_>) -> bool {
         self.interested(event.argv)
     }
+    /// The resources this command already started, claimed from the live
+    /// child right after its spawn. Default: none; a resource that exists only
+    /// once the command exits (its working tree, its transcript) is claimed by
+    /// [`Self::recognize`] instead.
+    fn started(&self, event: &BirthEvent<'_>) -> Vec<BirthClaim> {
+        let _ = event;
+        Vec::new()
+    }
+}
+
+/// Run every interested recognizer on the live child right after its spawn.
+pub fn observe_started(
+    event: &BirthEvent<'_>,
+    recognizers: &[&dyn Recognizer],
+) -> Vec<(SweepKind, BirthClaim)> {
+    recognizers
+        .iter()
+        .filter(|r| r.kind().is_owned() && r.interested_in(event))
+        .flat_map(|r| r.started(event).into_iter().map(|c| (r.kind(), c)))
+        .collect()
 }
 
 /// True when any registered recognizer wants this argv observed.
@@ -168,6 +188,11 @@ pub struct BirthReport {
     /// the record's path lives in `resource_objects` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record_path: Option<String>,
+    /// `Some(true)` for the claim a managed child made by starting: it is sent
+    /// while the child still runs, carries no exit status and leaves its lease
+    /// open. Absent for a claim made from the command's record after it exited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease_open: Option<bool>,
 }
 
 /// The `sweep.birth` result: the `resource_objects` row the birth joined.
@@ -201,6 +226,8 @@ impl BirthReport {
             && [LEVEL_PROVEN, LEVEL_ATTESTED].contains(&c.ownership_level.as_str())
             && c.evidence.len() <= MAX_EVIDENCE
             && c.evidence.iter().all(|e| text(e) && e.len() <= 128)
+            // An open lease belongs to a child that is still running.
+            && (self.lease_open != Some(true) || self.exit_code.is_none())
     }
 }
 

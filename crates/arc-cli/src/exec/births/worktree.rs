@@ -283,6 +283,7 @@ mod tests {
             exit_code: Some(0),
             observed_at_ms: 1,
             record_path: None,
+            lease_open: None,
         };
         assert!(report.is_valid());
         // A symlink at the target is never followed into a claim.

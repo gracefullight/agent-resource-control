@@ -27,7 +27,7 @@ use arc_ipc::sweep::SweepKind;
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub const LEASE_ACTIVE: &str = births::LEASE_ACTIVE;
-pub const LEASE_ENDED: &str = "ENDED";
+pub const LEASE_ENDED: &str = births::LEASE_ENDED;
 /// Leases written by the managed birth routes; any other lease belongs to
 /// another component and is never released here.
 pub const BIRTH_LEASE_PREFIX: &str = "birth:";

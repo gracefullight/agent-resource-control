@@ -12,7 +12,7 @@
 //! the executable's path and file identity. Names and paths are never
 //! evidence; a process that left the group is not claimed.
 use arc_ipc::sweep::{
-    birth::{BirthClaim, BirthEvent, BirthSource, Recognizer, LEVEL_PROVEN},
+    birth::{BirthClaim, BirthEvent, BirthSource, Recognizer, LEVEL_ATTESTED, LEVEL_PROVEN},
     SweepKind,
 };
 use std::ffi::OsString;
@@ -45,6 +45,19 @@ impl Recognizer for Process {
     fn interested(&self, _argv: &[OsString]) -> bool {
         launch_route()
     }
+    /// The Launcher runs the agent as the leader of its own group, so the
+    /// agent's own birth exists at spawn. It is claimed while the agent runs;
+    /// no descendant can have outlived a session that is still going.
+    fn started(&self, event: &BirthEvent<'_>) -> Vec<BirthClaim> {
+        if event.source != BirthSource::Launch || event.exit_code.is_some() {
+            return Vec::new();
+        }
+        event
+            .process
+            .and_then(|agent| claim(agent, agent.pid, event.uid, LEVEL_ATTESTED))
+            .into_iter()
+            .collect()
+    }
     fn recognize(&self, event: &BirthEvent<'_>) -> Vec<BirthClaim> {
         if event.source != BirthSource::Launch {
             return Vec::new();
@@ -52,6 +65,9 @@ impl Recognizer for Process {
         let Some(agent) = event.process else {
             return Vec::new();
         };
+        if event.exit_code.is_none() {
+            return self.started(event);
+        }
         let Ok(agent_start) = agent.start_token.parse::<u64>() else {
             return Vec::new();
         };
@@ -63,14 +79,21 @@ impl Recognizer for Process {
                 && p.start_us().is_some_and(|start| start >= agent_start)
         });
         members
-            .filter_map(|p| claim(&p.identity, agent.pid, event.uid))
+            .filter_map(|p| claim(&p.identity, agent.pid, event.uid, LEVEL_PROVEN))
             .take(MAX_CLAIMS)
             .collect()
     }
 }
 
-/// The claim of one live group member, read fresh from the OS.
-fn claim(process: &arc_ipc::jobs::ProcessIdentity, group: u32, uid: u32) -> Option<BirthClaim> {
+/// The claim of one live group member, read fresh from the OS. A descendant
+/// is PROVEN because the job's own group contains it; the agent itself is
+/// ATTESTED, joined to the job the Launcher registered and its OS identity.
+fn claim(
+    process: &arc_ipc::jobs::ProcessIdentity,
+    group: u32,
+    uid: u32,
+    level: &str,
+) -> Option<BirthClaim> {
     let native = arc_platform::reaper_identity::capture(process).ok()?;
     if native.real_uid != uid || native.effective_uid != uid {
         return None;
@@ -84,7 +107,7 @@ fn claim(process: &arc_ipc::jobs::ProcessIdentity, group: u32, uid: u32) -> Opti
             native.executable_device, native.executable_inode
         )),
         process: Some(process.clone()),
-        ownership_level: LEVEL_PROVEN.into(),
+        ownership_level: level.into(),
         evidence: vec!["launch_process_group".into(), format!("group:{group}")],
     })
 }
@@ -111,11 +134,20 @@ mod tests {
         process: Option<&'a ProcessIdentity>,
         job: &'a JobId,
     ) -> BirthEvent<'a> {
+        exited(source, process, job, Some(0))
+    }
+
+    fn exited<'a>(
+        source: BirthSource,
+        process: Option<&'a ProcessIdentity>,
+        job: &'a JobId,
+        exit_code: Option<i32>,
+    ) -> BirthEvent<'a> {
         BirthEvent {
             source,
             argv: &[],
             cwd: None,
-            exit_code: Some(0),
+            exit_code,
             process,
             uid: unsafe { libc::getuid() },
             executable: None,
@@ -136,6 +168,35 @@ mod tests {
             .is_empty());
         assert!(RECOGNIZER
             .recognize(&event(BirthSource::Launch, None, &job))
+            .is_empty());
+    }
+
+    /// While the agent runs, its own birth is claimed ATTESTED from the live
+    /// group leader; the exit scan claims only what outlived it.
+    #[test]
+    fn the_running_agent_is_claimed_attested_and_the_exit_scan_skips_it() {
+        let mut agent = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let identity = ProcessIdentity::capture(agent.id()).unwrap();
+        let job = JobId::try_from("c".repeat(32)).unwrap();
+        let running = exited(BirthSource::Launch, Some(&identity), &job, None);
+        let started = RECOGNIZER.started(&running);
+        let claimed = RECOGNIZER.recognize(&running);
+        let after = RECOGNIZER.recognize(&event(BirthSource::Launch, Some(&identity), &job));
+        let _ = (agent.kill(), agent.wait());
+        assert_eq!(started.len(), 1, "{started:?}");
+        assert_eq!(started[0].process.as_ref(), Some(&identity));
+        assert_eq!(started[0].ownership_level, LEVEL_ATTESTED);
+        assert_eq!(started, claimed);
+        // The agent is gone now, so the exit scan claims no survivor of its group.
+        assert!(after.iter().all(|c| c.process.as_ref() != Some(&identity)));
+        // The start claim is never made on another route.
+        assert!(RECOGNIZER
+            .started(&event(BirthSource::Exec, Some(&identity), &job))
             .is_empty());
     }
 

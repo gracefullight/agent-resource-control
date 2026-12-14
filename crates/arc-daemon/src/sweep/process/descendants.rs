@@ -42,6 +42,11 @@ use std::sync::Mutex;
 /// The decision of one recorded descendant in this pass.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Verdict {
+    /// Its owner session (or another session sharing the resource) still
+    /// holds an ACTIVE lease: the reaper does not judge a child whose birth
+    /// belongs to a running session. No ledger row and no candidate count;
+    /// the next pass reads it again.
+    Held,
     /// Claimed or deleting earlier: the termination continues.
     InFlight,
     /// Its process ended on its own.
@@ -92,6 +97,11 @@ pub(super) fn verdict(l: &Launch, now: u64) -> Verdict {
         .filter(|closed| now.saturating_sub(*closed) >= SESSION_GRACE_MS);
     if leader_alive || closed.is_none() {
         return Verdict::Protect(PROTECTION_OWNER_SESSION_ACTIVE);
+    }
+    // The session's own lease is released when it closes, so an ACTIVE one
+    // means the close is not settled yet: judge nothing this pass.
+    if l.owned_by_an_active_lease() {
+        return Verdict::Held;
     }
     match native::foreground(&l.process) {
         Some(false) => (),
@@ -167,7 +177,7 @@ fn record(
                 store::settle(&tx, &l.resource_id, "RELEASED")?;
                 continue;
             }
-            Verdict::Wait | Verdict::InFlight => continue,
+            Verdict::Held | Verdict::Wait | Verdict::InFlight => continue,
             Verdict::Protect(reason) => (None, false, Some(reason)),
             Verdict::Eligible { bytes, older } => (bytes, older, None),
         };

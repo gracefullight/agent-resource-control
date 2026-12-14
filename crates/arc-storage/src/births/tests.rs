@@ -57,6 +57,7 @@ fn report(file: &str) -> BirthReport {
         exit_code: Some(0),
         observed_at_ms: 150,
         record_path: None,
+        lease_open: None,
     }
 }
 
@@ -90,6 +91,49 @@ fn a_verified_birth_joins_one_resource_one_lease_and_its_birth_rows() {
     // Different identity evidence for the same resource is never merged.
     assert_eq!(record(c, &report("9:9"), 400), Err(JobError::Conflict));
     assert_eq!(for_resource(c, &first).unwrap().len(), 2);
+}
+
+#[test]
+fn a_start_claim_opens_the_lease_and_never_carries_an_exit_status() {
+    let mut db = TempDb::new("births-lease");
+    let c = db.connection();
+    seed_job(c);
+    let mut starting = report("1:2");
+    starting.exit_code = None;
+    starting.lease_open = Some(true);
+    let resource = record(c, &starting, 200).unwrap();
+    let lease = |c: &Connection| -> (String, Option<i64>) {
+        c.query_row(
+            "SELECT state,expires_at FROM resource_leases WHERE resource_id=?1",
+            [&resource],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(lease(c), (LEASE_ACTIVE.to_owned(), None));
+    // The same command's record after its exit is a second birth of the
+    // resource, not a rewrite of the start row.
+    let exited = record(c, &report("1:2"), 300).unwrap();
+    assert_eq!(exited, resource);
+    assert_eq!(lease(c), (LEASE_ACTIVE.to_owned(), None));
+    let observed: Vec<i64> = c
+        .prepare(&format!(
+            "SELECT observed_at FROM {} WHERE resource_id=?1 ORDER BY observed_at",
+            table(SweepKind::Worktree)
+        ))
+        .unwrap()
+        .query_map([&resource], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(observed, [150, 150]);
+    // An open claim can never carry an exit status.
+    let mut contradictory = starting;
+    contradictory.exit_code = Some(0);
+    assert_eq!(
+        record(c, &contradictory, 400),
+        Err(JobError::InvalidRequest)
+    );
 }
 
 #[test]
@@ -191,7 +235,7 @@ fn a_second_vendor_birth_with_a_weaker_level_merges_fail_safe_keeping_both_owner
 
 /// NFR-021 item 2 storage: a released lease is ENDED with one audited
 /// `session.closed` row (vendor and cause, no holder); a second release is
-/// a no-op; a later birth of the same holder makes the lease ACTIVE again.
+/// a no-op; the holder's next birth by starting makes the lease ACTIVE again.
 #[test]
 fn a_released_lease_is_ended_and_audited_once_and_a_new_birth_reactivates_it() {
     use crate::leases;
@@ -270,4 +314,9 @@ fn a_released_lease_is_ended_and_audited_once_and_a_new_birth_reactivates_it() {
     assert!(leases::owners_of_ledger(c, "missing").unwrap().is_empty());
     record(c, &owner_report(JOB_B, 'b', LEVEL_PROVEN), 700).unwrap();
     assert_eq!(states(c), [true, true], "a new birth reactivates the lease");
+    let mut starting = owner_report(JOB_B, 'b', LEVEL_PROVEN);
+    starting.exit_code = None;
+    starting.lease_open = Some(true);
+    record(c, &starting, 800).unwrap();
+    assert_eq!(states(c), [true, true], "a start claim keeps it ACTIVE");
 }
